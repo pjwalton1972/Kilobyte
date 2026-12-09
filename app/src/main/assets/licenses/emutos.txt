@@ -1,0 +1,9 @@
+EmuTOS (emutos-192uk.img)
+
+EmuTOS is a free operating system for the Atari ST, released under the
+GNU General Public License, version 2 or later. Copyright (C) the EmuTOS
+development team.
+
+This image is the 192K UK build used by the hatariB emulator. The source
+code is available from https://github.com/emutos/emutos and
+https://emutos.sourceforge.io/.

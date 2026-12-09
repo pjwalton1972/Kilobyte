@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// Common interface every emulated computer implements. The Android layer only
+// talks to this, so adding a machine (C64, CPC, BBC...) means writing one
+// subclass plus a keyboard layout on the Kotlin side.
+#pragma once
+#include <cstdint>
+#include <cstddef>
+#include <string>
+#include <vector>
+#include <deque>
+
+enum MachineId { MACHINE_SPECTRUM = 0, MACHINE_CPC = 1, MACHINE_C64 = 2, MACHINE_VIC20 = 3, MACHINE_BBC = 4, MACHINE_APPLE2 = 5, MACHINE_ZX81 = 6, MACHINE_ATARI = 7, MACHINE_ELECTRON = 8, MACHINE_ORIC = 9, MACHINE_DRAGON = 10, MACHINE_TRS80 = 11, MACHINE_COCO = 12, MACHINE_PC = 13, MACHINE_ATARIST = 14, MACHINE_MAC = 15, MACHINE_AMIGA = 16, MACHINE_MSX = 17, MACHINE_ATOM = 18, MACHINE_PLUS4 = 19, MACHINE_C128 = 20, MACHINE_VICTOR9K = 21, MACHINE_MAX80 = 22, MACHINE_APRICOT = 23, MACHINE_PLEXUS = 24, MACHINE_ARCHIMEDES = 25, MACHINE_APPLE2GS = 26, MACHINE_LISA = 27, MACHINE_TI99 = 28, MACHINE_PET = 29, MACHINE_RAINBOW = 30, MACHINE_QL = 31, MACHINE_PC486 = 32 };
+
+// Joystick bits passed to setJoystick (Kempston order).
+enum : uint8_t { JOY_RIGHT = 1, JOY_LEFT = 2, JOY_DOWN = 4, JOY_UP = 8, JOY_FIRE = 16 };
+
+enum MachineOption {
+    OPT_FAST_LOAD = 0,      // instant loading of standard tape blocks via ROM trap
+    OPT_AUTO_TAPE = 1,      // start/stop the tape automatically when a loader runs
+    OPT_MODEL = 2,          // machine variant, e.g. 48 or 128 for the Spectrum (resets)
+    OPT_UI_MODE = 3,        // read-only: 1 while the machine's own menu/editor is running
+    OPT_DISK_LOADED = 4,    // read-only: 1 if a disk is in drive A
+    OPT_DISK_MODIFIED = 5,  // read-only: 1 if the disk has been written to
+    OPT_JOY_PORT = 6,       // C64: joystick port used by the controls (1 or 2)
+    OPT_TRUE_DRIVE = 7,     // C64: 1 = emulate the real 1541 (needs its ROM), 0 = fast virtual drive
+    OPT_DRIVE_BUSY = 8,     // read-only: disk drive motor running
+    OPT_VIDEO = 9,          // C64/VIC-20: 0 = PAL (50 Hz), 1 = NTSC (60 Hz); resets
+    OPT_LEDS = 10,          // read-only, BBC: bit 0 cassette motor, 1 caps lock, 2 shift lock
+    OPT_HD_MODIFIED = 11,   // read-only, PC: the hard disk has been written to
+    OPT_TAPE_MODIFIED = 12, // read-only: something has been SAVEd to tape (see tapeImage)
+    OPT_CPU_KHZ = 13,       // PC: the processor's clock in kHz (0 = the machine's own); the rest keeps its speed
+    OPT_BOOT_CD = 14,       // 486 PC: start from the CD first (from the next reset)
+    OPT_RAM_MB = 15,        // 486 PC: memory in MB (resets)
+    OPT_ECONET = 16,        // Acorn: Econet station number (1-254), 0 = no Econet module (resets)
+    OPT_ECONET_ROM = 17,    // Acorn: the network ROM, 0 = Acorn NFS/ANFS, 1 = Amcom E-Net (resets)
+};
+
+// A serial port's connection to the app's WiFi modem. The app swaps bytes
+// with it once a frame; the machine's serial chip takes the incoming bytes at
+// its own baud rate.
+struct SerialLink {
+    bool enabled = false;               // the modem is switched on in the app
+    bool carrier = false;               // DCD: the modem is connected
+    std::deque<uint8_t> toHost;         // sent by the computer
+    std::deque<uint8_t> toMachine;      // waiting for the computer to receive
+    void send(uint8_t b) { if (enabled && toHost.size() < 65536) toHost.push_back(b); }
+    bool pending() const { return enabled && !toMachine.empty(); }
+    uint8_t take() { uint8_t b = toMachine.front(); toMachine.pop_front(); return b; }
+};
+
+class Machine {
+public:
+    // The serial port wired to the WiFi modem (machines that have one say so).
+    SerialLink serial;
+    virtual bool hasSerialPort() const { return false; }
+    virtual ~Machine() = default;
+
+    virtual int width() const = 0;
+    virtual int height() const = 0;
+    virtual double frameRate() const = 0;
+    // Width of one framebuffer pixel relative to its height (CPC: 0.5).
+    virtual double pixelAspect() const { return 1.0; }
+    // The picture inside the border (x, y, width, height), for showing it without the border.
+    virtual void displayArea(int* r) const { r[0] = 0; r[1] = 0; r[2] = width(); r[3] = height(); }
+    static constexpr int SAMPLE_RATE = 44100;
+
+    virtual void reset() = 0;
+    // Emulate one video frame. Writes width()*height() ARGB pixels and up to
+    // maxSamples mono 16-bit samples; returns the number of samples written.
+    virtual int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) = 0;
+
+    virtual void setKey(int key, bool down) = 0;
+    virtual void setJoystick(uint8_t bits) = 0;
+    // Mouse movement since the last call (host pixels, already scaled) and buttons (bit 0 left, bit 1 right).
+    virtual void setMouse(int dx, int dy, int buttons) { (void)dx; (void)dy; (void)buttons; }
+    virtual bool hasMouse() const { return false; }
+
+    // Load any supported file (tape, snapshot...). ext is lower-case, no dot.
+    // autoStart: for tapes, reset and type the load command; otherwise just insert.
+    virtual bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) = 0;
+
+    virtual void tapePlay(bool play) = 0;
+    virtual bool tapePlaying() const = 0;
+    virtual bool tapeLoaded() const = 0;
+    virtual void tapeRewind() = 0;
+    virtual void tapeEject() = 0;
+
+    // Current disk in drive A as a .DSK file (empty if none).
+    virtual std::vector<uint8_t> diskImage() { return {}; }
+    // The tape with what has been SAVEd to it (the loaded tape plus the new
+    // blocks, or a new tape), in the file format tapeImageExt() names.
+    virtual std::vector<uint8_t> tapeImage() { return {}; }
+    virtual std::string tapeImageExt() const { return ""; }
+    virtual void diskEject() {}
+    // Hard disk image (PC, Apricot Xi): taking it clears the modified flag.
+    virtual std::vector<uint8_t> takeHardDisk() { return {}; }
+    virtual void removeHardDisk() {}
+    // Hard disks the machine reads and writes as files itself (too big to pass
+    // around whole): attach reads the file, flush writes the changed parts back
+    // in place. 0 = done, 1 = failed, -1 = not supported.
+    virtual int attachHardDiskFile(const std::string& path) { (void)path; return -1; }
+    virtual int flushHardDiskFile(const std::string& path) { (void)path; return -1; }
+    // A CD image file (ISO, or a BIN/CUE's CUE sheet) in the CD-ROM drive:
+    // 0 = done, 1 = failed (err says why), -1 = no CD drive.
+    virtual int attachCdFile(const std::string& path, std::string& err) { (void)path; (void)err; return -1; }
+    virtual void ejectCd() {}
+    // Text of a display on the keyboard (the Apricot's MicroScreen: 2 x 40), or "".
+    virtual std::string keyboardDisplay() { return ""; }
+
+    virtual std::vector<uint8_t> saveState() = 0;
+    virtual bool loadState(const uint8_t* data, size_t len) = 0;
+
+    virtual void setOption(int id, int value) = 0;
+    virtual int getOption(int id) const = 0;
+};

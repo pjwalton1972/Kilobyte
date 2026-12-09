@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
+# Copies this (private) repository's current files into a clone of the public
+# repository, leaving out everything that must stay private, and commits them.
+# Usage: tools/export-public.sh /path/to/Kilobyte-clone "commit message"
+# Review with git show there, then push.
+set -e
+dest="$1"; msg="${2:-Update from the development repository}"
+[ -d "$dest/.git" ] || { echo "not a git clone: $dest"; exit 1; }
+src=$(git rev-parse --show-toplevel)
+cd "$src"
+
+# Every tracked file except the private ones.
+list=$(mktemp)
+git ls-files | while IFS= read -r f; do
+  case "$f" in
+    app/src/personal/*|keystore/*|.github/workflows/*) continue ;;
+    tests/roms/*) readlink "$f" | grep -q "/personal/" && continue ;;
+  esac
+  [ -f "$f" ] || [ -L "$f" ] || continue
+  if [ -f "$f" ] && head -c 4 "$f" | grep -q "ELF"; then continue; fi
+  printf '%s\n' "$f"
+done > "$list"
+
+# Refuse to export anything whose content matches a personal file.
+( cd app/src/personal && find . -type f -exec sha1sum {} + | cut -d' ' -f1 ) | sort -u > "$list.personal"
+bad=$(tr '\n' '\0' < "$list" | xargs -0 sha1sum 2>/dev/null | sort | join - "$list.personal" | head -5)
+[ -z "$bad" ] || { echo "Personal content in the export:"; echo "$bad"; exit 1; }
+
+# Replace the destination's files (keeping its .git) with the export.
+( cd "$dest" && git ls-files -z | xargs -0 rm -f )
+tr '\n' '\0' < "$list" | xargs -0 tar cf - | ( cd "$dest" && tar xf - )
+mkdir -p "$dest/.github/workflows"
+cp tools/public/build.yml "$dest/.github/workflows/build.yml"
+rm -f "$list" "$list.personal"
+
+cd "$dest"
+git add -A
+if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+git commit -q -m "$msg"
+git show --stat --oneline HEAD | tail -3
+echo "Committed in $dest: check it, then git push."

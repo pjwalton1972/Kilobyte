@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// bbctest: script runner for the BBC Micro.  args: commands
+//   file F | insert F | hd F | hdflush | screen | run N | type TEXT | key K N | shot F | joy B N | peek A | status
+#include "../app/src/main/cpp/machines/bbc/bbc.h"
+#include "../app/src/main/cpp/core/econetfs.h"
+#include "../app/src/main/cpp/core/econetaun.h"
+#include <cstdio>
+#include <unistd.h>
+#include <cstring>
+#include <string>
+#include <vector>
+static std::vector<uint8_t> rd(const std::string& p) { std::vector<uint8_t> v; FILE* f = fopen(p.c_str(), "rb"); if (!f) { printf("can't open %s\n", p.c_str()); exit(1);} fseek(f,0,SEEK_END); v.resize(ftell(f)); fseek(f,0,SEEK_SET); if (fread(v.data(),1,v.size(),f)) {} fclose(f); return v; }
+static uint32_t px[Bbc::W * Bbc::H]; static int16_t au[4096];
+static long energy = 0;
+int main(int argc, char** argv) {
+    std::string R = "roms/";
+    std::vector<uint8_t> r;
+    for (const char* n : {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbc-teletext.rom", "bbcmaster-mos320.rom", "bbcmaster-mos320.cmos", "bbc-adfs130.rom", "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom"}) { auto x = rd(R + n); r.insert(r.end(), x.begin(), x.end()); }
+    Bbc m(r.data(), r.size());
+    auto runN = [&](int n) { for (int f = 0; f < n; f++) { int s = m.runFrame(px, au, 4096); for (int j = 0; j < s; j++) energy += au[j] < 0 ? -au[j] : au[j]; } };
+    for (int i = 1; i < argc; i++) {
+        std::string cmd = argv[i];
+        if (cmd == "file" || cmd == "insert") { auto f = rd(argv[++i]); std::string err, p(argv[i]); std::string ext = p.substr(p.rfind('.') + 1); for (auto& ch : ext) ch = tolower(ch); if (!m.load(f.data(), f.size(), ext, cmd == "file", err)) printf("load error: %s\n", err.c_str()); }
+        else if (cmd == "tapeout") { auto t = m.tapeImage(); printf("tape %zu modified %d\n", t.size(), m.getOption(OPT_TAPE_MODIFIED)); FILE* f = fopen(argv[++i], "wb"); fwrite(t.data(), 1, t.size(), f); fclose(f); }
+        else if (cmd == "keys") {
+            // A Typist plan: "a+b:gap,c:gap,..." pressed as the app does it.
+            std::string plan = argv[++i]; size_t p = 0;
+            while (p < plan.size()) {
+                size_t e = plan.find(',', p); if (e == std::string::npos) e = plan.size();
+                std::string st = plan.substr(p, e - p); p = e + 1;
+                size_t c = st.find(':'); int gap = atoi(st.substr(c + 1).c_str()); st = st.substr(0, c);
+                std::vector<int> ks; size_t q = 0;
+                while (q <= st.size()) { size_t pl = st.find('+', q); if (pl == std::string::npos) pl = st.size(); ks.push_back(atoi(st.substr(q, pl - q).c_str())); q = pl + 1; }
+                for (int k : ks) { m.setKey(k, true); runN(1); }
+                runN(2);
+                for (int j = int(ks.size()) - 1; j >= 0; j--) m.setKey(ks[j], false);
+                runN(gap + 1);
+            }
+        }
+        else if (cmd == "econet") m.setOption(OPT_ECONET, atoi(argv[++i]));
+        else if (cmd == "enet") m.setOption(OPT_ECONET_ROM, atoi(argv[++i]));
+        else if (cmd == "fs") { static EconetFileServer fs; fs.serve(argv[++i]); }
+        else if (cmd == "aun") {   // aun PORT LOCAL station=host:port
+            static EconetAun aun; int port = atoi(argv[++i]), loc = atoi(argv[++i]); int st, p; char h[64];
+            std::vector<EconetAun::Host> hosts; if (sscanf(argv[++i], "%d=%63[^:]:%d", &st, h, &p) == 3) hosts.push_back({uint8_t(st), h, uint16_t(p)});
+            printf("aun %d\n", aun.start(uint16_t(port), uint8_t(loc), 0, hosts));
+        }
+        else if (cmd == "realtime") { int n = atoi(argv[++i]); for (int f = 0; f < n; f++) { runN(1); usleep(20000); } }
+        else if (cmd == "nettrace") Econet::net().trace = true;
+        else if (cmd == "hd") { int rc = m.attachHardDiskFile(argv[++i]); printf("hd attach %d\n", rc); }
+        else if (cmd == "hdflush") printf("hd flush %d modified-before\n", m.flushHardDiskFile(""));
+        else if (cmd == "screen") {   // MODE 7 text (from the CRTC's start address)
+            const uint8_t* c6 = m.crtcForTest();
+            int st = ((((c6[12] & 0x3F) ^ 0x20) + 0x74) << 8 | c6[13]) & 0xFFFF;
+            for (int y = 0; y < 25; y++) { char ln[41]; for (int x = 0; x < 40; x++) { int ad = st + y * 40 + x; if (ad >= 0x8000) ad -= 0x400; int c = m.peek(ad) & 0x7F; ln[x] = c >= 32 && c < 127 ? c : ' '; } ln[40] = 0; std::string t(ln); t.erase(t.find_last_not_of(' ') + 1); if (!t.empty()) printf("|%s\n", t.c_str()); }
+        }
+        else if (cmd == "run") runN(atoi(argv[++i]));
+        else if (cmd == "model") m.setOption(OPT_MODEL, atoi(argv[++i]));
+        else if (cmd == "png") { std::string f = argv[++i]; FILE* o = fopen("/tmp/_b.ppm", "wb"); fprintf(o, "P6 %d %d 255\n", Bbc::W, Bbc::H); for (int q = 0; q < Bbc::W * Bbc::H; q++) { fputc((px[q] >> 16) & 255, o); fputc((px[q] >> 8) & 255, o); fputc(px[q] & 255, o); } fclose(o); std::string c = "python3 -c \"from PIL import Image; im=Image.open('/tmp/_b.ppm'); im.resize((768,544)).save('" + f + "')\""; if (system(c.c_str())) {} }
+        else if (cmd == "serial") { m.serial.enabled = true; m.serial.carrier = true; }
+        else if (cmd == "rx") { std::string t = argv[++i]; for (auto& ch : t) if (ch == '|') ch = 13; for (char ch : t) m.serial.toMachine.push_back(uint8_t(ch)); }
+        else if (cmd == "tx") { printf("tx: '"); for (auto b : m.serial.toHost) printf("%c", b >= 32 && b < 127 ? b : '.'); printf("'\n"); m.serial.toHost.clear(); }
+        else if (cmd == "reset") m.reset();
+        else if (cmd == "brk") { m.setKey(0x80, true); m.setKey(0x80, false); }
+        else if (cmd == "key") { int kk = strtol(argv[++i], 0, 0); m.setKey(kk, true); runN(atoi(argv[++i])); m.setKey(kk, false); }
+        else if (cmd == "joy") { int b = atoi(argv[++i]); m.setJoystick(b); runN(atoi(argv[++i])); m.setJoystick(0); }
+        else if (cmd == "type") { std::string t = argv[++i]; for (auto& ch : t) if (ch == '|') ch = 13; m.typeForTest(t); runN(t.size() * 5 + 10); }
+        else if (cmd == "poke") { int a = strtol(argv[++i], 0, 0); m.poke(uint16_t(a), uint8_t(strtol(argv[++i], 0, 0))); }
+        else if (cmd == "peek") { int a = strtol(argv[++i], 0, 0); for (int q = 0; q < 16; q++) printf("%02X ", m.peek(a + q)); printf("\n"); }
+        else if (cmd == "shot") {
+            FILE* f = fopen(argv[++i], "wb"); fprintf(f, "P6 %d %d 255\n", Bbc::W, Bbc::H);
+            for (int q = 0; q < Bbc::W * Bbc::H; q++) { uint8_t b[3] = {uint8_t(px[q] >> 16), uint8_t(px[q] >> 8), uint8_t(px[q])}; fwrite(b, 1, 3, f); }
+            fclose(f);
+        }
+        else if (cmd == "status") {
+            const uint8_t* c = m.crtcForTest();
+            printf("pc=%04X ula=%02X crtc=", m.pcForTest(), m.ulaForTest()); for (int q = 0; q < 16; q++) printf("%02X ", c[q]);
+            printf("audio=%ld busy=%d leds=%d\n", energy, m.getOption(OPT_DRIVE_BUSY), m.getOption(OPT_LEDS)); energy = 0; }
+    }
+}

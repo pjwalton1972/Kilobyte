@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// Acorn BBC Micro Model B: 6502 at 2 MHz, 6845 CRTC + video ULA (modes 0-6),
+// SAA5050 teletext (mode 7), SN76489 sound, two 6522 VIAs, keyboard matrix,
+// uPD7002 ADC (analogue joysticks), 6850 ACIA + serial ULA (UEF tapes) and an
+// Acorn 1770 disc interface (SSD / DSD disc images) with DFS.
+#pragma once
+#include "../../core/machine.h"
+#include "../../core/m6502.h"
+#include "../../core/via6522.h"
+#include "../../core/uef.h"
+#include "../../core/state.h"
+#include "acornscsi.h"
+#include "../../core/mc6854.h"
+#include <string>
+#include <vector>
+
+class Bbc : public Machine, public Bus6502 {
+public:
+    // RS423 (the 6850 with the serial ULA set to RS423) goes to the WiFi modem.
+    bool hasSerialPort() const override { return true; }
+    // roms: MOS 1.20 (16K), BASIC II (16K), DFS (16K), teletext font (3 x 96 x 10 x 16),
+    // then for the Master 128: MOS 3.20 (128K: the MOS and ROMs 9-15) and its default CMOS (64).
+    Bbc(const uint8_t* roms, size_t romLen);
+    ~Bbc() override { Econet::net().detach(&adlc); }
+    static constexpr int MODEL_B = 1, MODEL_MASTER = 128;
+
+    static constexpr int W = 768, H = 272;
+    void displayArea(int* r) const override { r[0] = 64; r[1] = 8; r[2] = 640; r[3] = 256; }
+    static constexpr int CLOCK = 2000000;
+    static constexpr int KEY_BREAK = 0x80;
+    // Key codes are the BBC's own key numbers: row * 16 + column (0x00-0x79).
+    static constexpr int KEY_SHIFT = 0x00, KEY_CTRL = 0x01, KEY_RETURN = 0x49, KEY_SPACE = 0x62;
+
+    int width() const override { return W; }
+    int height() const override { return H; }
+    double frameRate() const override { return double(CLOCK) / (128 * 312); }
+    // One framebuffer pixel is a 16 MHz dot.
+    double pixelAspect() const override { return 7.375 / 16.0; }
+    void reset() override;
+    int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;
+    void setKey(int key, bool down) override;
+    void setJoystick(uint8_t bits) override { joy = bits; }
+    bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
+    void tapePlay(bool play) override { tapeDeckPlay = play && !tapeEvents.empty(); }
+    bool tapePlaying() const override { return tapeDeckPlay && motor && tapePos < tapeEvents.size(); }
+    bool tapeLoaded() const override { return !tapeEvents.empty(); }
+    void tapeRewind() override { tapePos = 0; tapeTimer = 0; }
+    void tapeEject() override { tapeEvents.clear(); tapePos = 0; tapeDeckPlay = false; tapeDirty = false; }
+    std::vector<uint8_t> tapeImage() override { return tapeDirty ? uefWrite(tapeEvents) : std::vector<uint8_t>(); }
+    std::string tapeImageExt() const override { return "uef"; }
+    std::vector<uint8_t> diskImage() override { return discModified ? disc : std::vector<uint8_t>(); }
+    void diskEject() override { disc.clear(); discModified = false; }
+    // Acorn Winchester (SASI) hard disc on the 1 MHz bus, for ADFS.
+    int attachHardDiskFile(const std::string& path) override;
+    int flushHardDiskFile(const std::string& path) override { (void)path; return hd.flush() ? 0 : 1; }
+    void removeHardDisk() override;
+    std::vector<uint8_t> saveState() override;
+    bool loadState(const uint8_t* data, size_t len) override;
+    void setOption(int id, int value) override;
+    int getOption(int id) const override;
+
+    uint8_t read(uint16_t a) override;
+    void write(uint16_t a, uint8_t v) override;
+
+    // test access
+    uint8_t peek(uint16_t a) { return a < 0x8000 ? ram[a] : memRead(a); }
+    void poke(uint16_t a, uint8_t v) { if (a < 0x8000) ram[a] = v; }
+    uint16_t pcForTest() const { return cpu.PC; }
+    uint64_t cyclesForTest() const { return cycles; }
+    void typeForTest(const std::string& s) { typeQueue += s; }
+    // Type this in once the machine has started (a frame count from now).
+    void typeLater(const std::string& s, int frames) { typeQueue += s; typeAtFrame = frameCount + uint32_t(frames); }
+    const uint8_t* crtcForTest() const { return crtc; }
+    uint8_t ulaForTest() const { return ulaCtrl; }
+
+private:
+    M6502 cpu;
+    Via6522 sysVia, userVia;
+    uint8_t ram[0x8000];
+    uint8_t os[0x4000];
+    std::vector<uint8_t> romSlot[16];
+    uint8_t romSel = 0;
+    bool dfsFitted = true;              // the disc ROM is fitted (off for tapes, so PAGE is &E00)
+    uint8_t ttxFont[3 * 96 * 160];
+    uint64_t cycles = 0;
+    uint64_t frameStartCycle = 0;
+    bool frameDone = false;
+    uint32_t frameCount = 0;
+
+    uint8_t memRead(uint16_t a);
+    void memWrite(uint16_t a, uint8_t v);
+    uint8_t fredRead(uint16_t a);
+    void fredWrite(uint16_t a, uint8_t v);
+
+    // Winchester: on the Model B, ADFS 1.30 goes in ROM slot 13 while a hard disc is attached.
+    DiskImage hd;
+    AcornScsi scsi;
+
+    // Econet module: the ADLC at &FEA0, the station links read at &FE18 (Master
+    // &FE38, both INTOFF), INTON at &FE20 (Master &FE3C). The network ROM goes in
+    // socket 12 on the Model B (DNFS, or Amcom E-Net 6.14B) and 8 on the Master
+    // (ANFS 4.25, or E-Net 6.23M).
+    uint8_t econetStation = 0;          // 0 = no Econet module
+    int econetRomKind = 0;              // 0 = Acorn, 1 = Amcom E-Net
+    bool econetNmiOn = false;
+    std::vector<uint8_t> netRom[4];     // DNFS, ANFS 4.25, E-Net B, E-Net M
+    const std::vector<uint8_t>* econetRom() const {
+        if (!econetStation) return nullptr;
+        const auto& r = netRom[(econetRomKind ? 2 : 0) + (master ? 1 : 0)];
+        return r.empty() ? nullptr : &r;
+    }
+    int econetSlot() const { return master ? 8 : 12; }
+    void econetPower();
+public:
+    Mc6854 adlc;
+private:
+
+    // ---- BBC Master 128
+    bool master = false;
+    bool hasMaster = false;
+    uint8_t mos320[0x4000];
+    std::vector<uint8_t> masterRom[16];     // ROMs 9-15 from the MOS 3.20 image
+    uint8_t lynne[0x5000];                  // shadow screen RAM, &3000-&7FFF
+    uint8_t andy[0x1000];                   // private RAM at &8000-&8FFF
+    uint8_t hazel[0x2000];                  // filing system RAM at &C000-&DFFF
+    uint8_t swram[4][0x4000];               // sideways RAM, banks 4-7
+    uint8_t acccon = 0;
+    uint8_t cmos[64], cmosDefault[64];
+    int cmosAddr = 0;
+    bool cmosCe = false, cmosAs = false, cmosDs = false;
+    bool shadowCpu() const {
+        return (acccon & 4) || ((acccon & 2) && cpu.PC >= 0xC000 && cpu.PC < 0xE000);
+    }
+    uint8_t vram(uint16_t a) const { return (master && (acccon & 1) && a >= 0x3000) ? lynne[a - 0x3000] : ram[a]; }
+    uint8_t masterRead(uint16_t a);
+    void masterWrite(uint16_t a, uint8_t v);
+    uint8_t cmosRead(int reg) const;
+    void cmosUpdate();
+    uint8_t sheilaRead(uint16_t a);
+    void sheilaWrite(uint16_t a, uint8_t v);
+    static bool slowDevice(uint16_t a);
+    void clock();
+    void slowAccess();
+
+    // system VIA: slow data bus, IC32 latch, keyboard
+    uint8_t ic32 = 0xFF;
+    bool keys[128] = {false};
+    bool bootShift = false;             // SHIFT held for SHIFT+BREAK booting
+    uint8_t joy = 0;
+    void sysViaWritten(int reg);
+    void updateSlowBus();
+    bool keyDown(int row, int col) const;
+
+    // CRTC 6845 and video ULA
+    uint8_t crtcAddr = 0, crtc[18] = {0};
+    uint8_t ulaCtrl = 0, ulaPal[16] = {0};
+    int hc = 0, vc = 0, sc = 0, vadj = 0, vsyncLines = 0;
+    uint16_t ma = 0, maBack = 0;
+    bool hdisp = false, vdisp = false;
+    bool cursorLine = false, cursorBlinkOn = false;
+    int cursorDraw = 0;
+    uint32_t crtcFrames = 0;
+    int beamLine = 0, lineX = 0;
+    uint32_t fb[W * H];
+    void crtcTick();
+    void renderChar(bool displayed);
+    void putPixels(int x, int n, uint32_t c);
+
+    // SAA5050
+    int ttxCol = 7, ttxBg = 0, ttxBank = 0, ttxHeldBank = 0;
+    bool ttxGfx = false, ttxSep = false, ttxHold = false, ttxFlash = false, ttxDbl = false;
+    bool ttxWasDbl = false, ttxNextDbl = false, ttxFlashOn = true;
+    uint8_t ttxHeld = 0x20, ttxBuf[2] = {0xFF, 0xFF};
+    int ttxFlashTime = 0;
+    void ttxLineStart();
+    void ttxRender(int x, uint8_t dat);
+
+    // SN76489
+    uint16_t snPeriod[4] = {0, 0, 0, 0};
+    uint16_t snCount[4] = {0, 0, 0, 0};
+    uint8_t snVol[4] = {15, 15, 15, 15};
+    bool snOut[4] = {false, false, false, false};
+    uint8_t snNoise = 0, snLatch = 0;
+    uint16_t snLfsr = 0x4000;
+    void snWrite(uint8_t v);
+    void soundTick();
+    float sampleAcc = 0;
+    int sampleTicks = 0;
+    double samplePos = 0;
+    float dcIn = 0, dcOut = 0;
+    int16_t audioBuf[2048];
+    int audioCount = 0;
+
+    // ACIA 6850, serial ULA and the cassette (UEF), one event per byte time
+    uint8_t aciaCtrl = 0, aciaStatus = 0x02, aciaRx = 0, serialUla = 0;
+    int32_t rsTxTime = 0, rsRxTime = 0;      // RS423: cycles until the byte in the shifter is done
+    bool rs423() const { return (serialUla & 0x40) != 0; }
+    int32_t rsByteTime(bool rx) const;
+    void rsTick();
+    bool motor = false;
+    bool aciaIrq() const { return ((aciaStatus & 0x80) && (aciaCtrl & 0x80)) || ((aciaStatus & 0x02) && (aciaCtrl & 0x60) == 0x20); }
+    std::vector<uint16_t> tapeEvents;   // 0x0xx byte, 0x100 carrier tone, 0x200 gap, 0x3xx baud /10
+    size_t tapePos = 0;
+    // Saving: the ACIA's bytes while the cassette motor runs go on the end of the tape
+    bool tapeDirty = false;
+    uint64_t lastTapeTx = 0;
+    void tapeRecord(uint8_t b);
+    int32_t tapeTimer = 0, byteTime = CLOCK / 120;
+    bool tapeDeckPlay = false, fastTape = true;
+    void tapeTick();
+    bool loadUef(const uint8_t* d, size_t len, std::string& err);
+    int tapeFirstExec() const;
+
+    // uPD7002 ADC
+    uint8_t adcStatus = 0x40, adcHigh = 0, adcLow = 0;
+    int32_t adcTime = 0;
+    void adcTick();
+
+    // Acorn 1770 disc interface
+    std::vector<uint8_t> disc;
+    bool discDouble = false, discModified = false;
+    uint8_t fdcCtrl = 0, fdcStatus = 0, fdcTrack = 0, fdcSector = 0, fdcData = 0, fdcCmd = 0;
+    uint8_t headTrack = 0;
+    int stepDir = 1;
+    int fdcPhase = 0;                   // 0 idle, 1 seeking, 2 reading, 3 writing, 4 read address
+    int32_t fdcTimer = 0;
+    int fdcPos = 0;
+    bool fdcIntrq = false, fdcDrq = false, fdcType1 = true, motorOn = false, nmiLast = false;
+    int32_t motorTimer = 0;
+    uint8_t fdcBuf[256];
+    void fdcWrite(int reg, uint8_t v);
+    uint8_t fdcRead(int reg);
+    void fdcCommand(uint8_t v);
+    void fdcTick();
+    void fdcDone(uint8_t status);
+    int sectorOffset(int track, int side, int sector) const;
+    uint8_t type1Status() const;
+
+    // autostart: keys typed through the keyboard matrix
+    std::string typeQueue;
+    int typeState = 0, typeTimer = 0;
+    uint32_t typeAtFrame = 0;
+    int shiftFrames = 0;
+    void typeStep();
+    static bool asciiKey(char c, int& key, bool& shift);
+    std::string discBootCommand() const;
+    void powerOn();
+};

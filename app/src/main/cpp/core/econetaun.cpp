@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+#include "econetaun.h"
+#include <arpa/inet.h>
+#include <cstring>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+// AUN packet types
+static constexpr uint8_t AUN_BCAST = 1, AUN_DATA = 2, AUN_ACK = 3, AUN_NAK = 4, AUN_IMM = 5, AUN_IMMREP = 6;
+static constexpr int ACK_TIMEOUT = 40000, TRIES = 50, POLL = 200;
+
+bool EconetAun::start(uint16_t port, uint8_t loc, uint8_t fileServer, const std::vector<Host>& hosts) {
+    std::lock_guard<std::recursive_mutex> g(Econet::net().lock());
+    stop();
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) return false;
+    int one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    setsockopt(s, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+    sockaddr_in a{};
+    a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) { close(s); return false; }
+    fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    sock = s; local = loc; fs = fileServer;
+    remote.clear();
+    for (const auto& h : hosts) {
+        addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
+        if (getaddrinfo(h.addr.c_str(), nullptr, &hints, &res) != 0 || !res) continue;
+        uint32_t ip = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr;
+        freeaddrinfo(res);
+        remote[h.station] = {ip, htons(h.port ? h.port : 32768)};
+    }
+    Econet::net().attach(this);
+    return true;
+}
+
+void EconetAun::stop() {
+    std::lock_guard<std::recursive_mutex> g(Econet::net().lock());
+    Econet::net().detach(this);
+    if (sock >= 0) close(sock);
+    sock = -1;
+    out.clear(); inq.clear(); inState = IN_IDLE;
+}
+
+void EconetAun::sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl, uint32_t s, const uint8_t* data, size_t n) {
+    std::vector<uint8_t> p = {type, port, uint8_t(ctrl & 0x7F), 0,
+                              uint8_t(s), uint8_t(s >> 8), uint8_t(s >> 16), uint8_t(s >> 24)};
+    if (n) p.insert(p.end(), data, data + n);
+    sockaddr_in to{};
+    to.sin_family = AF_INET; to.sin_addr.s_addr = a.ip; to.sin_port = a.port;
+    sendto(sock, p.data(), p.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+}
+
+// ---------------------------------------------------------------- frames from here
+
+void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
+    if (sock < 0 || f.size() < 4) return;
+    uint8_t dst = f[0], src = f[2];
+    // Acknowledgements for our deliveries to the stations here.
+    if (f.size() == 4 && inState != IN_IDLE && !inq.empty() && src == inq.front().to && dst == inq.front().from) {
+        if (inState == IN_SCOUT) {
+            std::vector<uint8_t> d = {inq.front().to, 0, inq.front().from, 0};
+            d.insert(d.end(), inq.front().data.begin(), inq.front().data.end());
+            inState = IN_DATA; inTimer = ACK_TIMEOUT + int(d.size()) * 100;   // (before: the reply can come at once)
+            Econet::net().transmit(this, d);
+        } else finishIn(true);
+        return;
+    }
+    if (dst == 0xFF) {                                        // a broadcast: to everyone we know
+        if (f.size() >= 6) for (auto& kv : remote) sendUdp(kv.second, AUN_BCAST, f[5], f[4], seq += 4, f.data() + 6, f.size() - 6);
+        return;
+    }
+    auto r = remote.find(dst);
+    if (r == remote.end()) return;                            // not one of ours
+    Out& o = out[src];
+    if (o.waiting && o.dst == dst) {                          // the data frame: send it on
+        o.waiting = false;
+        sendUdp(r->second, AUN_DATA, o.port, o.ctrl, seq += 4, f.data() + 4, f.size() - 4);
+        Econet::net().transmit(this, {src, f[3], dst, 0});
+        return;
+        sendUdp(r->second, AUN_DATA, o.port, o.ctrl, seq += 4, f.data() + 4, f.size() - 4);
+        return;
+    }
+    if (f.size() >= 6 && (f[4] & 0x80)) {                     // a scout
+        if (f[5] == 0) {                                      // immediate operation
+            sendUdp(r->second, AUN_IMM, 0, f[4], seq += 4, f.data() + 6, f.size() - 6);
+            return;
+        }
+        o.waiting = true; o.dst = dst; o.ctrl = f[4]; o.port = f[5]; o.timer = ACK_TIMEOUT * 5;
+        Econet::net().transmit(this, {src, f[3], dst, 0});    // the remote end is "listening"
+    }
+}
+
+// ---------------------------------------------------------------- packets from there
+
+void EconetAun::econetTick(int cycles) {
+    if (sock < 0) return;
+    for (auto& kv : out) if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
+    if ((pollTimer -= cycles) <= 0) { pollTimer = POLL; poll(); }
+    if (inState != IN_IDLE && (inTimer -= cycles) <= 0) {
+        if (++inTries >= TRIES) finishIn(false);
+        else { inState = IN_IDLE; }
+    }
+    if (inState == IN_IDLE) startIn();
+}
+
+void EconetAun::poll() {
+    uint8_t buf[2048];
+    for (int k = 0; k < 16; k++) {
+        sockaddr_in from{};
+        socklen_t fl = sizeof from;
+        ssize_t n = recvfrom(sock, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fl);
+        if (n < 8) return;
+        Addr a = {from.sin_addr.s_addr, from.sin_port};
+        uint8_t station = 0;
+        for (auto& kv : remote) if (kv.second.ip == a.ip && kv.second.port == a.port) { station = kv.first; break; }
+        if (!station) {                                       // learn it: the last part of its address
+            station = uint8_t(ntohl(a.ip) & 0xFF);
+            if (station == 0 || station == 0xFF || station == local || station == fs) continue;
+            remote[station] = a;
+        }
+        uint8_t type = buf[0], port = buf[1], ctrl = uint8_t(buf[2] | 0x80);
+        uint32_t s = uint32_t(buf[4]) | uint32_t(buf[5]) << 8 | uint32_t(buf[6]) << 16 | uint32_t(buf[7]) << 24;
+        std::vector<uint8_t> data(buf + 8, buf + n);
+        switch (type) {
+        case AUN_DATA: {
+            uint8_t to = (port == 0x99 && fs) ? fs : local;
+            if (!to) { sendUdp(a, AUN_NAK, port, ctrl, s, nullptr, 0); break; }
+            // A repeat of the packet being delivered (the sender retried): ignore it.
+            bool dup = false;
+            for (auto& i : inq) if (i.from == station && i.seq == s) dup = true;
+            if (!dup && inq.size() < 64) inq.push_back({station, to, ctrl, port, data, s, a});
+            break;
+        }
+        case AUN_IMM:
+            if ((ctrl & 0x7F) == 0x08) {                      // machine type: a BBC Micro running NFS 3
+                uint8_t r[4] = {0x01, 0x00, 0x60, 0x03};
+                sendUdp(a, AUN_IMMREP, port, ctrl, s, r, 4);
+            }
+            break;
+        case AUN_BCAST:
+            if (local) {
+                std::vector<uint8_t> f = {0xFF, 0xFF, station, 0, ctrl, port};
+                f.insert(f.end(), data.begin(), data.end());
+                Econet::net().transmit(this, f);
+            }
+            break;
+        default: break;                                       // ACK, NAK, immediate replies: nothing to do
+        }
+    }
+}
+
+void EconetAun::startIn() {
+    if (inq.empty()) return;
+    const In& i = inq.front();
+    inState = IN_SCOUT; inTimer = ACK_TIMEOUT;
+    Econet::net().transmit(this, {i.to, 0, i.from, 0, i.ctrl, i.port});
+}
+
+void EconetAun::finishIn(bool ok) {
+    const In& i = inq.front();
+    sendUdp(i.reply, ok ? AUN_ACK : AUN_NAK, i.port, i.ctrl, i.seq, nullptr, 0);
+    inq.pop_front();
+    inState = IN_IDLE; inTries = 0;
+}

@@ -1,0 +1,59 @@
+# CI for the public repository (pjwalton1972/Kilobyte). Copied there by
+# tools/export-public.sh as .github/workflows/build.yml.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The release key lives in this repository's secrets. Without them
+      # (a fork, say) the APK is built unsigned.
+      - name: Release key
+        env:
+          KEYSTORE_B64: ${{ secrets.KILOBYTE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kilobyte.jks"
+            echo "KILOBYTE_KEYSTORE=$RUNNER_TEMP/kilobyte.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        env:
+          KILOBYTE_KEYSTORE_PASSWORD: ${{ secrets.KILOBYTE_KEYSTORE_PASSWORD }}
+          KILOBYTE_KEY_ALIAS: kilobyte
+        run: ./gradlew assemblePublicRelease --no-daemon
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/public/release/app-public-release*.apk Kilobyte.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kilobyte-apk
+          path: Kilobyte.apk
+
+      - name: Publish latest release
+        if: env.KILOBYTE_KEYSTORE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Kilobyte.apk --prerelease \
+            --title "Latest build ($(git rev-parse --short HEAD))" \
+            --notes "Automatic build of ${GITHUB_SHA}. Download Kilobyte.apk and open it on an Android device to install. ROMs for most computers aren't included: add your own in each computer's settings → ROM files."

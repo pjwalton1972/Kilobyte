@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+package uk.kilobyteduo
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** Bottom-screen panel: a toolbar of actions above the machine's keyboard. */
+@SuppressLint("ViewConstructor")
+class ControlPanel(
+    context: Context,
+    private val layout: KeyboardLayout,
+    private val input: InputRouter,
+    private val onButton: (Int) -> Unit,
+) : LinearLayout(context) {
+
+    companion object {
+        const val OPEN = 1
+        const val TAPE = 2
+        const val SAVE = 3
+        const val LOAD = 4
+        const val RESET = 5
+        const val JOY = 6
+        const val MENU = 7
+        const val HIDE = 8
+        const val LAYOUT = 9
+        const val MOUSE = 10
+
+        /** The panel has a screen to itself (the Duo's second screen, a phone beside a TV). */
+        const val DUAL = 0
+        /** Over the bottom of the game, shown and hidden as wanted (one landscape screen). */
+        const val OVERLAY = 1
+        /** Below the game, sharing the screen (portrait, or under a foldable's hinge). */
+        const val STACKED = 2
+    }
+
+    private val density = resources.displayMetrics.density
+    // ~5 mm under the keys on the bottom screen, so thumbs don't sit on the bezel.
+    private val gapPx = android.util.TypedValue.applyDimension(
+        android.util.TypedValue.COMPLEX_UNIT_MM, 5f, resources.displayMetrics).toInt()
+    private val layoutName get() = layout.name
+    val keyboard = KeyboardView(context, layout) { code, down ->
+        if (down) input.pressKey(code) else input.releaseKey(code)
+    }
+    private val tapeBtn: TextView
+    private val joyBtn: TextView
+    private val hideBtn: TextView
+    private val layoutBtn: TextView
+    private val mouseBtn: TextView
+    /** Shown instead of the keyboard on mouse computers when chosen. */
+    val trackpad = TrackpadView(context, input).apply { visibility = View.GONE }
+    private val infoMouse: TouchMouse
+    private var mouseMachine = false
+    private val info: TextView
+    private var lastInfo = ""
+    // Declared before init {}, which already calls setInfo().
+    private var battery = ""
+    private var lastArgs: () -> Unit = {}
+    private val buttons = ArrayList<TextView>()
+
+    init {
+        orientation = VERTICAL
+        setBackgroundColor(AppLook.current.panel)
+        val bar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            setPadding(dp(5), dp(5), dp(5), 0)
+        }
+        fun add(label: String, id: Int, weight: Float = 1f): TextView {
+            val tv = TextView(context).apply {
+                text = label
+                textSize = 15f
+                gravity = Gravity.CENTER
+                isAllCaps = false
+                setOnClickListener { onButton(id) }
+            }
+            styleButton(tv)
+            buttons += tv
+            bar.addView(tv, LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply {
+                marginEnd = dp(5)
+            })
+            return tv
+        }
+        add("📂 Open", OPEN)
+        tapeBtn = add("▶ Tape", TAPE)
+        add("💾 Save", SAVE)
+        add("⟲ Load", LOAD)
+        add("Reset", RESET, 0.8f)
+        layoutBtn = add("⌨ Layout", LAYOUT, 0.9f)
+        mouseBtn = add("🖱 Pad", MOUSE, 0.8f).apply { visibility = View.GONE }
+        joyBtn = add("🕹 Kemp", JOY)
+        hideBtn = add("⌨ Hide", HIDE, 0.8f)
+        add("☰ Menu", MENU, 0.9f)
+        addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
+        info = TextView(context).apply {
+            setTextColor(0xFFCFCFD8.toInt())
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        addView(info, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        applyInfoColours(layout.theme.case)
+        addView(keyboard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(trackpad, LayoutParams(LayoutParams.MATCH_PARENT, dp(260)))
+        // On mouse computers the space above the keyboard doubles as a small trackpad.
+        infoMouse = TouchMouse(info, input)
+        info.setOnTouchListener { _, e -> mouseMachine && infoMouse.onTouch(e) }
+        setInfo("", layoutName, tapeLoaded = false, tapePlaying = false)
+    }
+
+    /** Shows the loaded game and tape status in the space above the keyboard. */
+    fun setInfo(game: String, machine: String, tapeLoaded: Boolean, tapePlaying: Boolean, diskLoaded: Boolean = false,
+                driveBusy: Boolean = false, hasTape: Boolean = true, hardDisk: String = "") {
+        val title = game.ifEmpty { machine }
+        val tape = when {
+            driveBusy -> "Disk drive running ●"
+            hasTape && tapePlaying && tapeLoaded -> "Tape playing ▶"
+            hasTape && tapeLoaded -> "Tape stopped"
+            diskLoaded -> "Disk in drive A"
+            hardDisk.isNotEmpty() -> "Hard disk: $hardDisk"
+            hasTape -> "No tape inserted"
+            else -> "No disk inserted"
+        }
+        lastArgs = { setInfo(game, machine, tapeLoaded, tapePlaying, diskLoaded, driveBusy, hasTape, hardDisk) }
+        var text = if (game.isEmpty()) "$title\n$tape" else "$title\n$machine  ·  $tape"
+        if (battery.isNotEmpty()) text += "\n$battery"
+        if (text == lastInfo) return
+        lastInfo = text
+        val s = android.text.SpannableString(text)
+        s.setSpan(android.text.style.RelativeSizeSpan(1.6f), 0, title.length, 0)
+        s.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, title.length, 0)
+        s.setSpan(android.text.style.ForegroundColorSpan(titleColour), 0, title.length, 0)
+        info.text = s
+    }
+
+    /** Battery level line under the game info (bottom screen). */
+    fun setBattery(text: String) {
+        if (text == battery) return
+        battery = text
+        lastArgs()
+    }
+
+    private fun dp(v: Int) = (v * density).toInt()
+
+    fun setKeyboardLayout(l: KeyboardLayout) {
+        keyboard.setLayout(l)
+        applyInfoColours(l.theme.case)
+        trackpad.caseColour = l.theme.case
+    }
+
+    /**
+     * Mouse computers get the trackpad button, and the info area works as a
+     * trackpad; `pad` swaps the keyboard for the full-size trackpad.
+     */
+    fun setMouseMode(available: Boolean, pad: Boolean) {
+        mouseMachine = available
+        mouseBtn.visibility = if (available) View.VISIBLE else View.GONE
+        val showPad = available && pad
+        if (showPad && keyboard.height > 0) {
+            trackpad.layoutParams = trackpad.layoutParams.apply { height = keyboard.height }
+        }
+        keyboard.visibility = if (showPad) View.GONE else View.VISIBLE
+        trackpad.visibility = if (showPad) View.VISIBLE else View.GONE
+        mouseBtn.text = if (showPad) "⌨ Keys" else "🖱 Pad"
+        if (showPad) keyboard.releaseAll()
+    }
+
+    private var titleColour = Color.WHITE
+
+    private fun styleButton(tv: TextView) {
+        val look = AppLook.current
+        tv.setTextColor(look.buttonText)
+        tv.background = RippleDrawable(
+            ColorStateList.valueOf(if (look.light) 0x30000000 else 0x40FFFFFF),
+            GradientDrawable().apply {
+                setColor(look.button); cornerRadius = 8f * resources.displayMetrics.density
+                if (look.light) setStroke((resources.displayMetrics.density).toInt().coerceAtLeast(1), 0x33000000)
+            },
+            null,
+        )
+    }
+
+    /** Recolour the bar for the current app look. */
+    fun applyLook() {
+        setBackgroundColor(AppLook.current.panel)
+        for (b in buttons) styleButton(b)
+    }
+
+    /** Dark text on light keyboard cases (Atari 800XL), light text on dark ones. */
+    private fun applyInfoColours(case: Int) {
+        info.setBackgroundColor(case)
+        val lum = 0.299 * Color.red(case) + 0.587 * Color.green(case) + 0.114 * Color.blue(case)
+        val light = lum > 140
+        titleColour = if (light) 0xFF15130F.toInt() else Color.WHITE
+        info.setTextColor(if (light) 0xFF3A362F.toInt() else 0xFFCFCFD8.toInt())
+        lastInfo = ""
+        lastArgs()
+    }
+
+    /** The tape button shows only for computers that take tapes. */
+    fun setTapeAvailable(available: Boolean) {
+        tapeBtn.visibility = if (available) View.VISIBLE else View.GONE
+    }
+
+    fun setTapeState(loaded: Boolean, playing: Boolean) {
+        tapeBtn.alpha = if (loaded) 1f else 0.4f
+        tapeBtn.text = if (playing) "■ Stop" else "▶ Tape"
+    }
+
+    /** The layout button shows only for computers with two keyboards. */
+    fun setLayoutChoice(available: Boolean, classic: Boolean) {
+        layoutBtn.visibility = if (available) View.VISIBLE else View.GONE
+        layoutBtn.text = if (classic) "⌨ Big keys" else "⌨ Classic"
+    }
+
+    fun setJoystickText(text: String) {
+        joyBtn.text = text
+    }
+
+    var mode = DUAL
+        private set
+
+    /** Arrange the panel for where it is; [maxKeyboardPx] caps the keyboard's height. */
+    fun setMode(m: Int, maxKeyboardPx: Int = Int.MAX_VALUE) {
+        mode = m
+        hideBtn.visibility = if (m == DUAL) View.GONE else View.VISIBLE
+        // Sharing a screen with the game: no info area, keys to the bottom edge.
+        info.visibility = if (m == DUAL) View.VISIBLE else View.GONE
+        keyboard.bottomGapPx = if (m == DUAL) gapPx else 0
+        keyboard.maxHeightPx = maxKeyboardPx
+    }
+
+    /** Show or hide just the keys (stacked: the toolbar stays). */
+    fun showKeys(show: Boolean) {
+        keyboard.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) keyboard.releaseAll()
+    }
+}

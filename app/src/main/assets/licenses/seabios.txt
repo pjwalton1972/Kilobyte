@@ -1,0 +1,12 @@
+SeaBIOS and SeaVGABIOS (the 486 PC's firmware: roms/seabios.bin and
+roms/vgabios-stdvga.bin) are free software, distributed under the GNU Lesser
+General Public License version 3 (LGPL v3). These are the unmodified binaries
+of SeaBIOS 1.16.3 as built by Debian (package seabios 1.16.3-2).
+
+The source code is available from https://www.seabios.org/ (and from
+Debian's source package "seabios"). You may replace these files with your own
+build of SeaBIOS: put bios.bin and vgabios-stdvga.bin in the ROM folder as
+seabios.bin and vgabios-stdvga.bin.
+
+See seabios-copyright.txt for the copyright holders and the licences of the
+individual source files.

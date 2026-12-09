@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// MOS 6522 VIA: two ports, two timers, handshake lines, interrupts.
+// Used by the 1541 disk drive (and later the VIC-20 / BBC Micro).
+#pragma once
+#include <cstdint>
+#include "state.h"
+
+class Via6522 {
+public:
+    void reset();
+    uint8_t read(int reg);
+    void write(int reg, uint8_t v);
+    void tick(int cycles);
+    bool irq() const { return (ifr & ier & 0x7F) != 0; }
+
+    // External input levels of the port pins (set by the owner).
+    uint8_t inA = 0xFF, inB = 0xFF;
+    void setCA1(bool level);                 // edge detection per PCR bit 0
+    void setCA2(bool level);                 // inputs, edge per PCR (BBC keyboard, vsync...)
+    void setCB1(bool level);
+    void setCB2(bool level);
+    void flagCA1() { ifr |= 0x02; }          // raw CA1 event (e.g. byte ready)
+
+    // Levels the VIA drives on its outputs (input pins read as 0 here).
+    uint8_t t2LatchLow() const { return t2latchLo; }
+    uint8_t outA() const { return ora & ddra; }
+    uint8_t outB() const { return orb & ddrb; }
+    bool ca2High() const { return (pcr & 0x0E) != 0x0C; }    // 110 = low output
+    bool cb2High() const { return (pcr & 0xE0) != 0xC0; }
+
+    void save(StateWriter& w) const;
+    void load(StateReader& r);
+
+    uint8_t ora = 0, orb = 0, ddra = 0, ddrb = 0, pcr = 0, acr = 0, ifr = 0, ier = 0, sr = 0;
+    int srCount = 0;                         // bits shifted (external-clock shift-in mode)
+
+private:
+    int32_t t1 = 0xFFFF, t2 = 0xFFFF;
+    uint16_t t1latch = 0xFFFF;
+    uint8_t t2latchLo = 0xFF;
+    bool t1armed = false, t2armed = false, ca1 = false, ca2 = false, cb1 = false, cb2 = false;
+};
