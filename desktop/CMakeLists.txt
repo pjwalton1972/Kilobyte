@@ -67,7 +67,7 @@ list(APPEND LICENCE_FILES ${ROOT}/LICENSE)
 
 add_executable(Kilobyte MACOSX_BUNDLE
     src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp
-    ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${LICENCE_FILES} ${FONT_FILES})
+    ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${LICENCE_FILES} ${FONT_FILES} macos/Kilobyte.icns)
 target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_compile_definitions(Kilobyte PRIVATE KILOBYTE_VERSION="${KILOBYTE_VERSION}")
 target_link_libraries(Kilobyte PRIVATE kilobyte_core SDL3::SDL3-static)
@@ -79,11 +79,13 @@ if(APPLE)
     set_source_files_properties(${ROM_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/roms)
     set_source_files_properties(${LICENCE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses)
     set_source_files_properties(${FONT_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/fonts)
+    set_source_files_properties(macos/Kilobyte.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     if(DISK_FILES)
         set_source_files_properties(${DISK_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/disks)
     endif()
     set_target_properties(Kilobyte PROPERTIES
         MACOSX_BUNDLE_BUNDLE_NAME Kilobyte
+        MACOSX_BUNDLE_ICON_FILE Kilobyte.icns
         MACOSX_BUNDLE_GUI_IDENTIFIER uk.kilobyteduo.desktop
         MACOSX_BUNDLE_BUNDLE_VERSION ${KILOBYTE_VERSION}
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${KILOBYTE_VERSION}

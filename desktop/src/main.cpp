@@ -12,8 +12,10 @@
 #include "core/machine.h"
 #include "core/media.h"
 #include "core/netservices.h"
+#include "machines/max80/max80.h"
 #include "machines/pet/pet.h"
 #include "detect.h"
+#include "gen/icon_gen.h"
 #include "harddisk.h"
 #include "keymap.h"
 #include "menu.h"
@@ -113,7 +115,7 @@ struct DialogResult {
     void put(int purpose, const char* path) { std::lock_guard<std::mutex> g(lock); ready.emplace_back(purpose, path); }
     std::vector<std::pair<int, std::string>> take() { std::lock_guard<std::mutex> g(lock); auto r = std::move(ready); ready.clear(); return r; }
 };
-enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8 };
+enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8, DLG_DRIVE = 20 /* + drive number */ };
 
 class App {
 public:
@@ -154,6 +156,12 @@ private:
     bool showCatalog = false;
     media::Catalog catalog;
     void writeBackTape(bool force);
+    std::pair<DialogResult*, int> driveDialog[4] = {{&dialogs, 0}, {&dialogs, 1}, {&dialogs, 2}, {&dialogs, 3}};
+    std::string drivePath[4];           // drives B, C... (index 1 up): their files, written back as they change
+    Bytes driveLast[4];
+    void insertInDrive(int d, const std::string& path);
+    void newDiskInDrive(int d);
+    void ejectDrive(int d);
     void newBlankTape();
     void insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject = true);
     void showDiskContents();
@@ -314,6 +322,7 @@ void App::switchTo(const GenProfile* p, int mdl) {
     kbRelease();
     releaseKeys();
     writeBackDisk(true);
+    for (int d = 1; d < 4; d++) { drivePath[d].clear(); driveLast[d].clear(); }
     writeBackTape(true);
     tapePath.clear();
     lastTape.clear();
@@ -343,6 +352,11 @@ void App::switchTo(const GenProfile* p, int mdl) {
     model = mdl;
     m->setOption(OPT_MODEL, mdl);
     if (fresh) attachRememberedMedia();
+    if (std::string(p->family) == "max80" && !m->getOption(OPT_DISK_LOADED)) {
+        // its boot ROM has no font of its own: the screen stays blank until a disk boots
+        toast("The MAX-80 starts from a floppy: File > Open... an .IMD or .DMK disk (LDOS, CP/M...)");
+        toastUntil = SDL_GetTicks() + 10000;
+    }
     settings.seti("model_" + std::string(p->family), mdl);
     std::string title = std::string("Kilobyte - ") + findModel(p, mdl)->name;
     SDL_SetWindowTitle(win, title.c_str());
@@ -352,10 +366,18 @@ void App::switchTo(const GenProfile* p, int mdl) {
 
 // Write a changed disk back into the file it came from, as a real drive would.
 void App::writeBackDisk(bool force) {
-    if (!m || diskPath.empty()) return;
+    if (!m) return;
     uint64_t now = SDL_GetTicks();
     if (!force && now - lastWriteCheck < 3000) return;
     lastWriteCheck = now;
+    for (int d = 1; d < std::min(4, m->floppyDrives()); d++) {
+        if (drivePath[d].empty() || !m->driveModified(d)) continue;
+        Bytes img = m->driveImage(d);
+        if (img.empty() || img == driveLast[d]) continue;
+        if (writeFileAtomic(drivePath[d], img)) driveLast[d] = std::move(img);
+        else { toast("Couldn't save to " + baseName(drivePath[d])); drivePath[d].clear(); }
+    }
+    if (diskPath.empty()) return;
     if (!m->getOption(OPT_DISK_MODIFIED)) return;
     Bytes img = m->diskImage();
     if (img.empty() || img == lastDisk) return;
@@ -412,6 +434,35 @@ void App::insertNewDisk(const std::string& ext, const std::function<Bytes(int)>&
     lastDisk = bytes;
     loadedDisk = std::move(bytes);
     toast(baseName(path) + (message.empty() ? " is in the drive" : ": " + message));
+}
+
+// Drive B and on: a disk file put in, written back where it came from.
+void App::insertInDrive(int d, const std::string& path) {
+    Bytes data;
+    if (!readFile(path, data)) { toast("Couldn't read " + baseName(path)); return; }
+    writeBackDisk(true);
+    std::string err;
+    if (!m->driveLoad(d, data.data(), data.size(), extOf(path), err)) { toast(err.empty() ? "Couldn't use " + baseName(path) : err); return; }
+    drivePath[d] = WRITABLE_DISKS.count(extOf(path)) ? path : "";
+    driveLast[d] = std::move(data);
+    toast(baseName(path) + " is in drive " + char('A' + d));
+}
+
+void App::newDiskInDrive(int d) {
+    std::string dir = documentsDir(prof->familyName), path;
+    int n = 1;
+    do path = dir + "Blank" + std::to_string(n++) + ".imd"; while (SDL_GetPathInfo(path.c_str(), nullptr));
+    Bytes b = Max80::blankImd();
+    if (!writeFileAtomic(path, b)) { toast("Couldn't make " + baseName(path)); return; }
+    insertInDrive(d, path);
+    toast(baseName(path) + " is in drive " + char('A' + d) + ": format it (LDOS: FORMAT :" + std::to_string(d) + ")");
+}
+
+void App::ejectDrive(int d) {
+    writeBackDisk(true);
+    m->driveEject(d);
+    drivePath[d].clear();
+    driveLast[d].clear();
 }
 
 // The disk's directory (as it is now, else as it was opened); picking a
@@ -1176,11 +1227,31 @@ std::vector<MenuNode> App::buildMenus() {
                 }, k.hint);
             }));
         }
+        if (fam == "max80")
+            nd.push_back(N::item("Unformatted (.IMD)", [this] {
+                insertNewDisk("imd", [](int) { return Max80::blankImd(); }, "in drive A: format it from the other drive");
+            }));
         if (fam == "rainbow")
             nd.push_back(N::item("RX50 (.IMG, 400K)", [this] {
                 insertNewDisk("img", [](int) { return Bytes(409600, 0xE5); }, "in drive A: format it with FORMAT A:");
             }));
         if (!nd.empty()) file.push_back(N::sub("New Blank Disk", nd));
+        for (int d = 1; d < std::min(4, m->floppyDrives()); d++) {
+            std::vector<N> dm;
+            bool in = m->driveLoaded(d);
+            dm.push_back(N::item(in ? (drivePath[d].empty() ? std::string("A disk") : baseName(drivePath[d])) : "Empty", nullptr, 0, false, false));
+            dm.push_back(N::sep());
+            dm.push_back(N::item("Insert Disk...", [this, d] {
+                std::string dir = settings.get("openDir");
+                SDL_ShowOpenFileDialog([](void* ud, const char* const* list, int) {
+                    auto* r = static_cast<std::pair<DialogResult*, int>*>(ud);
+                    if (list && list[0]) r->first->put(DLG_DRIVE + r->second, list[0]);
+                }, &driveDialog[d], win, nullptr, 0, dir.empty() ? nullptr : dir.c_str(), false);
+            }));
+            if (fam == "max80") dm.push_back(N::item("New Blank Disk", [this, d] { newDiskInDrive(d); }));
+            dm.push_back(N::item("Eject", [this, d] { ejectDrive(d); }, 0, false, in));
+            file.push_back(N::sub(std::string("Drive ") + char('A' + d), dm));
+        }
         if (fam == "ql")
             file.push_back(N::item("New Blank Cartridge", [this] {
                 insertNewDisk("mdv", [](int) { return Bytes(174930, 0); }, "in MDV1: format it with FORMAT mdv1_name");
@@ -1827,6 +1898,13 @@ bool App::init() {
     if (scale <= 0) scale = 1;
     win = SDL_CreateWindow("Kilobyte", int(960 * scale), int(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!win) { SDL_Log("SDL_CreateWindow: %s", SDL_GetError()); return false; }
+#ifndef __APPLE__
+    // (a Mac takes the app's icon from the bundle)
+    if (SDL_Surface* icon = SDL_CreateSurfaceFrom(64, 64, SDL_PIXELFORMAT_RGBA32, const_cast<uint8_t*>(ICON64), 64 * 4)) {
+        SDL_SetWindowIcon(win, icon);
+        SDL_DestroySurface(icon);
+    }
+#endif
     ren = SDL_CreateRenderer(win, nullptr);
     if (!ren) { SDL_Log("SDL_CreateRenderer: %s", SDL_GetError()); return false; }
     SDL_SetRenderVSync(ren, 1);
@@ -1955,6 +2033,8 @@ void App::run() {
                 std::string dir = path.substr(0, path.find_last_of("/\\") + 1);
                 settings.set("openDir", dir);
                 openPath(path);
+            } else if (purpose > DLG_DRIVE && purpose < DLG_DRIVE + 4 && m) {
+                insertInDrive(purpose - DLG_DRIVE, path);
             } else if (purpose == DLG_HD && m) {
                 if (attachHardDisk(path, true)) toast(baseName(path) + " is the hard disk");
             } else if (purpose == DLG_MDFS_ROM) {

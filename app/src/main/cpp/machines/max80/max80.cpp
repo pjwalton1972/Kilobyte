@@ -642,13 +642,23 @@ bool Max80::parseImd(Disk& d, const uint8_t* b, size_t n) {
         }
     }
     d.one = true;
-    bool any = false;
+    bool any = false, tracks = false;
     for (int c = 0; c < MAXCYL; c++) {
         if (d.trk[c][1].present) d.one = false;
         if (d.trk[c][0].present) any = true;
+        if (d.trk[c][0].present || d.trk[c][1].present) tracks = true;
+    }
+    if (!tracks) {          // just the header: a blank, unformatted disk (both sides) for FORMAT
+        d.one = false;
+        any = true;
     }
     d.loaded = any;
     return any;
+}
+
+std::vector<uint8_t> Max80::blankImd() {
+    const char* hdr = "IMD 1.18: 01/01/2026 00:00:00\r\nBlank disk made by Kilobyte (LOBO MAX-80)\r\n\x1a";
+    return std::vector<uint8_t>(hdr, hdr + strlen(hdr));
 }
 
 // DMK: a 16-byte header, then each raw track behind 64 ID pointers (bit 15
@@ -764,6 +774,24 @@ bool Max80::load(const uint8_t* data, size_t len, const std::string& ext, bool a
     if (!loadDrive(0, data, len, err)) return false;
     if (autoStart) powerOn();
     return true;
+}
+
+bool Max80::driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) {
+    if (ext != "imd" && ext != "dmk") { err = "The MAX-80 takes .IMD and .DMK floppy images"; return false; }
+    if (d == 0 && fdc.buf && fdc.drive == 0) fdcDone(0);
+    if (d == 1 && fdc.buf && fdc.drive == 1) fdcDone(0);
+    return loadDrive(d, data, len, err);
+}
+
+std::vector<uint8_t> Max80::driveImage(int d) {
+    if (d < 0 || d > 1 || !disks[d].loaded) return {};
+    return writeImd(disks[d]);
+}
+
+void Max80::driveEject(int d) {
+    if (d < 0 || d > 1) return;
+    if (fdc.buf && fdc.drive == d) fdcDone(0);
+    disks[d] = Disk();
 }
 
 std::vector<uint8_t> Max80::diskImage() {

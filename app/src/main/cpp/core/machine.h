@@ -93,6 +93,16 @@ public:
     virtual std::vector<uint8_t> tapeImage() { return {}; }
     virtual std::string tapeImageExt() const { return ""; }
     virtual void diskEject() {}
+    // Further floppy drives, for machines with more than one: d = 0 is drive
+    // A (as load() and diskImage()), 1 is B and so on.
+    virtual int floppyDrives() const { return 1; }
+    virtual bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) {
+        (void)d; (void)data; (void)len; (void)ext; err = "This computer has one drive"; return false;
+    }
+    virtual std::vector<uint8_t> driveImage(int d) { (void)d; return {}; }
+    virtual bool driveLoaded(int d) const { (void)d; return false; }
+    virtual bool driveModified(int d) const { (void)d; return false; }
+    virtual void driveEject(int d) { (void)d; }
     // Hard disk image (PC, Apricot Xi): taking it clears the modified flag.
     virtual std::vector<uint8_t> takeHardDisk() { return {}; }
     virtual void removeHardDisk() {}

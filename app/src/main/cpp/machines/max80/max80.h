@@ -61,6 +61,16 @@ public:
     void typeForTest(const std::string& s) { typeQueue += s; }
     std::string screenText() const;
     bool loadDrive(int d, const uint8_t* data, size_t len, std::string& err);
+    // An empty .IMD: an unformatted disk that FORMAT prepares.
+    static std::vector<uint8_t> blankImd();
+
+    // Drive B (drive 0 is A, the one load() and diskImage() use)
+    int floppyDrives() const override { return 2; }
+    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override;
+    std::vector<uint8_t> driveImage(int d) override;
+    bool driveLoaded(int d) const override { return d >= 0 && d < 2 && disks[d].loaded; }
+    bool driveModified(int d) const override { return d >= 0 && d < 2 && disks[d].changed; }
+    void driveEject(int d) override;
 
 private:
     Z80 cpu;
