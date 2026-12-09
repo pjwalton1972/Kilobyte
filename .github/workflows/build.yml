@@ -1,6 +1,12 @@
 # CI for the public repository (pjwalton1972/Kilobyte). Copied there by
 # tools/export-public.sh as .github/workflows/build.yml.
-name: Build APK
+#
+# Builds Kilobyte for Android, Windows, Linux and macOS on GitHub's own
+# machines, starts each desktop build once to check it shows a screen, then
+# publishes them all as the release for the version in app/build.gradle.kts
+# ("Kilobyte 0.99.8", tag v0.99.8; a rebuild of the same version replaces its
+# files). Only the ROMs that may be given away are included.
+name: Build and release
 
 on:
   push:
@@ -11,27 +17,29 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
       - uses: gradle/actions/setup-gradle@v4
 
       # The release key lives in this repository's secrets. Without them
-      # (a fork, say) the APK is built unsigned.
+      # (a fork, say) the APK is built unsigned and nothing is released.
       - name: Release key
+        id: key
         env:
           KEYSTORE_B64: ${{ secrets.KILOBYTE_KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kilobyte.jks"
             echo "KILOBYTE_KEYSTORE=$RUNNER_TEMP/kilobyte.jks" >> "$GITHUB_ENV"
+            echo "signed=yes" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build
@@ -41,19 +49,160 @@ jobs:
         run: ./gradlew assemblePublicRelease --no-daemon
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/public/release/app-public-release*.apk Kilobyte.apk
+        run: cp app/build/outputs/apk/public/release/app-public-release*.apk Kilobyte-Android.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Kilobyte-apk
-          path: Kilobyte.apk
+          name: android
+          path: Kilobyte-Android.apk
 
-      - name: Publish latest release
-        if: env.KILOBYTE_KEYSTORE != ''
+  # Windows: cross-compiled with MinGW-w64 into one .exe that needs no DLLs
+  # beyond Windows' own.
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: MinGW-w64
+        run: sudo apt-get update -q && sudo apt-get install -y -q mingw-w64
+      - name: Build
+        run: |
+          cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$PWD/desktop/cmake/mingw-w64.cmake
+          cmake --build build -j "$(nproc)"
+          x86_64-w64-mingw32-strip build/Kilobyte.exe
+          mkdir -p out/Kilobyte
+          cp -R build/Kilobyte.exe build/roms build/fonts build/licenses out/Kilobyte/
+          [ -d build/disks ] && cp -R build/disks out/Kilobyte/ || true
+          (cd out && zip -qr ../Kilobyte-Windows-x64.zip Kilobyte)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Kilobyte-Windows-x64.zip
+
+  windows-test:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+      - name: Start it
+        shell: bash
+        run: |
+          unzip -q Kilobyte-Windows-x64.zip
+          python tools/public/smoketest.py Kilobyte/Kilobyte.exe windows.bmp
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-windows
+          path: windows.bmp
+
+  # Linux: built on an older Ubuntu so it runs on most distributions; an
+  # AppImage (one file) and a plain archive.
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake ninja-build zlib1g-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev \
+            libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev libasound2-dev \
+            libpulse-dev libpipewire-0.3-dev libdecor-0-dev
+      - name: Build
+        run: |
+          cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          strip build/Kilobyte
+          mkdir -p out/Kilobyte
+          cp -R build/Kilobyte build/roms build/fonts build/licenses out/Kilobyte/
+          [ -d build/disks ] && cp -R build/disks out/Kilobyte/ || true
+          tar -C out -czf Kilobyte-Linux-x86_64.tar.gz Kilobyte
+      - name: Start it
+        run: python3 tools/public/smoketest.py out/Kilobyte/Kilobyte linux.bmp
+      - name: AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          curl -sSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          mkdir -p AppDir/usr/bin
+          cp -R out/Kilobyte/* AppDir/usr/bin/
+          ./linuxdeploy --appdir AppDir --executable AppDir/usr/bin/Kilobyte \
+            --desktop-file desktop/linux/kilobyte.desktop --icon-file desktop/linux/kilobyte.png --output appimage
+          mv Kilobyte*.AppImage Kilobyte-Linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            Kilobyte-Linux-x86_64.tar.gz
+            Kilobyte-Linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-linux
+          path: linux.bmp
+
+  # macOS: one app for Apple Silicon and Intel Macs. Signed ad hoc (there's no
+  # Apple Developer ID), so the first time it's opened with right-click > Open.
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build -j "$(sysctl -n hw.ncpu)"
+          mkdir -p out
+          cp -R build/Kilobyte.app out/
+          codesign --force --deep --sign - out/Kilobyte.app
+          ditto -c -k --keepParent out/Kilobyte.app Kilobyte-macOS.zip
+      - name: Start it
+        run: python3 tools/public/smoketest.py out/Kilobyte.app/Contents/MacOS/Kilobyte macos.bmp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Kilobyte-macOS.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-macos
+          path: macos.bmp
+
+  release:
+    needs: [android, windows-test, linux, macos]
+    if: needs.android.outputs.signed == 'yes'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest Kilobyte.apk --prerelease \
-            --title "Latest build ($(git rev-parse --short HEAD))" \
-            --notes "Automatic build of ${GITHUB_SHA}. Download Kilobyte.apk and open it on an Android device to install. ROMs for most computers aren't included: add your own in each computer's settings → ROM files."
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          TAG="v$VER"
+          FILES="dl/android/Kilobyte-Android.apk dl/windows/Kilobyte-Windows-x64.zip dl/linux/Kilobyte-Linux-x86_64.AppImage dl/linux/Kilobyte-Linux-x86_64.tar.gz dl/macos/Kilobyte-macOS.zip"
+          cat > notes.md <<EOF
+          Kilobyte $VER, built from $(git rev-parse --short HEAD).
+
+          | System | Download | To start it |
+          |---|---|---|
+          | Android | Kilobyte-Android.apk | Open it on the device to install (allow installs from your browser or files app when asked). |
+          | Windows 10 and 11 (64-bit) | Kilobyte-Windows-x64.zip | Unzip it and run Kilobyte.exe. The first time, Windows may say it protected your PC: choose More info, then Run anyway. |
+          | macOS 11 or later (Apple Silicon and Intel) | Kilobyte-macOS.zip | Unzip it and move Kilobyte to Applications. The first time, right-click it and choose Open (on macOS 15: try to open it, then System Settings, Privacy & Security, Open Anyway). |
+          | Linux (x86-64) | Kilobyte-Linux-x86_64.AppImage | Make it executable (chmod +x) and run it. Or unpack the .tar.gz and run Kilobyte. |
+
+          ROMs for most computers aren't included: add your own under Computer, ROM Files (on Android: each computer's settings, ROM files).
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" --notes-file notes.md --latest
+          else
+            gh release create "$TAG" $FILES --title "Kilobyte $VER" --notes-file notes.md --latest
+          fi
+          # the old rolling "latest" pre-release (Android only) is replaced by these
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true

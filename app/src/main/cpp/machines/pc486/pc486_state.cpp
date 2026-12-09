@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // 486 PC save states: every component writes and reads itself through StateIO.
+#include "core/hosttime.h"
 #include "pc486.h"
 #include "../../core/i387.h"
 
@@ -159,9 +160,7 @@ bool Pc486::loadState(const uint8_t* data, size_t len) {
     syncA20();
     // The clock carries on from the host's time.
     time_t t = time(nullptr);
-    struct tm lt;
-    localtime_r(&t, &lt);
-    rtc.seconds = int64_t(t) + lt.tm_gmtoff;
+    rtc.seconds = int64_t(t) + hostUtcOffset(t);
     rtc.updateTime();
     return true;
 }

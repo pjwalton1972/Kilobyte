@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
+#include "core/hosttime.h"
 #include "mac.h"
 #include "../../core/state.h"
 #include <algorithm>
@@ -143,10 +144,7 @@ void Mac::powerOn() {
     diskSeen = false;
     rtcSeconds = uint32_t(time(nullptr) + 2082844800u);  // seconds since 1904
     {
-        time_t t = time(nullptr);
-        struct tm lt;
-        localtime_r(&t, &lt);
-        rtcSeconds += uint32_t(lt.tm_gmtoff);
+        rtcSeconds += uint32_t(hostUtcOffset(time(nullptr)));
     }
     // The internal drive always holds the bundled System disk.
     const auto& sys = model == MODEL_512KE ? system3 : system6;

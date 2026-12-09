@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Kilobyte
+GenericName=Home computer emulator
+Comment=Classic 8-bit and 16-bit home computers
+Exec=Kilobyte %f
+Icon=kilobyte
+Terminal=false
+Categories=Game;Emulator;

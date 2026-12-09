@@ -5,15 +5,38 @@
 #include <cstdio>
 #include <cctype>
 #include <algorithm>
+#ifndef _WIN32
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 
 // ---------------------------------------------------------------- DiskImage
 
 bool DiskImage::open(const std::string& p, bool rw) {
     close();
+#ifdef _WIN32
+    // No mapping here: read it all in (writes are flushed back by flush()).
+    FILE* f = fopen(p.c_str(), rw ? "r+b" : "rb");
+    if (!f && rw) { f = fopen(p.c_str(), "rb"); rw = false; }
+    if (!f) return false;
+    _fseeki64(f, 0, SEEK_END);
+    long long len = _ftelli64(f);
+    _fseeki64(f, 0, SEEK_SET);
+    if (len <= 0) { fclose(f); return false; }
+    mem.resize(size_t(len));
+    bool ok = fread(mem.data(), 1, mem.size(), f) == mem.size();
+    fclose(f);
+    if (!ok) { mem.clear(); return false; }
+    data = mem.data();
+    mapped = false; fd = -1;
+    size = uint64_t(len);
+    writable = rw;
+    path = p;
+    dirty = false;
+    return true;
+#else
     int f = ::open(p.c_str(), rw ? O_RDWR : O_RDONLY);
     if (f < 0 && rw) { f = ::open(p.c_str(), O_RDONLY); rw = false; }
     if (f < 0) return false;
@@ -38,16 +61,21 @@ bool DiskImage::open(const std::string& p, bool rw) {
     path = p;
     dirty = false;
     return true;
+#endif
 }
 
 void DiskImage::close() {
+#ifndef _WIN32
     if (mapped && data) { munmap(data, size_t(size)); ::close(fd); }
+#endif
     data = nullptr; size = 0; mapped = false; fd = -1; mem.clear(); dirty = false;
 }
 
 bool DiskImage::flush() {
     if (!dirty) return true;
+#ifndef _WIN32
     if (mapped) { msync(data, size_t(size), MS_ASYNC); dirty = false; return true; }
+#endif
     if (path.empty()) return false;
     FILE* f = fopen(path.c_str(), "r+b");
     if (!f) return false;

@@ -7,8 +7,35 @@
 #include <ctime>
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <direct.h>
+#else
 #include <sys/statvfs.h>
+#endif
 #include <unistd.h>
+
+// The few calls that differ on Windows.
+static int makeDir(const std::string& p) {
+#ifdef _WIN32
+    return _mkdir(p.c_str());
+#else
+    return mkdir(p.c_str(), 0777);
+#endif
+}
+static bool diskSpace(const std::string& root, uint64_t& freeB, uint64_t& total) {
+#ifdef _WIN32
+    ULARGE_INTEGER avail, tot;
+    if (!GetDiskFreeSpaceExA(root.c_str(), &avail, &tot, nullptr)) return false;
+    freeB = avail.QuadPart; total = tot.QuadPart;
+    return true;
+#else
+    struct statvfs vs;
+    if (statvfs(root.c_str(), &vs) != 0) return false;
+    freeB = uint64_t(vs.f_bavail) * vs.f_frsize; total = uint64_t(vs.f_blocks) * vs.f_frsize;
+    return true;
+#endif
+}
 
 // Network timing, in 2 MHz cycles.
 static constexpr int ACK_TIMEOUT = 40000;      // 20 ms for the other station to answer
@@ -35,7 +62,7 @@ void EconetFileServer::serve(const std::string& folder, uint8_t station) {
     root = folder;
     while (root.size() > 1 && root.back() == '/') root.pop_back();
     id = station;
-    if (!root.empty()) mkdir(root.c_str(), 0777);
+    if (!root.empty()) makeDir(root);
 }
 
 // ---------------------------------------------------------------- link layer
@@ -677,9 +704,8 @@ void EconetFileServer::command(uint8_t stn, uint8_t ctrl, const std::vector<uint
     }
 
     case 26: {                                                     // free space
-        struct statvfs vs;
         uint64_t freeB = 0, total = 0;
-        if (statvfs(root.c_str(), &vs) == 0) { freeB = uint64_t(vs.f_bavail) * vs.f_frsize; total = uint64_t(vs.f_blocks) * vs.f_frsize; }
+        diskSpace(root, freeB, total);
         uint32_t fs = uint32_t(std::min<uint64_t>(freeB / 256, 0xFFFFFF)), ts = uint32_t(std::min<uint64_t>(total / 256, 0xFFFFFF));
         std::vector<uint8_t> r;
         put(r, fs, 3); put(r, ts, 3);
@@ -692,7 +718,7 @@ void EconetFileServer::command(uint8_t stn, uint8_t ctrl, const std::vector<uint
         if (p.empty()) { error(stn, port, 0xCC, "Bad path"); return; }
         if (!mayWrite(s, p)) { error(stn, port, 0xBD, "Insufficient access"); return; }
         if (found) { error(stn, port, 0xC4, "Already exists"); return; }
-        if (mkdir(p.c_str(), 0777) != 0) { error(stn, port, 0xFF, "Can't create"); return; }
+        if (makeDir(p) != 0) { error(stn, port, 0xFF, "Can't create"); return; }
         ok(stn, port);
         return;
     }
@@ -913,7 +939,7 @@ void EconetFileServer::cli(Session& s, uint8_t stn, uint8_t port, const std::vec
         if (p.empty() || rest.empty()) { error(stn, port, 0xCC, "Bad path"); return; }
         if (!mayWrite(s, p)) { error(stn, port, 0xBD, "Insufficient access"); return; }
         if (found) { error(stn, port, 0xC4, "Already exists"); return; }
-        if (mkdir(p.c_str(), 0777) != 0) { error(stn, port, 0xFF, "Can't create"); return; }
+        if (makeDir(p) != 0) { error(stn, port, 0xFF, "Can't create"); return; }
         ok(stn, port);
         return;
     }

@@ -2,24 +2,14 @@
 // Copyright (C) 2026 Pete Walton
 // Virtual LAN and router (see netstack.h).
 #include "netstack.h"
-#include <arpa/inet.h>
+#include "sockets.h"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
-#include <fcntl.h>
 #include <mutex>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
-
-#ifndef MSG_NOSIGNAL
-#define MSG_NOSIGNAL 0
-#endif
 
 namespace {
 
@@ -43,10 +33,10 @@ uint16_t fold(uint32_t s) { while (s >> 16) s = (s & 0xFFFF) + (s >> 16); return
 uint32_t hostAddr(uint32_t a) { return a == NetStack::GATEWAY ? 0x7F000001u : a; }
 uint32_t guestAddr(uint32_t a) { return a == 0x7F000001u ? NetStack::GATEWAY : a; }
 
-void nonBlocking(int fd) { int f = fcntl(fd, F_GETFL, 0); fcntl(fd, F_SETFL, f | O_NONBLOCK); }
+void nonBlocking(int fd) { sock::nonBlocking(fd); }
 
-bool readable(int fd) { struct pollfd p = { fd, POLLIN, 0 }; return ::poll(&p, 1, 0) > 0 && (p.revents & (POLLIN | POLLHUP | POLLERR)); }
-bool writable(int fd) { struct pollfd p = { fd, POLLOUT, 0 }; return ::poll(&p, 1, 0) > 0 && (p.revents & (POLLOUT | POLLHUP | POLLERR)); }
+bool readable(int fd) { pollfd p{}; p.fd = decltype(p.fd)(fd); p.events = POLLIN; return sock::poll(&p, 1, 0) > 0 && (p.revents & (POLLIN | POLLHUP | POLLERR)); }
+bool writable(int fd) { pollfd p{}; p.fd = decltype(p.fd)(fd); p.events = POLLOUT; return sock::poll(&p, 1, 0) > 0 && (p.revents & (POLLOUT | POLLHUP | POLLERR)); }
 
 }
 
@@ -93,13 +83,13 @@ NetStack::NetStack() {}
 
 NetStack::~NetStack() {
     reset();
-    for (auto& l : listeners) ::close(l.fd);
+    for (auto& l : listeners) sock::close(l.fd);
 }
 
 void NetStack::reset() {
-    for (auto& t : tcps) if (t->fd >= 0) ::close(t->fd);
-    for (auto& u : udps) if (u->fd >= 0) ::close(u->fd);
-    for (auto& p : pings) if (p->fd >= 0) ::close(p->fd);
+    for (auto& t : tcps) if (t->fd >= 0) sock::close(t->fd);
+    for (auto& u : udps) if (u->fd >= 0) sock::close(u->fd);
+    for (auto& p : pings) if (p->fd >= 0) sock::close(p->fd);
     tcps.clear(); udps.clear(); pings.clear(); dnss.clear();
     toGuest.clear();
 }
@@ -112,13 +102,13 @@ bool NetStack::receive(std::vector<uint8_t>& frame) {
 }
 
 bool NetStack::forwardTcp(int hostPort, int guestPort) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int fd = sock::open(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return false;
     int one = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    sock::setOpt(fd, SOL_SOCKET, SO_REUSEADDR, one);
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons(uint16_t(hostPort)); a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(fd, 4) != 0) { ::close(fd); return false; }
+    if (sock::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || sock::listen(fd, 4) != 0) { sock::close(fd); return false; }
     nonBlocking(fd);
     listeners.push_back({ fd, guestPort });
     return true;
@@ -213,7 +203,7 @@ void NetStack::icmp(const uint8_t* ip, size_t, const uint8_t* p, size_t n) {
         return;
     }
     // A real ping, where the system lets apps send them.
-    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+    int fd = sock::open(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
     if (fd < 0) return;
     nonBlocking(fd);
     auto pg = std::make_unique<Ping>();
@@ -222,7 +212,7 @@ void NetStack::icmp(const uint8_t* ip, size_t, const uint8_t* p, size_t n) {
     std::vector<uint8_t> m(p, p + n);
     wr16(&m[2], 0); wr16(&m[2], fold(sum16(m.data(), m.size())));
     sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(hostAddr(dst));
-    if (sendto(fd, m.data(), m.size(), 0, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0) { ::close(fd); return; }
+    if (sock::sendTo(fd, m.data(), m.size(), reinterpret_cast<sockaddr*>(&a), sizeof a) < 0) { sock::close(fd); return; }
     pings.push_back(std::move(pg));
 }
 
@@ -239,7 +229,7 @@ void NetStack::udp(const uint8_t* ip, const uint8_t* p, size_t n) {
     Udp* u = nullptr;
     for (auto& x : udps) if (x->gport == sport) { u = x.get(); break; }
     if (!u) {
-        int fd = socket(AF_INET, SOCK_DGRAM, 0);
+        int fd = sock::open(AF_INET, SOCK_DGRAM, 0);
         if (fd < 0) return;
         nonBlocking(fd);
         auto nu = std::make_unique<Udp>();
@@ -249,7 +239,7 @@ void NetStack::udp(const uint8_t* ip, const uint8_t* p, size_t n) {
     }
     u->lastActive = nowSec();
     sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(dport); a.sin_addr.s_addr = htonl(hostAddr(dst));
-    sendto(u->fd, d, dn, MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&a), sizeof a);
+    sock::sendTo(u->fd, d, dn, reinterpret_cast<sockaddr*>(&a), sizeof a);
 }
 
 void NetStack::dhcp(const uint8_t* p, size_t n) {
@@ -308,6 +298,7 @@ void NetStack::dns(uint32_t, uint16_t sport, const uint8_t* p, size_t n) {
     d->started = nowSec();
     if (qtype != 1 || name.empty()) { d->done = true; }
     else {
+        sock::init();
         std::thread([d, name]() {
             addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
             addrinfo* res = nullptr;
@@ -346,13 +337,13 @@ void NetStack::tcp(const uint8_t* ip, const uint8_t* p, size_t n) {
                     uint8_t(RST | ((fl & ACK) ? 0 : ACK)), 0, nullptr, 0);
             return;
         }
-        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        int fd = sock::open(AF_INET, SOCK_STREAM, 0);
         if (fd < 0) return;
         nonBlocking(fd);
         sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(dport); a.sin_addr.s_addr = htonl(hostAddr(dst));
-        int r = connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
-        if (r != 0 && errno != EINPROGRESS) {
-            ::close(fd);
+        int r = sock::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        if (r != 0 && !sock::connecting()) {
+            sock::close(fd);
             emitTcp(dst, dport, GUEST, sport, 0, seq + 1, RST | ACK, 0, nullptr, 0);
             return;
         }
@@ -419,7 +410,7 @@ void NetStack::tcp(const uint8_t* ip, const uint8_t* p, size_t n) {
 }
 
 void NetStack::closeTcp(size_t i) {
-    if (tcps[i]->fd >= 0) ::close(tcps[i]->fd);
+    if (tcps[i]->fd >= 0) sock::close(tcps[i]->fd);
     tcps.erase(tcps.begin() + long(i));
 }
 
@@ -430,9 +421,9 @@ void NetStack::pollTcp(Tcp& c) {
     double t = nowSec();
     if (c.state == Tcp::CONNECTING) {
         if (!writable(c.fd)) return;
-        int err = 0; socklen_t el = sizeof err;
-        getsockopt(c.fd, SOL_SOCKET, SO_ERROR, &err, &el);
-        if (err) { emitTcp(c.rip, c.rport, GUEST, c.gport, 0, c.rcvNxt, RST | ACK, 0, nullptr, 0); c.hostEof = c.guestFin = true; c.state = Tcp::ESTABLISHED; c.fd = (::close(c.fd), -1); return; }
+        int err = 0;
+        sock::getOpt(c.fd, SOL_SOCKET, SO_ERROR, err);
+        if (err) { emitTcp(c.rip, c.rport, GUEST, c.gport, 0, c.rcvNxt, RST | ACK, 0, nullptr, 0); c.hostEof = c.guestFin = true; c.state = Tcp::ESTABLISHED; c.fd = (sock::close(c.fd), -1); return; }
         c.state = Tcp::SYNACK_SENT;
         c.sndNxt = c.iss + 1;
         c.lastSend = t;
@@ -453,28 +444,28 @@ void NetStack::pollTcp(Tcp& c) {
     if (c.fd < 0) return;
     // Guest -> far end
     if (!c.toHost.empty()) {
-        ssize_t w = ::send(c.fd, c.toHost.data(), c.toHost.size(), MSG_NOSIGNAL);
+        long w = sock::send(c.fd, c.toHost.data(), c.toHost.size());
         if (w > 0) {
             bool wasFull = c.toHost.size() >= 32768;
             c.toHost.erase(c.toHost.begin(), c.toHost.begin() + w);
             // Tell the guest there's room again.
             if (wasFull) emitTcp(c.rip, c.rport, GUEST, c.gport, c.sndNxt, c.rcvNxt, ACK, 32768, nullptr, 0);
-        } else if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+        } else if (w < 0 && !sock::wouldBlock()) {
             emitTcp(c.rip, c.rport, GUEST, c.gport, c.sndNxt, c.rcvNxt, RST | ACK, 0, nullptr, 0);
-            ::close(c.fd); c.fd = -1; c.hostEof = c.guestFin = true; c.finSent = true; c.sndUna = c.sndNxt;
+            sock::close(c.fd); c.fd = -1; c.hostEof = c.guestFin = true; c.finSent = true; c.sndUna = c.sndNxt;
             return;
         }
     }
-    if (c.guestFin && c.toHost.empty() && !c.shutWr) { shutdown(c.fd, SHUT_WR); c.shutWr = true; }
+    if (c.guestFin && c.toHost.empty() && !c.shutWr) { sock::shutdownWrite(c.fd); c.shutWr = true; }
     // Far end -> guest
     if (!c.hostEof && c.out.size() < 65536 && readable(c.fd)) {
         uint8_t buf[16384];
-        ssize_t r = recv(c.fd, buf, std::min<size_t>(sizeof buf, 65536 - c.out.size()), 0);
+        long r = sock::recv(c.fd, buf, std::min<size_t>(sizeof buf, 65536 - c.out.size()));
         if (r > 0) c.out.insert(c.out.end(), buf, buf + r);
         else if (r == 0) c.hostEof = true;
-        else if (errno != EAGAIN && errno != EWOULDBLOCK) {
+        else if (!sock::wouldBlock()) {
             emitTcp(c.rip, c.rport, GUEST, c.gport, c.sndNxt, c.rcvNxt, RST | ACK, 0, nullptr, 0);
-            ::close(c.fd); c.fd = -1; c.hostEof = c.guestFin = true; c.finSent = true; c.sndUna = c.sndNxt;
+            sock::close(c.fd); c.fd = -1; c.hostEof = c.guestFin = true; c.finSent = true; c.sndUna = c.sndNxt;
             return;
         }
     }
@@ -485,7 +476,7 @@ void NetStack::pollTcp(Tcp& c) {
         if (c.finSent && c.out.empty()) c.finSent = false;
         else if (c.finSent) c.finSent = false;
         c.retries++;
-        if (c.retries > 12) { emitTcp(c.rip, c.rport, GUEST, c.gport, c.sndUna, c.rcvNxt, RST | ACK, 0, nullptr, 0); ::close(c.fd); c.fd = -1; c.hostEof = c.guestFin = c.finSent = true; return; }
+        if (c.retries > 12) { emitTcp(c.rip, c.rport, GUEST, c.gport, c.sndUna, c.rcvNxt, RST | ACK, 0, nullptr, 0); sock::close(c.fd); c.fd = -1; c.hostEof = c.guestFin = c.finSent = true; return; }
     }
     // Send new data within the guest's window.
     for (int segs = 0; segs < 8; segs++) {
@@ -523,7 +514,7 @@ void NetStack::poll() {
     }
     // New connections from outside.
     for (auto& l : listeners) {
-        int fd = accept(l.fd, nullptr, nullptr);
+        int fd = sock::accept(l.fd);
         if (fd < 0) continue;
         nonBlocking(fd);
         auto c = std::make_unique<Tcp>();
@@ -542,12 +533,12 @@ void NetStack::poll() {
         for (int k = 0; k < 16; k++) {
             uint8_t buf[2048];
             sockaddr_in a{}; socklen_t al = sizeof a;
-            ssize_t r = recvfrom(u.fd, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&a), &al);
+            long r = sock::recvFrom(u.fd, buf, sizeof buf, reinterpret_cast<sockaddr*>(&a), &al);
             if (r <= 0) break;
             u.lastActive = t;
             emitUdp(guestAddr(ntohl(a.sin_addr.s_addr)), ntohs(a.sin_port), GUEST, u.gport, buf, size_t(r));
         }
-        if (t - u.lastActive > 120.0) { ::close(u.fd); udps.erase(udps.begin() + long(i)); } else i++;
+        if (t - u.lastActive > 120.0) { sock::close(u.fd); udps.erase(udps.begin() + long(i)); } else i++;
     }
     // DNS answers
     for (size_t i = 0; i < dnss.size();) {
@@ -568,16 +559,16 @@ void NetStack::poll() {
     for (size_t i = 0; i < pings.size();) {
         Ping& pg = *pings[i];
         uint8_t buf[2048];
-        ssize_t r = recv(pg.fd, buf, sizeof buf, 0);
+        long r = sock::recv(pg.fd, buf, sizeof buf);
         if (r >= 8 && buf[0] == 0) {
             std::vector<uint8_t> e(8 + pg.payload.size());
             e[0] = 0; e[1] = 0; wr16(&e[4], pg.id); wr16(&e[6], pg.seq);
             memcpy(&e[8], pg.payload.data(), pg.payload.size());
             wr16(&e[2], fold(sum16(e.data(), e.size())));
             emitIp(1, pg.dst, GUEST, e.data(), e.size());
-            ::close(pg.fd); pings.erase(pings.begin() + long(i)); continue;
+            sock::close(pg.fd); pings.erase(pings.begin() + long(i)); continue;
         }
-        if (t - pg.started > 5) { ::close(pg.fd); pings.erase(pings.begin() + long(i)); continue; }
+        if (t - pg.started > 5) { sock::close(pg.fd); pings.erase(pings.begin() + long(i)); continue; }
         i++;
     }
     // Don't let a guest that stopped listening fill memory.

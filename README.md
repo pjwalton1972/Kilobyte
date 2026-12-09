@@ -9,6 +9,16 @@ files still live in the KilobyteDuo folder.)
 - **Bottom screen:** a touch keyboard modelled on the real machine (keywords, symbol-shift characters) plus a toolbar. It switches between the 48K rubber keyboard and the 128K/Spectrum+ keyboard (with DELETE, EDIT, BREAK, cursor keys...) to match the model.
 - **Built-in controls:** the D-pad, left stick and buttons drive a joystick or any key you choose.
 
+It also runs on Windows, macOS and Linux (see [Desktop version](#desktop-version)).
+
+## Download
+
+The [latest release](https://github.com/pjwalton1972/Kilobyte/releases/latest) has Kilobyte for
+**Android** (`Kilobyte-Android.apk`), **Windows 10 and 11** (`Kilobyte-Windows-x64.zip`), **macOS 11 or later**
+on Apple Silicon and Intel (`Kilobyte-macOS.zip`) and **Linux** (`Kilobyte-Linux-x86_64.AppImage`, or the
+`.tar.gz`). The release notes say how to start each one the first time. ROMs for most computers aren't
+included: add your own copies under ROM files.
+
 ## Version 0.5: ZX Spectrum 48K/128K, Amstrad CPC 464/6128, Commodore 64 with 1541
 
 | Feature | Status |
@@ -445,7 +455,7 @@ release key the APK is unsigned; sign it with your own key to install it.
 
 With Android Studio, open the folder and press Run.
 
-## Desktop version (macOS first)
+## Desktop version
 
 The same emulated computers run on desktop computers in an SDL3 window with a Dear ImGui menu bar (`desktop/`):
 
@@ -463,7 +473,9 @@ The computers, models, ROM lists, file types and keyboard mappings come from the
 
 Everything the Android app does is on the desktop now, apart from what only makes sense on a phone (two screens, the game library with box art, app themes).
 
-Build: `cmake -S desktop -B build && cmake --build build` (CMake 3.22 or later; it fetches SDL3 and Dear ImGui). On a Mac this gives `build/Kilobyte.app`.
+Build: `cmake -S desktop -B build && cmake --build build` (CMake 3.22 or later; it fetches SDL3 and Dear ImGui). On a Mac this gives `build/Kilobyte.app`. For Windows, cross-compile from Linux with MinGW-w64: `cmake -S desktop -B build-win -DCMAKE_TOOLCHAIN_FILE=desktop/cmake/mingw-w64.cmake` (it also fetches zlib); the network code goes through `app/src/main/cpp/core/sockets.h` (BSD sockets or Winsock) and the clocks through `core/hosttime.h`.
+
+Releases: the public repository's workflow (`tools/public/build.yml`) builds Android, Windows (cross-compiled), Linux (Ubuntu 22.04, an AppImage and a .tar.gz) and a universal macOS app on GitHub's machines, starts each desktop build once with `tools/public/smoketest.py` (a screenshot through the test harness, which must not be blank), and publishes them as the release for the version in app/build.gradle.kts.
 
 The blank disks and disk directories are shared C++ (`app/src/main/cpp/core/media.cpp`), a port of the Android app's BlankDisks.kt and DiskCatalog.kt; `tools/mediaparity/run.sh` checks it against the Kotlin byte for byte.
 

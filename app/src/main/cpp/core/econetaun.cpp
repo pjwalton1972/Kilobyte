@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "econetaun.h"
-#include <arpa/inet.h>
+#include "sockets.h"
 #include <cstring>
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 // AUN packet types
 static constexpr uint8_t AUN_BCAST = 1, AUN_DATA = 2, AUN_ACK = 3, AUN_NAK = 4, AUN_IMM = 5, AUN_IMMREP = 6;
@@ -16,15 +11,14 @@ static constexpr int ACK_TIMEOUT = 40000, TRIES = 50, POLL = 200;
 bool EconetAun::start(uint16_t port, uint8_t loc, uint8_t fileServer, const std::vector<Host>& hosts) {
     std::lock_guard<std::recursive_mutex> g(Econet::net().lock());
     stop();
-    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    int s = sock::open(AF_INET, SOCK_DGRAM, 0);
     if (s < 0) return false;
-    int one = 1;
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    setsockopt(s, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+    sock::setOpt(s, SOL_SOCKET, SO_REUSEADDR, 1);
+    sock::setOpt(s, SOL_SOCKET, SO_BROADCAST, 1);
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) { close(s); return false; }
-    fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    if (sock::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) { sock::close(s); return false; }
+    sock::nonBlocking(s);
     sock = s; local = loc; fs = fileServer;
     remote.clear();
     for (const auto& h : hosts) {
@@ -42,7 +36,7 @@ bool EconetAun::start(uint16_t port, uint8_t loc, uint8_t fileServer, const std:
 void EconetAun::stop() {
     std::lock_guard<std::recursive_mutex> g(Econet::net().lock());
     Econet::net().detach(this);
-    if (sock >= 0) close(sock);
+    if (sock >= 0) sock::close(sock);
     sock = -1;
     out.clear(); inq.clear(); inState = IN_IDLE;
 }
@@ -53,7 +47,7 @@ void EconetAun::sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl,
     if (n) p.insert(p.end(), data, data + n);
     sockaddr_in to{};
     to.sin_family = AF_INET; to.sin_addr.s_addr = a.ip; to.sin_port = a.port;
-    sendto(sock, p.data(), p.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+    sock::sendTo(sock, p.data(), p.size(), reinterpret_cast<sockaddr*>(&to), sizeof to);
 }
 
 // ---------------------------------------------------------------- frames from here
@@ -114,7 +108,7 @@ void EconetAun::poll() {
     for (int k = 0; k < 16; k++) {
         sockaddr_in from{};
         socklen_t fl = sizeof from;
-        ssize_t n = recvfrom(sock, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fl);
+        long n = sock::recvFrom(sock, buf, sizeof buf, reinterpret_cast<sockaddr*>(&from), &fl);
         if (n < 8) return;
         Addr a = {from.sin_addr.s_addr, from.sin_port};
         uint8_t station = 0;

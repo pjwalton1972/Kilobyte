@@ -3,6 +3,7 @@
 // AT chipset parts for the 486 PC: 8259A interrupt controllers, 8254 timer,
 // MC146818 real-time clock with CMOS RAM, and the two 8237 DMA controllers.
 #pragma once
+#include "core/hosttime.h"
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -251,13 +252,7 @@ struct Rtc146818 {
 
     void powerOn() {
         time_t t = time(nullptr);
-        struct tm lt;
-#ifdef _WIN32
-        localtime_s(&lt, &t);
-#else
-        localtime_r(&t, &lt);
-#endif
-        seconds = int64_t(t) + lt.tm_gmtoff;
+        seconds = int64_t(t) + hostUtcOffset(t);
         ram[0x0A] = 0x26; ram[0x0B] = 0x02; ram[0x0C] = 0; ram[0x0D] = 0x80;
         updateTime();
     }

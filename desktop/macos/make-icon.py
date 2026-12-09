@@ -40,6 +40,7 @@ rect(42, 70, 66, 72, "#4F8BFF")                                     # space bar
 
 icon = img.resize((1024, 1024), Image.LANCZOS)
 icon.save(os.path.join(HERE, "icon.png"))
+icon.save(os.path.join(HERE, "..", "windows", "kilobyte.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 icon.save(os.path.join(HERE, "Kilobyte.icns"), sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512), (1024, 1024)])
 # the window icon elsewhere (Windows, Linux): 64 x 64 RGBA built into the program
 small = icon.resize((64, 64), Image.LANCZOS).tobytes()

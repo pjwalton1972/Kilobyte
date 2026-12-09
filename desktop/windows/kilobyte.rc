@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// Windows resources: the icon (drawn by macos/make-icon.py) and the manifest.
+#include <winver.h>
+1 ICON "kilobyte.ico"
+1 24 "kilobyte.manifest"

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Kilobyte for desktop computers (macOS first; Linux builds too).
+# Kilobyte for desktop computers: macOS, Windows and Linux.
 #   cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 # -DKILOBYTE_DEV_ROMS=ON also bundles app/src/personal/assets/roms (developer
 # builds only).
@@ -8,6 +8,9 @@ cmake_minimum_required(VERSION 3.22)
 project(Kilobyte C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)    # the Mac's menu bar (src/macmenu.mm)
+endif()
+if(WIN32)
+    enable_language(RC)             # the icon and manifest (windows/kilobyte.rc)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -31,7 +34,17 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.22 GIT_SHALLOW TRUE)
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.93.1 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(SDL3 imgui)
-find_package(ZLIB REQUIRED)
+if(WIN32)
+    # no system zlib to find on Windows: build it in
+    set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(zlib GIT_REPOSITORY https://github.com/madler/zlib.git GIT_TAG v1.3.1 GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(zlib)
+    target_include_directories(zlibstatic PUBLIC ${zlib_SOURCE_DIR} ${zlib_BINARY_DIR})
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
+else()
+    find_package(ZLIB REQUIRED)
+endif()
 
 # The emulated machines, the same sources as the Android app.
 include(${ROOT}/app/src/main/cpp/sources.cmake)
@@ -39,6 +52,11 @@ add_library(kilobyte_core STATIC ${KILOBYTE_CORE_SOURCES})
 target_include_directories(kilobyte_core PUBLIC ${ROOT}/app/src/main/cpp)
 target_link_libraries(kilobyte_core PUBLIC ZLIB::ZLIB)
 target_compile_options(kilobyte_core PRIVATE -O2 -w)
+if(WIN32)
+    target_link_libraries(kilobyte_core PUBLIC ws2_32)
+    # localtime_r for the emulated clocks (core/hosttime.h), in every file
+    target_compile_options(kilobyte_core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include ${ROOT}/app/src/main/cpp/core/hosttime.h>)
+endif()
 
 set(IMGUI_SOURCES
     ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp
@@ -71,6 +89,15 @@ add_executable(Kilobyte MACOSX_BUNDLE
 target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_compile_definitions(Kilobyte PRIVATE KILOBYTE_VERSION="${KILOBYTE_VERSION}")
 target_link_libraries(Kilobyte PRIVATE kilobyte_core SDL3::SDL3-static)
+
+if(WIN32)
+    # a window, not a console; the icon and the manifest (UTF-8 file names, DPI); one .exe with no runtime DLLs
+    set_target_properties(Kilobyte PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_sources(Kilobyte PRIVATE windows/kilobyte.rc)
+    if(MINGW)
+        target_link_options(Kilobyte PRIVATE -static -static-libgcc -static-libstdc++)
+    endif()
+endif()
 
 if(APPLE)
     target_sources(Kilobyte PRIVATE src/macmenu.mm)

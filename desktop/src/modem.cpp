@@ -4,19 +4,7 @@
 #include <SDL3/SDL.h>
 #include <cctype>
 #include <cstring>
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-typedef int socklen_t;
-#define CLOSESOCK closesocket
-#else
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#define CLOSESOCK close
-#endif
+#include "core/sockets.h"
 
 Modem::~Modem() { hangUp(); }
 
@@ -40,7 +28,7 @@ void Modem::hangUp() {
     int s = sock.exchange(-1);
     connected = false;
     online = false;
-    if (s >= 0) { shutdown(s, 2); CLOSESOCK(s); }
+    if (s >= 0) { shutdown(s, 2); sock::close(s); }
 }
 
 void Modem::push(const void* p, size_t n) {
@@ -153,23 +141,23 @@ void Modem::dial(const std::string& host, int port) {
     dialling = true;
     int gen = generation;
     std::thread([this, host, port, gen] {
+        sock::init();
         addrinfo hints{}, *res = nullptr;
         hints.ai_family = AF_UNSPEC;
         hints.ai_socktype = SOCK_STREAM;
         int fd = -1;
         if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) == 0) {
             for (addrinfo* a = res; a && fd < 0; a = a->ai_next) {
-                fd = int(socket(a->ai_family, a->ai_socktype, a->ai_protocol));
+                fd = sock::open(a->ai_family, a->ai_socktype, a->ai_protocol);
                 if (fd < 0) continue;
-                if (connect(fd, a->ai_addr, socklen_t(a->ai_addrlen)) != 0) { CLOSESOCK(fd); fd = -1; }
+                if (sock::connect(fd, a->ai_addr, socklen_t(a->ai_addrlen)) != 0) { sock::close(fd); fd = -1; }
             }
             freeaddrinfo(res);
         }
-        if (gen != generation) { if (fd >= 0) CLOSESOCK(fd); return; }
+        if (gen != generation) { if (fd >= 0) sock::close(fd); return; }
         dialling = false;
         if (fd < 0) { reply("NO ANSWER", 8); return; }
-        int one = 1;
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
+        sock::setOpt(fd, IPPROTO_TCP, TCP_NODELAY, 1);
         sock = fd;
         connected = true;
         online = true;
@@ -184,7 +172,7 @@ void Modem::reader(int fd, int gen) {
     int iac = 0, cmd = 0;
     std::vector<uint8_t> data;
     while (true) {
-        int n = int(recv(fd, (char*)buf, sizeof buf, 0));
+        int n = int(sock::recv(fd, buf, sizeof buf));
         if (n <= 0) break;
         data.clear();
         for (int k = 0; k < n; k++) {
@@ -207,7 +195,7 @@ void Modem::reader(int fd, int gen) {
     }
     if (gen == generation) {
         int expected = fd;
-        if (sock.compare_exchange_strong(expected, -1)) CLOSESOCK(fd);
+        if (sock.compare_exchange_strong(expected, -1)) sock::close(fd);
         connected = false;
         online = false;
         reply("NO CARRIER", 3);
@@ -227,5 +215,5 @@ void Modem::negotiate(int cmd, int opt) {
 void Modem::sendRaw(const uint8_t* p, size_t n) {
     int s = sock;
     if (s < 0) return;
-    if (send(s, (const char*)p, int(n), 0) < 0) { hangUp(); reply("NO CARRIER", 3); }
+    if (sock::send(s, p, n) < 0) { hangUp(); reply("NO CARRIER", 3); }
 }
