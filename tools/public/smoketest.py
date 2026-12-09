@@ -3,13 +3,17 @@
 # A release build's smoke test: start Kilobyte with no window on screen (SDL's
 # offscreen video), let the emulated computer boot, take a screenshot through
 # the KILOBYTE_TEST harness and check it shows something.
-# Usage: python3 smoketest.py path/to/Kilobyte[.exe] screenshot.bmp
+# Usage: python3 smoketest.py path/to/Kilobyte[.exe] screenshot.bmp [--window]
+# --window: a real window instead (on a Mac, where the offscreen driver wants
+# an OpenGL that isn't there; GitHub's Macs have a desktop to open it on).
 import os, struct, subprocess, sys
 
 exe, shot = sys.argv[1], os.path.abspath(sys.argv[2])
+window = "--window" in sys.argv[3:]
 # (the software renderer: the offscreen driver has no OpenGL on some systems)
-env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", SDL_AUDIO_DRIVER="dummy", SDL_RENDER_DRIVER="software",
-           KILOBYTE_TEST="250;;" + shot + ";")
+env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", KILOBYTE_TEST="250;;" + shot + ";")
+if not window:
+    env.update(SDL_VIDEO_DRIVER="offscreen", SDL_RENDER_DRIVER="software")
 if os.path.exists(shot):
     os.remove(shot)
 try:

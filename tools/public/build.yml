@@ -159,7 +159,7 @@ jobs:
           codesign --force --deep --sign - out/Kilobyte.app
           ditto -c -k --keepParent out/Kilobyte.app Kilobyte-macOS.zip
       - name: Start it
-        run: python3 tools/public/smoketest.py out/Kilobyte.app/Contents/MacOS/Kilobyte macos.bmp
+        run: python3 tools/public/smoketest.py out/Kilobyte.app/Contents/MacOS/Kilobyte macos.bmp --window
       - uses: actions/upload-artifact@v4
         with:
           name: macos
