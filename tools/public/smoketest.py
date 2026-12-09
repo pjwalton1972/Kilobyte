@@ -7,7 +7,8 @@
 import os, struct, subprocess, sys
 
 exe, shot = sys.argv[1], os.path.abspath(sys.argv[2])
-env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", SDL_AUDIO_DRIVER="dummy",
+# (the software renderer: the offscreen driver has no OpenGL on some systems)
+env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", SDL_AUDIO_DRIVER="dummy", SDL_RENDER_DRIVER="software",
            KILOBYTE_TEST="250;;" + shot + ";")
 if os.path.exists(shot):
     os.remove(shot)
