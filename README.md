@@ -150,7 +150,7 @@ Free replacements so far: the C64's BASIC, KERNAL and character set can be the M
 | Files | `.PRG`, `.T64`, `.D64`, `.NIB` and `.G64` (raw GCR disks decoded to sectors; instant loads through a virtual drive, including `LOAD"$",8`), `.TAP` (real tape loading, fast-forwarded) |
 | Autostart | PRG/T64 are injected and RUN; D64 types `LOAD"*",8,1` then `RUN`; TAP types `LOAD"",1`, stops the deck when loaded and RUNs, re-pressing PLAY for turbo loaders |
 | 1541 drive | Full emulation of the real drive (default; Menu → Disk drive switches to the fast virtual drive): its own 6502, two VIA 6522s, stepper-motor head with half tracks, raw GCR read/write with sync detection and byte-ready on the CPU's SO pin, IEC serial bus with ATN auto-acknowledge, clocked at 1 MHz beside the C64. Loads copy-protected `.NIB`/`.G64` disks and fast loaders. The fast virtual drive loads ordinary disks instantly |
-| ROMs | Original Commodore BASIC, KERNAL, character and 1541 DOS ROMs are built in; other ROMs (e.g. JiffyDOS) can be installed from the menu |
+| ROMs | Original Commodore BASIC, KERNAL, character and 1541 DOS ROMs are built into the personal edition (the public edition uses the Open ROMs until you add your own); other ROMs (e.g. JiffyDOS) can be installed from the menu |
 
 Not yet: cartridges; NTSC; writing changed disks back to files.
 
@@ -599,87 +599,124 @@ mkdir -p efs && ./bbctest econet 1 fs efs run 150 type "*NET|" run 30 type "*I A
 
 ## Legal
 
-**Two editions.** The app builds as two product flavours from the same code. **public** (Kilobyte-public.apk, app id uk.kilobyteduo.public) carries only what can be given away: the free replacements (Open ROMs, EmuTOS, Minerva, SeaBIOS, FreeDOS) and the Sinclair and Amstrad ROMs (Spectrum, ZX81, QL, CPC), which Amstrad lets emulators include. **personal** (Kilobyte.apk, app id uk.kilobyteduo, so it installs over earlier builds) adds everything in app/src/personal/assets: the commercial ROMs and disks. The public edition also leaves out the Lisa, Apricot, Victor 9000, Rainbow, Plexus P/20 and LOBO MAX-80 (HIDDEN_MACHINES in app/build.gradle.kts): they're only of interest with their original commercial software, and would suit a desktop version better. In the public edition a computer without its ROMs says which files it needs and where to add them (ROM files); the C64 falls back to the Open ROMs and the Atari ST to EmuTOS. CI builds both and runs tools/checkpublic.sh, which fails if the public APK holds any personal file (by name or content). New commercial ROMs go in app/src/personal/assets/roms. The test programs read ROMs through tests/roms, which links to both folders. **Repositories.** Development happens in the private repository (pjwalton1972/KilobyteDuo), which has app/src/personal and the throwaway personal signing key. The public repository, https://github.com/pjwalton1972/Kilobyte, gets a copy of everything else: tools/export-public.sh copies the tree without app/src/personal, the keystore, compiled test programs and links to personal ROMs, swaps in tools/public/build.yml as its CI (public edition only, signed with the public key from that repository's secrets), and commits it there as one commit per release. Never push this repository's history to the public one: it contains the commercial ROMs.
+### Licence
 
-The app's open-source notices are in app/src/main/assets/licenses/NOTICES.txt, shown by **About → Open-source licences**: the TRS-80 character sets (xtrs, MIT-style; trs80, MIT), the Plexus P/20 model (after plexus_20_emu, MIT), the LOBO MAX-80 model (after lobo_max80, MIT), four small parts based on BSD-licensed MAME files (the PET's 6702 dongle, the Lisa's video PROM walk, the Rainbow's DC012 video, the Victor 9000's floppy motor speed), xDMS (public domain), AndroidX and the Kotlin standard library (Apache 2.0), and the GPL/LGPL programs shipped with it (SeaBIOS, FreeDOS kernel and FreeCOM, CuteMouse, EmuTOS, Minerva, the Open ROMs) with a link to the exact source of each version shipped. The screen also shows the full GNU GPL v2, GPL v3 and LGPL v3 texts. Minerva is GPL v2 only, so its source (minerva-1.98a1-source.zip) is inside the app, and **Save source code** writes it to KilobyteDuo/Sources; the "v2 or later" programs are passed on under GPL v3, which allows the source to be linked. When updating any of these programs, update its version and source link in NOTICES.txt (and replace the Minerva zip if the ROM changes), and keep the sources of old releases available for three years. Kilobyte itself is free software under the GNU GPL, version 3 or (at your option) any later version (LICENSE; each source file says so in its SPDX line). The licence covers the code, not the ROMs or the programs shipped beside it, which keep their own. Keep NOTICES.txt up to date when adding code or libraries from elsewhere.
+Kilobyte is © 2026 Pete Walton and is free software under the GNU General Public License, version 3 or (at your option) any later version. The full text is in [LICENSE](LICENSE), and each source file says so in its SPDX line.
 
-SeaBIOS and SeaVGABIOS (assets/roms/seabios.bin and vgabios-stdvga.bin, the 486 PC's firmware, from Debian's seabios 1.16.3-2 package) are LGPL v3, with their source at seabios.org; the notices are in app/src/main/assets/licenses (seabios.txt, seabios-copyright.txt). They are free to include in a public release.
-The Open ROMs (bin/basic_generic.rom, kernal_generic.rom, chargen_openroms.rom from https://github.com/MEGA65/open-roms, commit ad178dbe) are © Paul Gardner-Stephen and Roman Standzikowski, under the GNU LGPL 3 (some BASIC parts © Microsoft, MIT licence); the licence texts are in app/src/main/assets/licenses. They are free to include in a public release.
-EmuTOS (emutos-192uk.img, the 192K UK build from the hatariB emulator, via retrobios) is GPL, with its source at github.com/emutos/emutos; the notice is in app/src/main/assets/licenses/emutos.txt. It is free to include in a public release (replacing it with an official EmuTOS release build would be tidier).
+The licence covers Kilobyte's own code. The ROMs and the programs shipped beside the app keep their own licences, described below.
 
-The ZX Spectrum (including the +2 and +3 ROMs) and Amstrad CPC ROMs are © Amstrad plc (CPC BASIC © Locomotive Software).
-The MSX RS-232C cartridge ROM comes from retrobios; remove it before a public release.
-The Super Serial Card ROM (341-0065-A, © Apple) comes from retrobios; remove it before a public release.
-The Amstrad RS232C interface ROM (v1.01, © Amstrad) was supplied by the user; remove it before a public release.
-The TI RS232 card's DSR ROM (© Texas Instruments) comes from retrobios; remove it before a public release.
-DragonDOS 1.0 (© Dragon Data) and CoCo Disk BASIC 1.0 (© Tandy/Microsoft) come from retrobios; remove them before a public release.
-The Electron Plus 3's ADFS and the ACP 1770 DFS (© Acorn) come from retrobios; remove them before a public release.
-ADFS 1.30 for the BBC Model B (assets/roms/bbc-adfs130.rom, © Acorn) comes from the BeebEm repository (stardot/beebem-windows); remove it before a public release.
-Acorn's DNFS 3.60 and ANFS 4.25 (assets/roms/bbc-dnfs.rom and bbcmaster-anfs425.rom, © Acorn) come from the BeebEm repository; remove them before a public release.
-Amcom's E-Net client ROMs 6.14B and 6.23M and WFS 6.34B (assets/roms/amcom-enet614b.rom, amcom-enet623m.rom, amcom-wfs634b.rom, © Amcom 1986) were supplied by the user; remove them before a public release.
-SJ Research's MDFS boot ROM and system floppy are not included: the user supplies them (Econet → SJ Research MDFS file server).
-The Oric Microdisc EPROM (© Oric International) comes from retrobios, and the blank Sedoric 4 disk (app/src/personal/assets/disks/sedoric4.dsk) from the oric-software/sedoric repository, which states no licence; remove them before a public release.
-The Mac SCSI driver (assets/roms/mac-scsi-driver.bin, as installed by Apple HD SC Setup 7.3.5, © Apple) comes from the sfuller/pimpmyplus repository; remove it before a public release (new Mac hard disks would then need a driver written for the app).
-The Interface 1 ROM (edition 2, © Sinclair Research, now Amstrad) comes from retrobios; Amstrad's permission for the Spectrum ROMs covers it.
-The Pentagon 128 ROMs and TR-DOS 5.03 (© Technology Research) come from retrobios; remove them before a public release.
-The Commodore 64 and 1541 ROMs are © Commodore Business Machines (rights now held by Cloanto). They are
-included in this private build for personal use; remove them before distributing the app publicly. Amstrad allows it to be distributed for
-use with emulators, provided the copyright message is not changed.
-The BBC Micro ROMs (MOS 1.20, BASIC II, DFS 2.26) are © Acorn Computers / BBC; they and the SAA5050
-teletext font come from the B-em emulator, which ships them "in good faith". Like the Commodore ROMs,
-remove them before any public release.
-The BBC Master 128 MOS 3.20 ROM image and its default CMOS settings come from the MAME bbcm set (via retrobios);
-remove them before a public release too.
-The Apple II ROMs (© Apple) come from the AppleWin project; the //c ROM isn't included and is
-installed by the user. Remove them before any public release too.
-The ZX81 ROM (© Sinclair Research, now Amstrad) is the edition 3 ROM from the EightyOne emulator;
-remove it before any public release as well.
-The Atari XL OS and BASIC ROMs (© Atari Corp.) are the ones Darek Mihocka distributes with Xformer
-under Atari's permission (github.com/softmac/xformer10); check that permission covers any public release.
-The Electron OS 1.00 ROM (© Acorn) comes from the ElectronFpga project; remove it before a public release.
-The Oric BASIC 1.0 / 1.1 ROMs (© Tangerine) come from the Oric MiSTer core; remove them before a public release too.
-The Dragon 32 and Dragon 64 ROMs (© Dragon Data / Microsoft) and the CoCo 2 Color BASIC 1.3 / Extended Color BASIC 1.1
-ROMs (© Tandy / Microsoft) come from the MiSTer Dragon/CoCo2 core releases; remove them before a public release.
-The TRS-80 Model I Level II and Model III ROMs (© Tandy / Microsoft) come from lkesteloot/trs80; remove them
-before a public release. The TRS-80 character sets are from xtrs (Tim Mann), whose notice is kept in trs80_font.h.
-The IBM PC/XT BIOS and BASIC (© IBM, 08 Nov 1982), the Tandy 1000 SX BIOS (© Tandy / Phoenix) and the CGA
-character set come from the 86Box ROM collection; remove them before a public release. The FreeDOS kernel
-and FreeCOM (GPL, github.com/FDOS) make up pc-freedos.img, with the CuteMouse 2.1b4 driver (GPL, github.com/davidebreso/ctmouse); they are separate programs shipped beside the app, which is
-fine under the GPL as long as their source is offered (see NOTICES.txt). The boot sectors the app writes on new PC disks (pc_boot.h) are Kilobyte's own (tools/pcboot.asm), so no GPL code is compiled into the app. The Apricot's 8089 I/O processor (core/i8089) was rewritten from Intel's description of the chip in 0.98.3, replacing a version that followed MAME's GPL i8089, and the Rainbow's floppy status bits were redone from the controller's own state.
-The Atari TOS 1.00, 1.02 and 1.04 UK ROMs (© Atari Corp.) come from th-otto/tos1x and the retrobios collection;
-remove them before a public release.
-The Macintosh Plus ROM and the System 6.0.8 and System 3.0 disks (© Apple) come from the retrobios collection;
-remove them before a public release.
-The Amiga Kickstart 1.3, 2.04 and 3.1 (A1200, 40.68) ROMs (© Commodore-Amiga, now Cloanto) come from the retrobios collection;
-remove them before a public release.
-The Apricot PC boot ROM (© ACT) comes from the MAME apricot set (BIOS Ve009);
-remove it before a public release.
-The Apple IIGS ROM 3 and character generator (© Apple) come from the retrobios collection;
-remove them before a public release.
-The Apple Lisa boot ROM (Rev H) and video state PROM (© Apple) come from the MAME lisa sets, and the ProFile with
-the Lisa Office System 3.1 (© Apple) from the LisaOnline project; remove them before a public release.
-The QL JS ROM (© Sinclair Research, now Amstrad) comes from the jscrane/QL project; Minerva 1.98 is GPL (from sQLux);
-Toolkit II (© Tony Tebby, freely distributed) and the IPC firmware (© Sinclair) are included for personal use: remove the JS ROM,
-Toolkit II and the IPC firmware before a public release.
-The DEC Rainbow 100-B boot ROM (V5.03), language ROM and character ROM (© Digital Equipment Corporation) match
-MAME's rainbow set; remove them before a public release.
-The PET BASIC 1, 2 and 4, editor, KERNAL and character ROMs and the SuperPET's Waterloo ROMs (© Commodore,
-© Waterloo) come from the retrobios collection (VICE's PET set); remove them before a public release.
-The TI-99/4A and TI-99/4 console ROMs and GROMs and the disk controller DSR (© Texas Instruments) come from the
-retrobios collection (MAME ti99_4a, ti99_4 and ti99_fdc sets); remove them before a public release.
-The RISC OS 3.11 ROM and default CMOS (© Acorn) come from the MAME aa310 set and Arculator's ROM311 (via retrobios);
-remove them before a public release.
-The Plexus P/20 U15 and U17 boot ROMs (© Plexus Computers) come from the plexus-p20 project (github.com/misterblack1/plexus-p20);
-remove them before a public release.
-The LOBO MAX-80 boot ROM (© Lobo Systems) comes from the lobo_max80 project's reference folder;
-remove it before a public release.
-The Victor 9000 BIOS, floppy controller and keyboard ROMs (© Victor Business Products) come from the MAME victor9k sets;
-remove them before a public release.
-The Commodore 128 BASIC 7.0, KERNAL and character ROMs (© Commodore, now Cloanto) come from the VICE set (via retrobios);
-remove them before a public release.
-The Commodore 16 / Plus/4 BASIC, KERNAL and 3-plus-1 ROMs (© Commodore, now Cloanto) come from the VICE set (via retrobios);
-remove them before a public release.
-The Acorn Atom kernel, BASIC, floating-point and DOS ROMs (© Acorn) come from the MAME atom set (via retrobios);
-remove them before a public release.
-The MSX and MSX2 BIOS/BASIC, MSX2 sub-ROM and Disk BASIC ROMs (© Microsoft / ASCII) come from the retrobios collection;
-remove them before a public release.
+### Code from elsewhere
+
+The notices for all of these are in `app/src/main/assets/licenses/NOTICES.txt`, which the app shows under **About → Open-source licences**.
+
+| Part | Based on | Licence |
+|---|---|---|
+| TRS-80 character sets | xtrs (Tim Mann), via lkesteloot/trs80 | MIT-style, MIT |
+| Plexus P/20 hardware model | plexus_20_emu (Sprite_tm and contributors) | MIT |
+| LOBO MAX-80 device logic | lobo_max80 | MIT |
+| PET 6702 dongle, Lisa video PROM walk, Rainbow DC012 video, Victor 9000 floppy motor speed | MAME's mos6702, lisavideo, vtvideo and victor9k_fdc files | BSD-3-Clause |
+| DMS disk unpacking | xDMS (Andre Rodrigues de la Rocha) | Public domain |
+| AndroidX, Kotlin standard library | Google, JetBrains | Apache 2.0 |
+
+No GPL code is compiled into the app. Parts that used to follow GPL code have been rewritten from the hardware documentation:
+
+- the Apricot's 8089 I/O processor (core/i8089, 0.98.3)
+- the Rainbow's floppy status bits (0.98.3)
+- the boot sectors written on new PC disks (tools/pcboot.asm)
+
+Keep NOTICES.txt up to date when adding code or libraries from elsewhere.
+
+### Programs shipped beside the app
+
+These are separate programs that run inside the emulated computers. They're in both editions.
+
+| Program | Used by | Licence | Source |
+|---|---|---|---|
+| SeaBIOS and SeaVGABIOS 1.16.3 | 486 PC firmware | LGPL v3 | Debian package seabios 1.16.3-2 |
+| FreeDOS kernel 2043, FreeCOM 0.86 | PC DOS floppy (pc-freedos.img) | GPL v2 or later | FDOS/kernel `ke2043`, FDOS/freecom `com086` |
+| CuteMouse 2.1 beta 4 | PC mouse driver | GPL v2 or later | davidebreso/ctmouse at commit `0dd8f324` |
+| EmuTOS 1.4 (hatariB's 192K UK build) | Atari ST | GPL v2 or later | bbbradsmith/emutos, branch hatarib-custom-140 |
+| Minerva 1.98a1 | Sinclair QL | GPL v2 | Inside the app (minerva-1.98a1-source.zip) |
+| Open ROMs | Commodore 64 | LGPL v3 | MEGA65/open-roms at commit `ad178dbe` |
+
+NOTICES.txt has the exact links. The licences screen shows the full GNU GPL v2, GPL v3 and LGPL v3 texts. A few points about the sources:
+
+- **Minerva** is GPL v2 only, so its source has to come with the app. **About → Open-source licences → Save source code** writes it to KilobyteDuo/Sources.
+- **The "v2 or later" programs** are passed on under GPL v3, which allows linking to the source instead.
+- **When you update one of these programs,** update its version and source link in NOTICES.txt, and replace the Minerva zip if that ROM changes. Keep the sources of old releases available for three years.
+
+### Two editions
+
+The app builds as two product flavours from the same code.
+
+- **Public** (Kilobyte-public.apk, app id `uk.kilobyteduo.public`):
+  - It carries only what can be given away: the programs above and the Sinclair and Amstrad ROMs.
+  - It leaves out the Lisa, Apricot, Victor 9000, Rainbow, Plexus P/20 and LOBO MAX-80 (HIDDEN_MACHINES in app/build.gradle.kts). They're only of interest with their original commercial software, and would suit a desktop version better.
+  - When a computer's ROMs aren't included, it says which files it needs and where to add them (its settings → **ROM files**). The C64 falls back to the Open ROMs and the Atari ST to EmuTOS.
+- **Personal** (Kilobyte.apk, app id `uk.kilobyteduo`, so it installs over earlier builds):
+  - It adds everything in `app/src/personal/assets`: the commercial ROMs and disks listed below.
+
+CI builds both. `tools/checkpublic.sh` fails the build if the public APK holds any personal file, matched by name or by content. New commercial ROMs go in `app/src/personal/assets/roms`. The test programs read ROMs through `tests/roms`, which links to both folders.
+
+### Two repositories
+
+- **Development** happens in a private repository, which has `app/src/personal` and the throwaway personal signing key.
+- **The public repository**, https://github.com/pjwalton1972/Kilobyte, gets everything else. `tools/export-public.sh`:
+  - copies the tree without `app/src/personal`, the keystore, compiled test programs and links to personal ROMs
+  - refuses to export any file whose contents match a personal ROM
+  - swaps in `tools/public/build.yml` as the CI, which builds the public edition only and signs it with the key in that repository's secrets
+  - commits the result there as one commit per release
+- **Never push the private repository's history to the public one:** it contains the commercial ROMs.
+
+### ROMs in the public edition
+
+| ROMs | Rights | Why they can be included |
+|---|---|---|
+| ZX Spectrum 48K, 128K, +2 and +3; Interface 1 (edition 2); ZX81 (edition 3); QL JS ROM and IPC firmware | © Sinclair Research, now Amstrad | Amstrad allows them to be distributed for use with emulators, provided the copyright messages are not changed |
+| Amstrad CPC 464 and 6128, AMSDOS, the RS232C interface ROM (v1.01) | © Amstrad (CPC BASIC © Locomotive Software) | The same permission from Amstrad |
+| Open ROMs, EmuTOS, Minerva, SeaBIOS, FreeDOS | Free software | See *Programs shipped beside the app* |
+
+### ROMs in the personal edition
+
+These are only in the personal edition (`app/src/personal`, not in the public repository). Users of the public edition supply their own through **ROM files**.
+
+| Computer | ROMs and disks | Rights holder | Source |
+|---|---|---|---|
+| Commodore 64 | BASIC, KERNAL, character ROM, 1541 drive | Commodore (now Cloanto) | Not recorded |
+| Commodore 128 | BASIC 7.0, KERNAL, character ROMs | Commodore (now Cloanto) | VICE set, via retrobios |
+| Commodore 16, Plus/4 | BASIC 3.5, KERNAL, 3-plus-1 | Commodore (now Cloanto) | VICE set, via retrobios |
+| VIC-20 | BASIC, KERNAL (PAL and NTSC), character ROM | Commodore (now Cloanto) | Not recorded |
+| PET / CBM | BASIC 1, 2 and 4, editor, KERNAL, character ROMs; SuperPET Waterloo ROMs | Commodore, Waterloo | retrobios (VICE PET set) |
+| Amiga | Kickstart 1.3, 2.04, 3.1 (A1200, 40.68) | Commodore-Amiga (now Cloanto) | retrobios |
+| BBC Micro | MOS 1.20, BASIC II, DFS 2.26, SAA5050 teletext font | Acorn / BBC | B-em |
+| BBC Micro, Master | ADFS 1.30, DNFS 3.60, ANFS 4.25 | Acorn | BeebEm repository |
+| BBC Master 128 | MOS 3.20 and its default CMOS | Acorn | MAME bbcm set, via retrobios |
+| Econet | Amcom E-Net 6.14B and 6.23M, WFS 6.34B | Amcom | Supplied by the user |
+| Electron | OS 1.00 | Acorn | ElectronFpga |
+| Electron Plus 3 | ADFS, ACP 1770 DFS | Acorn, ACP | retrobios |
+| Acorn Atom | Kernel, BASIC, floating point, DOS | Acorn | MAME atom set, via retrobios |
+| Archimedes | RISC OS 3.11 and default CMOS | Acorn (now RISC OS Developments) | MAME aa310 set and Arculator, via retrobios |
+| Apple II | II, II plus, //e, enhanced //e, video ROMs, Disk II | Apple | AppleWin (the //c ROM is supplied by the user) |
+| Apple II | Super Serial Card (341-0065-A) | Apple | retrobios |
+| Apple IIGS | ROM 3, character generator | Apple | retrobios |
+| Macintosh | Plus ROM; System 6.0.8 and System 3.0 disks | Apple | retrobios |
+| Macintosh | SCSI driver (Apple HD SC Setup 7.3.5) | Apple | sfuller/pimpmyplus |
+| Lisa | Boot ROM (Rev H), video state PROM; ProFile with the Office System 3.1 | Apple | MAME lisa sets; LisaOnline |
+| Atari 800XL | OS and BASIC | Atari | Xformer (distributed with Atari's permission) |
+| Atari ST | TOS 1.00, 1.02, 1.04 UK | Atari | th-otto/tos1x, retrobios |
+| IBM PC/XT, Tandy 1000 | PC/XT BIOS and BASIC; Tandy 1000 SX BIOS; CGA character set | IBM; Tandy / Phoenix | 86Box ROM collection |
+| MSX | MSX1 and MSX2 BIOS/BASIC, MSX2 sub-ROM, Disk BASIC, RS-232C cartridge | Microsoft / ASCII | retrobios |
+| Dragon 32, 64 | BASIC ROMs; DragonDOS 1.0 | Dragon Data / Microsoft | MiSTer core; retrobios |
+| CoCo 2 | Color BASIC 1.3, Extended Color BASIC 1.1; Disk BASIC 1.0 | Tandy / Microsoft | MiSTer core; retrobios |
+| TRS-80 Model I, III | Level II and Model III ROMs | Tandy / Microsoft | lkesteloot/trs80 |
+| Oric | BASIC 1.0 and 1.1; Microdisc EPROM; blank Sedoric 4 disk | Tangerine, Oric International; Sedoric authors | Oric MiSTer core; retrobios; oric-software/sedoric |
+| TI-99/4A, 4 | Console ROMs and GROMs, disk controller DSR, RS232 card DSR | Texas Instruments | retrobios (MAME sets) |
+| Spectrum (Pentagon) | Pentagon 128 ROMs, TR-DOS 5.03 | Technology Research | retrobios |
+| Sinclair QL | Toolkit II | Tony Tebby | Freely distributed |
+| DEC Rainbow 100 | Boot ROM V5.03, language and character ROMs | Digital Equipment Corporation | MAME rainbow set |
+| Apricot PC / Xi | Boot ROM (BIOS Ve009); Winchester disk labels | ACT | MAME apricot set |
+| Victor 9000 | BIOS, floppy controller, keyboard ROMs | Victor Business Products | MAME victor9k sets |
+| Plexus P/20 | U15 and U17 boot ROMs | Plexus Computers | misterblack1/plexus-p20 |
+| LOBO MAX-80 | Boot ROM | Lobo Systems | lobo_max80 |
+
+SJ Research's MDFS boot ROM and system floppy aren't included in either edition: the user supplies them (**Econet → SJ Research MDFS file server**).
