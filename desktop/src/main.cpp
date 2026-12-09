@@ -2518,9 +2518,18 @@ int App::monitorIndex() {
 
 // ------------------------------------------------------------------ main loop
 
+// Starting failed: say why on the console and, unless it's a test run, in a message box.
+static bool fatal(const char* what) {
+    std::string msg = std::string(what) + ": " + SDL_GetError();
+    SDL_Log("%s", msg.c_str());
+    fprintf(stderr, "Kilobyte: %s\n", msg.c_str());
+    if (!SDL_getenv("KILOBYTE_TEST")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Kilobyte couldn't start", msg.c_str(), nullptr);
+    return false;
+}
+
 bool App::init() {
     SDL_SetAppMetadata("Kilobyte", KILOBYTE_VERSION, "uk.kilobyteduo.desktop");
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { SDL_Log("SDL_Init: %s", SDL_GetError()); return false; }
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return fatal("SDL_Init");
     const char* pref = SDL_GetPrefPath("Kilobyte", "Kilobyte");
     prefDir = pref ? pref : "./";
     userRomDir = prefDir + "roms/";
@@ -2537,7 +2546,7 @@ bool App::init() {
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale <= 0) scale = 1;
     win = SDL_CreateWindow("Kilobyte", int(960 * scale), int(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (!win) { SDL_Log("SDL_CreateWindow: %s", SDL_GetError()); return false; }
+    if (!win) return fatal("SDL_CreateWindow");
 #ifndef __APPLE__
     // (a Mac takes the app's icon from the bundle)
     if (SDL_Surface* icon = SDL_CreateSurfaceFrom(64, 64, SDL_PIXELFORMAT_RGBA32, const_cast<uint8_t*>(ICON64), 64 * 4)) {
@@ -2546,7 +2555,7 @@ bool App::init() {
     }
 #endif
     ren = SDL_CreateRenderer(win, nullptr);
-    if (!ren) { SDL_Log("SDL_CreateRenderer: %s", SDL_GetError()); return false; }
+    if (!ren) return fatal("SDL_CreateRenderer");
     SDL_SetRenderVSync(ren, 1);
 
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 1, Machine::SAMPLE_RATE};

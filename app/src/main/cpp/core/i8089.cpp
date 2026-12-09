@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "i8089.h"
+#include <cstddef>
 
 // Instruction layout (Intel): byte 0 = RRR WB AA W, byte 1 = opcode(6) MM,
 // then an offset byte when AA = 01, then a literal or jump displacement of
