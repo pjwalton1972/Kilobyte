@@ -1,0 +1,100 @@
+# Kilobyte: features in detail
+
+The menu names here are the Android app's; on the desktop the same things are in the File and Computer menus.
+
+## WiFi modem
+
+Menu → WiFi modem: off unless switched on. Like the serial-to-WiFi boxes for real retro computers, the computer's serial port talks to a Hayes-style modem that connects over the internet (telnet BBSes and the like).
+
+| Feature | Status |
+|---|---|
+| Commands | `ATDT host:port` (port 23 if left out), `ATDS n` / `ATD n` (phonebook entry), `A/` redial, `+++` (with a second's pause either side), `ATO`, `ATH`, `ATZ`, `ATE`, `ATV`, `ATQ`, `ATI` (help and the phonebook), `AT$T0/1` telnet negotiation off/on; other common commands are accepted |
+| Telnet | Answers the server's option requests (lets it echo, suppresses go-ahead), passes 255 through doubled |
+| Phonebook | In the menu: dial, add, remove; starts with a few well-known retro BBSes |
+| Computers so far | C64 and C128 (a Swiftlink cartridge at $DE00 with NMI, when no other cartridge is in), Plus/4 (its built-in 6551), Apple II (a Super Serial Card in slot 2; the //c's own modem port), BBC Micro (RS423: the 6850 and serial ULA), Spectrum 128/+2/+2A/+3 (the RS232 port on the AY's I/O port, at the speed FORMAT "p" sets), QL (SER1/SER2: out through the ZX8302, in through the IPC's own firmware), MSX (an RS-232C cartridge with its ROM in slot 1 when no game is in: CALL COMTERM is a terminal), PC/XT and Tandy 1000 (a 16450 UART as COM2 at 2F8h, IRQ 3; the BIOS only finds it if the modem was on when the PC started), Atari ST (the MFP's USART: the modem port), Amiga (Paula's serial port), Macintosh (the modem port, SCC channel A), Apple IIGS (port 2, SCC channel B: DCD stays on so the firmware will send AT commands), Lisa (serial A), DEC Rainbow (the comm port, 7201 channel A), Archimedes (the 6551 serial port), Amstrad CPC (the Amstrad RS232C interface: its ROM as upper ROM 1, a Z80 DART and 8253; |TERMINAL is a terminal. Switch the modem on, then reset, so the ROM signs on), Atari 800XL (an 850 interface's R: device, done in the emulator with no 850 ROM: OPEN #1,13,0,"R:", XIO 40 for concurrent mode, XIO 38 for translation), Dragon 64 (its built-in 6551 at &FF04), Tandy CoCo 2 (a Deluxe RS-232 Pak, 6551 at &FF68, when no cartridge is in; its interrupt on CART/FIRQ), TRS-80 Model I and III (the RS-232-C interface: a UART at ports E8-EB), VIC-20 (a VIC-1011A on the user port, bit-banged by the KERNAL: OPEN 2,2,0,CHR$(8) is 1200 baud), TI-99/4A (the TI RS232 card with its DSR ROM at CRU >1300: OPEN #1:"RS232.BA=1200"), Spectrum 16K/48K/128K/+2 (the Interface 1's RS232 port, plugged in while the modem is on: FORMAT "b";9600: OPEN #4;"b"), Apricot (SIO channel A), Victor 9000 (7201 channel A: serial port A), LOBO MAX-80 (SIO channel A), Plexus P/20 (the second serial port, UART A channel A) |
+
+The serial chips run at the baud rate the program sets; bytes wait for the receiver instead of being lost. Carrier detect follows the connection.
+
+## Saving to disk
+
+Disks are written back to their files as they're used. On the C64, C128, VIC-20 and Plus/4, SAVE "NAME",8 now writes into the .D64 with the fast virtual drive, and with the real 1541 what the drive writes is decoded back into the .D64 (so OPEN/PRINT#, SCRATCH and the rest work too in that mode). Settings → New blank disk makes a ready-to-use disk for the C64/C128/VIC-20/Plus/4 (.D64), +3 and CPC (.DSK), BBC (.SSD), Atom, MSX, PC and Atari ST (formatted FAT), Atari 800 (DOS 2 .ATR), TI-99, and unformatted ones for the Apple II (INIT HELLO), IIGS, Mac, Amiga, Archimedes and Victor 9000 that their own software formats.
+
+## Saving to tape
+
+SAVE to tape works on the Spectrum (the ROM's blocks go on the end of the .TAP or .TZX, or a new .TAP), CPC (the cassette signal is recorded into the .CDT, or a new one), C64/C128, VIC-20 and PET (recorded into the .TAP, or a new one), Plus/4 (.T64), BBC Micro and Electron (.UEF), MSX (.CAS: CSAVE, SAVE "CAS:"), Atari 800 (.CAS: CSAVE, SAVE "C:"), Oric (.TAP), Dragon and CoCo (.CAS, from the sound of the DAC), TRS-80 (.CAS), Atom (.TAP of kernel blocks) and ZX81 (each SAVE makes a .P81). The tape file that's in is updated as you save; with none in (or after Tape and disk → New blank tape), a new "Saved tape N" file is made in the computer's folder. As on a real recorder the tape is left at its end: rewind it to LOAD what you saved.
+
+## Dragon and CoCo disks
+
+Putting a disk in (.VDK or .DSK) plugs in the disk system: DragonDOS 1.0 on the Dragon (WD2797 at &FF40, DRQ on the cartridge FIRQ line, INTRQ on NMI), Disk BASIC 1.0 on the CoCo (WD1793 at &FF48, the CPU halted until each byte as on the real controller). Reading, writing and formatting (DSKINIT / DSKINI0) all work and go back into the image file. New blank disk makes an unformatted one to format.
+
+## Electron Plus 3
+
+Putting an Electron disc in (.ADF/.ADL for ADFS, .SSD/.DSD for DFS) plugs in a Plus 3: a WD1770 at &FCC4 (its NMIs move the bytes), ADFS in ROM 4 and Acorn's 1770 DFS in ROM 5. *ADFS or *DISC picks the filing system; reading, writing and saving go back into the file. New blank disk makes formatted ADFS and DFS discs.
+
+## TRS-80 disks
+
+Putting a disk in (.DSK as JV1 or JV3) fits the disk system: on the Model I the Expansion Interface (FD1771 at 37EC, drive select at 37E0, its 40 Hz clock interrupt), on the Model III its own FD1793 (ports F0-F4, NMI on INTRQ, the WAIT line for the data port). The ROM boots the disk in drive 0 as on the real machine; reads and writes go back into the image. You'll need a DOS disk (TRSDOS, NEWDOS, LDOS...) of your own; New blank disk makes unformatted JV1 and JV3 images for its FORMAT.
+
+## Oric Microdisc
+
+Putting an Oric disk in (.DSK, MFM_DISK or ORICDISK) plugs in a Microdisc: a WD1793 at &310, its control port at &314 (drive, side, density, the EPROM and BASIC ROM switches) and its IRQ and DRQ lines at &314/&318. The Microdisc EPROM boots the disk as on the real machine, so Sedoric (or OricDOS) starts from it; SAVE, DEL and the rest write back into the image, raw MFM tracks included. New blank disk gives an empty Sedoric 4 system disk.
+
+## Mac Plus SCSI hard disk
+
+The Mac Plus has its NCR 5380 SCSI chip with a hard disk at ID 0 (Settings → Hard disk (SCSI), or open an .HDA image, or any image with Apple's partition map). The ROM finds it, loads its driver from the disk and mounts it; a disk with a System Folder starts up on its own, without the System floppy. Make a new 20, 40 or 80 MB disk from the menu: it comes partitioned with Apple's SCSI driver, and the Mac offers to initialise it the first time. Drag the System Folder across and it's a startup disk. Writes go back into the image file. BlueSCSI/RaSCSI .HDA images work as they are.
+
+## Atari ST ACSI hard disk
+
+The ST's DMA port has an ACSI hard disk at device 0 (Settings → Hard disk (ACSI), or open an .HD image). ACSI commands and ICD's extended commands both work, with the data moved by the DMA chip. The new **Atari 1040 STF (EmuTOS)** model runs EmuTOS, the free TOS, which uses the disk as drive C by itself: make a new 32, 128 or 256 MB disk (PC-style partition, FAT16) and it's ready to use. Atari's own TOS needs a hard disk driver on the disk (AHDI, HDDRIVER...), as on the real machine; images set up with one start up from the disk. Writes go back into the image file.
+
+## Apple II hard disk (slot 7)
+
+The ][ plus and //e have a ProDOS hard disk card in slot 7 (Settings → Hard disk (slot 7), or open an .HDV volume, or a .PO/.2MG bigger than 800K). ProDOS finds it as a block device, reads and writes go back into the file, and a volume with ProDOS on it starts up by itself, unless there's a floppy in the Disk II, which then goes first. New volumes (8, 16 or 32 MB) come empty and ready: start ProDOS from a floppy and they're /HARDDISKn.
+
+## On-screen keyboards
+
+Every keyboard is laid on one grid, so keys line up in columns the way they do on the real machine (rows that are shorter make up the difference in a gap or their widest key, not by stretching every key). Legends are sized to each key: one-character legends big, words in a condensed face at one size across the keyboard (narrowed rather than shrunk on the longest), shifted symbols on their own line above the main legend, or in the corner on the Sinclair machines. Every model has its own badge (Spectrum +2/+2A/+3, Pentagon, BBC Master, Apple ][ and //c, 520 ST/STFM, Macintosh 512Ke, Amiga 500 Plus/1200, MSX2, Lisa). tools/keyboard-preview renders all of them to PNGs on a desktop JVM. The Oric-1, TRS-80 Model I, Plus/4 (and C16), QL, Apple //e and Spectrum +2/+2A/+3 keyboards are laid out from photos of the real machines. On the touch keyboard, shift keys such as CAPS SHIFT and SYMBOL SHIFT **latch** when tapped (they apply to the next key), **lock** on a second tap and unlock on a third; tapping both gives the Spectrum's Extended mode.
+
+## Typing and pasting text
+
+**Type or paste text…** in the menu types into the computer, key by key, whatever you give it: it opens with the clipboard's text, so a BASIC listing copied from a web page goes straight in. Which key (and shift) makes each character comes from the machine's own keyboard layout, so it works on every computer; it types at full speed and pauses after each RETURN while BASIC takes the line in. Characters the keyboard hasn't got are left out (and counted). **Stop typing** in the menu cancels it.
+
+## What's on the disk
+
+**Tapes, disks and drives → What's on the disk…** lists the files on the disk in the drive; pick one and the command that loads and runs it is typed for you: LOAD"NAME",8,1 and RUN on the Commodores (DLOAD on a BASIC 4 PET), CHAIN or *RUN on the BBC and Electron (by the file's execution address), LOAD/RUN or *RUN on the Atom, RUN/BRUN/-NAME on the Apple II (DOS 3.3 and ProDOS), RUN" on the CPC and LOAD "NAME" on the +3, RUN" or BLOAD",R on the MSX, RUN" or LOAD"…":EXEC on the Dragon (RUN" or LOADM on the CoCo), OLD DSK1. and RUN on the TI-99, and RUN "D:…" for BASIC files on the Atari.
+
+## PC turbo
+
+**PC settings → Turbo** runs the 8088 at 8 or 10 MHz (the Tandy 1000 SX at its own 7.16 MHz, or 10) while the timer, sound and screen keep their real 4.77 MHz timing, like the turbo button on XT clones: business software, compilers and scrolling go faster without the clock running fast. Each model remembers its own setting. (A BASIC loop that takes 34 timer ticks at 4.77 MHz takes 20 at 8 MHz and 16 at 10.)
+
+## BBC sideways ROMs
+
+**BBC settings → Sideways ROMs** adds 8K or 16K ROM images (VIEW, Wordwise, a Toolkit...) to the free sockets, from 13 downwards on the Model B and 3 downwards on the Master. They stay fitted, and the BBC restarts so the OS finds them.
+
+## BBC Winchester (hard disc)
+
+**BBC settings → Winchester** fits Acorn's Winchester interface on the 1 MHz bus (&FC40) with a SASI hard disc behind it, like the 20 MB Winchester sold for the BBC. **Make a new 20, 40 or 60 MB Winchester** creates an empty, formatted ADFS disc in KilobyteDuo/BBC (or open an existing .DAT image). Type `*ADFS` to use it as drive 0: SAVE, LOAD, `*CDIR`, `*CAT`, `*FREE` and the rest work as normal. The Master uses the ADFS in MOS 3.20; on the Model B, ADFS 1.30 is fitted in socket 13 while a Winchester is attached. Changes are written back into the file as you go. It's the same interface Amcom's WFS file server drives, so a BBC with a Winchester can run WFS 6.34B as a sideways ROM.
+
+## Econet (BBC Micro, Master, Archimedes, Atom)
+
+**Settings → Econet** (BBC Micro, Master, Archimedes and Atom) fits an Econet module: the MC6854 ADLC at &FEA0 with its station number (1 by default), and the network ROM, Acorn's DNFS (NFS 3.60) on the Model B in socket 12 or ANFS 4.25 on the Master in socket 8. The app runs a **built-in file server** as station 254 that serves the folder KilobyteDuo/Econet, so the BBC can use a network straight away: type `*NET`, then `*I AM <any name>`, and `*CAT`, LOAD, SAVE, CHAIN, `*DIR`, `*CDIR`, `*DELETE`, `*RENAME`, `*ACCESS`, `*INFO`, `*EXEC`, OPENIN/OPENOUT with BGET#/BPUT#/PTR#/EXT#/EOF# and `*RUN` from the library all work. Files on the phone keep their load and execution addresses in .inf files beside them (the usual convention), so you can copy Acorn files in and out of the folder. Everyone who logs on shares the folder as `$`, and a `Library` folder in it is the library. Anyone can log on with any name; `*PASS <old> <new>` (`""` for none) sets a password, after which that name needs it (passwords are kept in a hidden .passwords file in the folder).
+
+**SJ Research MDFS users:** if the folder holds an SJ MDFS user file, `$.%PASSWORDS`, the server works like an MDFS: only its users can log on, with their passwords; each logs on to their own directory (the URD in the file, or `$.<name>`), with their library and boot option; ordinary users can only change things inside their own directory, and only System-privileged users can read or change `%PASSWORDS`; `*PASS` changes the password in the file (unless it's locked). SJ's own Password File Editor (`SYSPROGS.editpass` from the MDFS system disc) runs on a BBC against it to add and edit users. **Econet → Copy a ZIP of Acorn files into the file server** unpacks a ZIP (such as the MDFS system disc archive from mdfs.net, or anything zipped on RISC OS) into the folder, keeping each file's load and execution addresses. The network is simulated byte by byte through the ADLC with the real four-way handshake, so programs that use Econet directly see a real network.
+
+The **Archimedes** uses RISC OS 3.11's own Econet and NetFS modules (the ADLC at &33A0000 on FIQ bit 2, the station number in CMOS): type `*Net` and `*I am <name>`, or use the Net icon on the icon bar. The **Atom** has Acorn's Econet card (the ADLC at #B400, the station links at #B404, on IRQ) and takes the Atom/System NFS in its utility socket at #A000; that ROM isn't included, so add it as atom-nfs.rom in Atom settings → ROM files.
+
+**Internet link (AUN):** Acorn Universal Networking carries Econet over UDP (port 32768), as RISC OS, BeebEm, b-em and the Pi Econet Bridge do. Turn it on in the Econet menu and list remote stations as "station host[:port]" lines; stations that send to this one are added automatically (their station number is the last part of their IP address). Frames for a remote station go out as AUN packets; packets that come in are delivered with the four-way handshake to this computer, or to the built-in file server for its port (&99), so other machines can use the phone's file server too.
+
+**Amcom E-Net:** the network ROM can also be Amcom's E-Net client (6.14B for the Model B, 6.23M for the Master), which uses Amcom's own protocol on the Econet cable. Its file server runs too: **E-Net file server** starts a second BBC Micro in the background (station 254) with Amcom's WFS 6.34B and its own Winchester, on the same network. **E-Net server Winchester → Make a new…** lays out a disc as WFS does (the root catalogue, and the user table in a subdisc at sector 8) with user 00 as the manager and the password you choose; on the BBC, type `*NET`, give user number 00 and the password, and `*CAT`, SAVE, LOAD and CHAIN work. **Show the E-Net server's screen and keyboard** swaps to the server's console, which starts in `*REPORT`, the network monitor (each station's Load, Save, Run, Logon...). Users are 2-digit hex numbers with 4-character passwords and priorities 01-FF; a user sees areas whose priority isn't above their own.
+
+## SJ Research MDFS file server
+
+**Econet → SJ Research MDFS file server** runs the real thing: SJ Research's MDFS server box, emulated as hardware (a Z80 with 256K of banked RAM, a Z80 SIO running Econet in SDLC mode, a Z80 CTC, a clock chip, an MB8877A floppy controller and SJ's SCSI port), running SJ's own file server software from its system floppy, on the same Econet as the computer on the screen (BBC Micro, Master, Archimedes or Atom). It needs your copies of the MDFS 1.03 boot ROM (8K, from the MDFS64/MDFS128 archives) and the 800K MDFS system floppy image; the app keeps the ROM, and the floppy is written back as the server changes it. The box powers on with SJ's default settings (station 254), skips the 30-second wait for utility mode, loads the server from the floppy and is online after about 20 seconds; then `*NET` and `*I AM <user> <password>` (the MASTER disc has user SYST, password SYST). `*CAT`, `*EX`, `*INFO`, LOAD, SAVE and CHAIN work through SJ's software, with its own messages ("File Server Offline", "Drive read only"...). Its printer port (the server's system messages, such as "Block 0 corrupt") goes to a text file beside the floppy. **Hard disc:** **Hard disc (SCSI) → Make a new 20, 40 or 60 MB hard disc** puts a blank image next to the floppy, on SCSI ID 0 (drive E), and starts the box in utility mode to format it: F, E, Y, Y (another SCSI disc), interleave 1, space, then a disc name; B then boots the file server, which serves both discs (`*DIR :<name>`). **Utility mode** turns the box's key: SJ's own utility program comes up on its serial port, shown in a terminal (format, initialise, list and verify discs, set the station number, alter the configuration, clear the password file, SJ's monitor...); **Restart it as the file server** turns the key back. The clock chip's memory (SJ's settings, such as the station number) is kept in a file beside the floppy, so changes made in utility mode stay.
+
+## ROM files
+
+Every computer's settings menu has **ROM files**: each ROM it uses, and whether it's your own file, built in, a free replacement, or missing. Pick one to use your own file instead (from a ROM set you own, e.g. C64 Forever / Amiga Forever copied from a PC), or to go back. A computer whose ROMs aren't there still starts, and says which files it needs. This is what lets a public build ship without copyrighted ROMs.
+
+Free replacements so far: the C64's BASIC, KERNAL and character set can be the MEGA65 project's Open ROMs (C64 settings → ROMs → Use the free Open ROMs); they're also used automatically when the Commodore ROMs are missing. They load programs, disks (with the fast virtual drive) and tapes, but software that calls undocumented ROM routines may not work, and the real-1541 drive mode still needs a 1541 ROM.
+
+[Back to the README](../README.md)
