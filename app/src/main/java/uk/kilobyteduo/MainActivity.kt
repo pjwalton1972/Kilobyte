@@ -829,6 +829,18 @@ class MainActivity : Activity() {
             items += MenuItem("Swap disk / tape…") { swapMedia() }
         if (emu.diskLoaded) items += MenuItem("What's on the disk…") { diskContents() }
         if (emu.diskLoaded) items += MenuItem("Eject disk") { saveModifiedDisk(); emu.diskEject(); toast("Disk ejected") }
+        if (emu.floppyDrives() > 1) {
+            val f = prefs.drive1Path(profile).takeIf { it.isNotEmpty() }?.let { File(it).name }
+            val now = if (emu.driveLoaded(1)) f ?: "a disk" else "empty"
+            items += MenuItem("${if (profile === AmigaProfile) "Drive DF1:" else "Drive B"}: $now") { submenu(if (profile === AmigaProfile) "Drive DF1:" else "Drive B", ::drive1Items) }
+        }
+        if (profile === AmigaProfile) items += MenuItem("External drive DF1: ${onOff(prefs.amigaDf1)}") {
+            prefs.amigaDf1 = !prefs.amigaDf1
+            saveModifiedDisk()
+            applyFastLoad()
+            emu.reset()
+            toast(if (prefs.amigaDf1) "DF1: plugged in (reset)" else "DF1: unplugged (reset)")
+        }
         if (profile.fileTypes.any { it in TAPE_TYPES }) items += MenuItem("New blank tape (for SAVE)") { newBlankTape() }
         if (profile === PetProfile) items += MenuItem("New blank disk…") { newPetDisk() }
         if (blankKinds().isNotEmpty()) items += MenuItem("New blank disk…") { newBlankDisk() }
@@ -2132,7 +2144,76 @@ class MainActivity : Activity() {
         emu.setOption(NativeMachine.OPT_AUTO_TAPE, true)
         emu.setOptionValue(NativeMachine.OPT_JOY_PORT, prefs.joyPort)
         emu.setOption(NativeMachine.OPT_TRUE_DRIVE, prefs.trueDrive)
+        if (profile === AmigaProfile) emu.setOption(NativeMachine.OPT_SECOND_DRIVE, prefs.amigaDf1)
         emu.fastTape = prefs.fastLoad
+        restoreDrive1()
+    }
+
+    // ---- Drive B / DF1: (the MAX-80, the Amiga's external drive)
+    private var lastWrittenDrive1: ByteArray? = null
+
+    private fun driveName() = if (profile === AmigaProfile) "DF1:" else "drive B"
+
+    /** Put back the disk that was in drive B last time (it stays until ejected). */
+    private fun restoreDrive1() {
+        if (emu.floppyDrives() < 2 || emu.driveLoaded(1)) return
+        val path = prefs.drive1Path(profile)
+        if (path.isEmpty()) return
+        val f = File(path)
+        try {
+            if (!f.exists() || emu.driveLoad(1, f.readBytes(), f.extension.lowercase()) != null) prefs.setDrive1Path(profile, "")
+            else lastWrittenDrive1 = null
+        } catch (_: Exception) {
+            prefs.setDrive1Path(profile, "")
+        }
+    }
+
+    private fun insertDrive1(f: File) {
+        try {
+            saveModifiedDisk()
+            val err = emu.driveLoad(1, f.readBytes(), f.extension.lowercase())
+            if (err != null) { error(err); return }
+            prefs.setDrive1Path(profile, if (f.extension.lowercase() in WRITABLE_DISKS) f.absolutePath else "")
+            lastWrittenDrive1 = null
+            toast("${f.name} is in ${driveName()}")
+        } catch (e: Exception) {
+            error(e.message ?: e.toString())
+        }
+    }
+
+    private fun drive1Items(): List<MenuItem> {
+        val items = ArrayList<MenuItem>()
+        items += MenuItem("Insert a disk…") { browseFiles("Disk for ${driveName()}") { files -> files.firstOrNull()?.let { insertDrive1(it) } } }
+        items += MenuItem("New blank disk") { newDrive1Disk() }
+        if (emu.driveLoaded(1)) items += MenuItem("Eject") {
+            saveModifiedDisk()
+            emu.driveEject(1)
+            prefs.setDrive1Path(profile, "")
+            toast("${driveName()} ejected")
+        }
+        return items
+    }
+
+    /** A blank disk in this computer's folder, put in drive B / DF1:. */
+    private fun newDrive1Disk() {
+        withStorageAccess {
+            try {
+                val folder = profile.familyName.replace(Regex("[^A-Za-z0-9+ -]"), "").trim()
+                val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/$folder")
+                val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                    else File(filesDir, "blank").apply { mkdirs() }
+                val amiga = profile === AmigaProfile
+                val ext = if (amiga) "adf" else "imd"
+                var n = 1
+                while (File(dir, "Blank$n.$ext").exists()) n++
+                val f = File(dir, "Blank$n.$ext")
+                f.writeBytes(if (amiga) ByteArray(901120) else NativeMachine.nMax80BlankDisk())
+                insertDrive1(f)
+                toast(if (amiga) "${f.name} is in DF1:. Format it from the Workbench" else "${f.name} is in drive B: format it (LDOS: FORMAT :1)")
+            } catch (e: Exception) {
+                error(e.message ?: e.toString())
+            }
+        }
     }
 
     private fun toggleTape() {
@@ -3458,6 +3539,22 @@ class MainActivity : Activity() {
 
     private fun saveModifiedDisk() {
         saveModifiedTape()
+        try {
+            val path = prefs.drive1Path(profile)
+            if (path.isNotEmpty() && emu.floppyDrives() > 1 && emu.driveModified(1)) {
+                val img = emu.driveImage(1)
+                if (img.isNotEmpty() && !img.contentEquals(lastWrittenDrive1)) {
+                    val f = File(path)
+                    val tmp = File(f.parentFile, "." + f.name + ".writing")
+                    tmp.writeBytes(img)
+                    if (!tmp.renameTo(f)) { f.writeBytes(img); tmp.delete() }
+                    lastWrittenDrive1 = img
+                }
+            }
+        } catch (e: Exception) {
+            ui.post { toast("Couldn't save ${driveName()}: ${e.message}") }
+            prefs.setDrive1Path(profile, "")
+        }
         try {
             if (prefs.currentExt in WRITABLE_DISKS && emu.diskModified) {
                 val img = emu.diskImage()

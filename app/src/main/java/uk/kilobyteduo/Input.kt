@@ -170,6 +170,13 @@ class Prefs(context: Context) {
     var trueDrive: Boolean
         get() = sp.getBoolean("trueDrive", true)
         set(v) = sp.edit().putBoolean("trueDrive", v).apply()
+    /** Amiga: the external DF1: drive plugged in. */
+    var amigaDf1: Boolean
+        get() = sp.getBoolean("amigaDf1", true)
+        set(v) = sp.edit().putBoolean("amigaDf1", v).apply()
+    /** The disk file in drive B / DF1: for a computer ("" = none), written back as it changes. */
+    fun drive1Path(p: MachineProfile): String = sp.getString("drive1_" + p.family, "") ?: ""
+    fun setDrive1Path(p: MachineProfile, v: String) = sp.edit().putString("drive1_" + p.family, v).apply()
     var swapScreens: Boolean
         get() = sp.getBoolean("swapScreens", false)
         set(v) = sp.edit().putBoolean("swapScreens", v).apply()

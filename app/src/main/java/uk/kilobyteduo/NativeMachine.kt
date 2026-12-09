@@ -60,6 +60,7 @@ object NativeMachine {
     const val OPT_RAM_MB = 15
     const val OPT_ECONET = 16
     const val OPT_ECONET_ROM = 17
+    const val OPT_SECOND_DRIVE = 18      // Amiga: an external DF1: drive (seen from the next reset)
 
     const val JOY_RIGHT = 1
     const val JOY_LEFT = 2
@@ -97,6 +98,14 @@ object NativeMachine {
     @JvmStatic external fun nSerialExchange(h: Long, toMachine: ByteArray?, enabled: Boolean, carrier: Boolean): ByteArray
     @JvmStatic external fun nHasSerialPort(h: Long): Boolean
     @JvmStatic external fun nDiskEject(h: Long)
+    // Drives B / DF1: and on (drive 0 is the one nLoad and nDiskImage use)
+    @JvmStatic external fun nFloppyDrives(h: Long): Int
+    @JvmStatic external fun nDriveLoad(h: Long, d: Int, data: ByteArray, ext: String): String?
+    @JvmStatic external fun nDriveImage(h: Long, d: Int): ByteArray
+    @JvmStatic external fun nDriveLoaded(h: Long, d: Int): Boolean
+    @JvmStatic external fun nDriveModified(h: Long, d: Int): Boolean
+    @JvmStatic external fun nDriveEject(h: Long, d: Int)
+    @JvmStatic external fun nMax80BlankDisk(): ByteArray
     @JvmStatic external fun nPcTakeHardDisk(h: Long): ByteArray
     @JvmStatic external fun nPcRemoveHardDisk(h: Long)
     @JvmStatic external fun nAttachHardDiskFile(h: Long, path: String): Int

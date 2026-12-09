@@ -184,6 +184,46 @@ Java_uk_kilobyteduo_NativeMachine_nGetOption(JNIEnv*, jclass, jlong h, jint id) 
 JNIEXPORT void JNICALL
 Java_uk_kilobyteduo_NativeMachine_nDiskEject(JNIEnv*, jclass, jlong h) { M(h)->diskEject(); }
 
+// Drives B/DF1: and on (drive 0 is the one nLoad/nDiskImage use).
+JNIEXPORT jint JNICALL
+Java_uk_kilobyteduo_NativeMachine_nFloppyDrives(JNIEnv*, jclass, jlong h) { return M(h)->floppyDrives(); }
+
+JNIEXPORT jstring JNICALL
+Java_uk_kilobyteduo_NativeMachine_nDriveLoad(JNIEnv* env, jclass, jlong h, jint d, jbyteArray data, jstring ext) {
+    jsize n = env->GetArrayLength(data);
+    std::vector<uint8_t> b(n);
+    env->GetByteArrayRegion(data, 0, n, reinterpret_cast<jbyte*>(b.data()));
+    const char* e = env->GetStringUTFChars(ext, nullptr);
+    std::string err, sext(e);
+    env->ReleaseStringUTFChars(ext, e);
+    return M(h)->driveLoad(d, b.data(), b.size(), sext, err) ? nullptr : env->NewStringUTF(err.c_str());
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_uk_kilobyteduo_NativeMachine_nDriveImage(JNIEnv* env, jclass, jlong h, jint d) {
+    std::vector<uint8_t> s = M(h)->driveImage(d);
+    jbyteArray a = env->NewByteArray((jsize)s.size());
+    env->SetByteArrayRegion(a, 0, (jsize)s.size(), reinterpret_cast<const jbyte*>(s.data()));
+    return a;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_uk_kilobyteduo_NativeMachine_nDriveLoaded(JNIEnv*, jclass, jlong h, jint d) { return M(h)->driveLoaded(d); }
+
+JNIEXPORT jboolean JNICALL
+Java_uk_kilobyteduo_NativeMachine_nDriveModified(JNIEnv*, jclass, jlong h, jint d) { return M(h)->driveModified(d); }
+
+JNIEXPORT void JNICALL
+Java_uk_kilobyteduo_NativeMachine_nDriveEject(JNIEnv*, jclass, jlong h, jint d) { M(h)->driveEject(d); }
+
+JNIEXPORT jbyteArray JNICALL
+Java_uk_kilobyteduo_NativeMachine_nMax80BlankDisk(JNIEnv* env, jclass) {
+    std::vector<uint8_t> s = Max80::blankImd();
+    jbyteArray a = env->NewByteArray((jsize)s.size());
+    env->SetByteArrayRegion(a, 0, (jsize)s.size(), reinterpret_cast<const jbyte*>(s.data()));
+    return a;
+}
+
 JNIEXPORT jdouble JNICALL
 Java_uk_kilobyteduo_NativeMachine_nPixelAspect(JNIEnv*, jclass, jlong h) { return M(h)->pixelAspect(); }
 

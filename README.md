@@ -189,7 +189,7 @@ Not yet: SCSI hard disks, the Mac 128K/512K with their 64K ROM, serial ports.
 | Gayle IDE (A1200) | One IDE hard disk for scsi.device: `.HDF` images, with a Rigid Disk Block or as a bare partition (a WinUAE hardfile gets a made-up RDB with one bootable DH0); kept in KilobyteDuo/Amiga and written back in place; the menu makes empty FFS hard files of 50/100/250 MB |
 | Agnus | Beam counter, copper (WAIT, SKIP, MOVE with DMA slot sharing), blitter (area with shifts, masks and fill; line mode), bitplane and sprite DMA |
 | Denise | Lores and hires, 1-6 planes, EHB, HAM, dual playfield, smooth scrolling, interlace, 8 sprites with attach mode, priorities and collisions |
-| Paula | Interrupts, 4-channel DMA audio with the A500 filter, disk DMA with word sync reading real MFM tracks built from the ADF (writes are decoded back); an external DF1: on SEL1 that Kickstart finds as a 3.5" drive (OPT_SECOND_DRIVE; the desktop version plugs it in) |
+| Paula | Interrupts, 4-channel DMA audio with the A500 filter, disk DMA with word sync reading real MFM tracks built from the ADF (writes are decoded back); an external DF1: on SEL1 that Kickstart finds as a 3.5" drive (OPT_SECOND_DRIVE: plugged in unless you unplug it under Tapes, disks and drives → External drive DF1:; Drive DF1: takes a disk or a new blank one, written back as it changes) |
 | CIAs | Timers, TOD, keyboard serial with handshake, disk control, joystick fire buttons |
 | Input | Joystick in port 2, mouse in port 1 (trackpad, stick or real mouse), the A500 keyboard |
 | Files | `.ADF`, `.ADZ` and `.DMS` (all DiskMasher packing modes, via xDMS); "Swap disk" changes disks for multi-disk games. Changes to DMS disks last for the session (and in saved states) |
@@ -372,7 +372,7 @@ The ROM self-test passes and UNIX System V (Sys5.2r8) boots to single-user mode;
 | Floppy | MB8876 (WD1791 commands) on both the 5.25-inch and 8-inch connectors, Lost Data timing, read/write/format; `.IMD` images (saved back as IMD) and `.DMK` images; the boot device is picked from the disk |
 | Other | 61 Hz tick interrupt, MSM5832 clock chip set from the host clock, the beeper |
 | Software | CP/M 2.2, CP/M 3, LDOS 5.3, MAXDOS 6, DOSPLUS IV, MultiDOS all boot |
-| Blank disks | An empty `.IMD` is an unformatted disk: on the desktop, File → Drive B → New Blank Disk, then FORMAT :1 under LDOS |
+| Blank disks | An empty `.IMD` is an unformatted disk: Drive B → New blank disk (File → Drive B on the desktop), then FORMAT :1 under LDOS |
 
 The device logic follows Fletto's MIT-licensed lobo_max80 emulator (github.com/fletto2/lobo_max80). Not yet: the SASI hard disk, the serial ports and printer, `.HFE` images.
 

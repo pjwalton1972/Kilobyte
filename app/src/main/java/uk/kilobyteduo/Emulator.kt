@@ -131,6 +131,12 @@ class Emulator(rom: ByteArray, machineId: Int) {
     fun tapeRewind() = locked { NativeMachine.nTapeRewind(handle) }
     fun diskEject() = locked { NativeMachine.nDiskEject(handle) }
     fun diskImage(): ByteArray = locked { NativeMachine.nDiskImage(handle) }
+    fun floppyDrives(): Int = locked { NativeMachine.nFloppyDrives(handle) }
+    fun driveLoad(d: Int, data: ByteArray, ext: String): String? = locked { NativeMachine.nDriveLoad(handle, d, data, ext) }
+    fun driveImage(d: Int): ByteArray = locked { NativeMachine.nDriveImage(handle, d) }
+    fun driveLoaded(d: Int): Boolean = locked { NativeMachine.nDriveLoaded(handle, d) }
+    fun driveModified(d: Int): Boolean = locked { NativeMachine.nDriveModified(handle, d) }
+    fun driveEject(d: Int) = locked { NativeMachine.nDriveEject(handle, d) }
     fun tapeImage(): ByteArray = locked { NativeMachine.nTapeImage(handle) }
     fun tapeImageExt(): String = locked { NativeMachine.nTapeImageExt(handle) }
     val tapeModified: Boolean get() = getOption(NativeMachine.OPT_TAPE_MODIFIED) == 1
