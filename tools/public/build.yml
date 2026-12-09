@@ -107,7 +107,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q cmake ninja-build zlib1g-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev \
+            libxi-dev libxss-dev libxfixes-dev libxtst-dev libxinerama-dev libxrender-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev \
             libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev libasound2-dev \
             libpulse-dev libpipewire-0.3-dev libdecor-0-dev
       - name: Build
@@ -147,7 +147,7 @@ jobs:
   # macOS: one app for Apple Silicon and Intel Macs. Signed ad hoc (there's no
   # Apple Developer ID), so the first time it's opened with right-click > Open.
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build
