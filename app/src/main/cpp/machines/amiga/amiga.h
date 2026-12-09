@@ -50,6 +50,13 @@ public:
     void tapeEject() override {}
     std::vector<uint8_t> diskImage() override;
     void diskEject() override;
+    // DF1: (drive 1), when OPT_SECOND_DRIVE connects it
+    int floppyDrives() const override { return df1Connected ? 2 : 1; }
+    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override;
+    std::vector<uint8_t> driveImage(int d) override;
+    bool driveLoaded(int d) const override { return (d == 0 || d == 1) && drv[d].inserted; }
+    bool driveModified(int d) const override { return (d == 0 || d == 1) && (drv[d].dirty || drv[d].trackDirty); }
+    void driveEject(int d) override;
     // A1200 IDE hard disk (an HDF image, with or without a Rigid Disk Block).
     int attachHardDiskFile(const std::string& path) override;
     int flushHardDiskFile(const std::string& path) override;
@@ -118,7 +125,9 @@ private:
     // Loading runs flat out, but not while sound is playing: demos and games that
     // stream from disk with music going (9 Fingers) must run at real speed.
     int soundFrames = 0;                             // frames since audio was last heard
-    bool turbo() const { return fastDisk && keysDown == 0 && dsk.motor && dsk.inserted && soundFrames > 50; }
+    bool turbo() const {
+        return fastDisk && keysDown == 0 && soundFrames > 50 && ((drv[0].motor && drv[0].inserted) || (drv[1].motor && drv[1].inserted));
+    }
 
     uint16_t chipRead16(uint32_t a) const { a &= chipMask & ~1u; return uint16_t(chip[a] << 8 | chip[a + 1]); }
     void chipWrite16(uint32_t a, uint16_t v) { a &= chipMask & ~1u; chip[a] = uint8_t(v >> 8); chip[a + 1] = uint8_t(v); }
@@ -241,15 +250,20 @@ private:
         int wordTimer = 0;
         uint32_t id = 0xFFFFFFFF;
         int idBit = 0;
-    } dsk;
+        bool newWord = false;                        // diskTick: a word has just come under the head
+    } drv[2];                                        // DF0: and the external DF1:
+    Disk& dsk = drv[0];
+    bool df1Connected = false;                       // an external drive on SEL1 (OPT_SECOND_DRIVE)
+    int loadDrive = 0;                               // the drive load() puts an ADF in
     uint32_t dskpt = 0;
     uint16_t dsklen = 0, dsklenPrev = 0, dsksync = 0x4489, dskbytr = 0;
     int dskDmaLeft = 0;
     bool dskDmaWrite = false, dskWaitSync = false;
     void diskTick();
-    void buildTrack();
-    void flushTrack();
-    void diskStep();
+    void buildTrack(Disk& dsk);
+    void flushTrack(Disk& dsk);
+    void flushTracks() { flushTrack(drv[0]); flushTrack(drv[1]); }
+    void diskStep(Disk& dsk);
     uint8_t lastCiaBPrb = 0xFF;
 
     // ---- CIAs

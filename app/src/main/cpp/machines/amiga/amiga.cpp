@@ -73,8 +73,10 @@ void Amiga::powerOn() {
     keyQueue.clear(); kbWaitAck = false; kbTimer = CCK_PER_SEC; kbAckTimer = 0;
     keyQueue.push_back(0xFD); keyQueue.push_back(0xFE);   // power-up key stream
     keysDown = 0;
-    dsk.motor = false; dsk.selected = false; dsk.cyl = 0; dsk.side = 0; dsk.trackCyl = -1; dsk.trackDirty = false;
-    dsk.changed = true;
+    for (Disk& dsk : drv) {
+        dsk.motor = false; dsk.selected = false; dsk.cyl = 0; dsk.side = 0; dsk.trackCyl = -1; dsk.trackDirty = false;
+        dsk.changed = true;
+    }
     dskDmaLeft = 0; dsklen = dsklenPrev = 0; dsksync = 0x4489;
     lastCiaBPrb = 0xFF;
     memset(lineBits, 0, sizeof lineBits); lineBitsMin = LINE_BITS; lineBitsMax = 0;
@@ -884,7 +886,7 @@ void Amiga::audioSample() {
 
 // ------------------------------------------------------------------ Paula: disk
 
-void Amiga::buildTrack() {
+void Amiga::buildTrack(Disk& dsk) {
     dsk.track.assign(TRACK_WORDS, 0xAAAA);
     dsk.trackCyl = dsk.cyl; dsk.trackSide = dsk.side; dsk.trackDirty = false;
     if (!dsk.inserted || dsk.cyl > 79) return;
@@ -932,7 +934,7 @@ void Amiga::buildTrack() {
     (void)prev;
 }
 
-void Amiga::flushTrack() {
+void Amiga::flushTrack(Disk& dsk) {
     if (!dsk.trackDirty || dsk.trackCyl < 0 || dsk.trackCyl > 79) { dsk.trackDirty = false; return; }
     dsk.trackDirty = false;
     const auto& t = dsk.track;
@@ -964,15 +966,24 @@ void Amiga::flushTrack() {
 }
 
 void Amiga::diskTick() {
-    if (!dsk.motor) return;
-    if ((dsk.wordTimer -= 2) > 0) return;
-    dsk.wordTimer += DISK_WORD_CCK2;
-    if (dsk.trackCyl != dsk.cyl || dsk.trackSide != dsk.side) { flushTrack(); buildTrack(); }
-    dsk.pos++;
-    if (dsk.pos >= int(dsk.track.size())) {
-        dsk.pos = 0;
-        if (dsk.inserted) { cia[1].icr |= 0x10; ciaIrqCheck(); }   // index pulse on FLG
+    // Both drives turn; Paula reads the selected one (DF0 when none is).
+    for (int i = 0; i < 2; i++) {
+        Disk& d = drv[i];
+        if (!d.motor) continue;
+        if ((d.wordTimer -= 2) > 0) { d.newWord = false; continue; }
+        d.wordTimer += DISK_WORD_CCK2;
+        if (d.trackCyl != d.cyl || d.trackSide != d.side) { flushTrack(d); buildTrack(d); }
+        d.pos++;
+        d.newWord = true;                            // a new word under the head this tick
+        if (d.pos >= int(d.track.size())) {
+            d.pos = 0;
+            // index pulse on FLG (DF1's only while it's selected)
+            if (d.inserted && (i == 0 || d.selected)) { cia[1].icr |= 0x10; ciaIrqCheck(); }
+        }
     }
+    Disk& dsk = drv[1].selected && !drv[0].selected ? drv[1] : drv[0];
+    if (!dsk.motor || !dsk.newWord) return;
+    dsk.newWord = false;
     uint16_t w = dsk.inserted ? dsk.track[dsk.pos] : 0;
     bool sync = w == dsksync;
     dskbytr = uint16_t(0x8000 | (dskDmaLeft > 0 && dmaOn(4) ? 0x4000 : 0) | (dskDmaWrite ? 0x2000 : 0) | (sync ? 0x1000 : 0) | (w & 0xFF));
@@ -988,7 +999,7 @@ void Amiga::diskTick() {
     }
     if (--dskDmaLeft == 0) {
         intreq |= 0x0002; updateIpl();
-        if (dskDmaWrite) flushTrack();
+        if (dskDmaWrite) flushTrack(dsk);
     }
 }
 
@@ -996,11 +1007,12 @@ void Amiga::diskTick() {
 
 uint8_t Amiga::ciaAPortA() {
     uint8_t v = 0xFF;
-    if (dsk.selected) {
+    for (const Disk& dsk : drv) {                                        // the selected drives pull the lines low
+        if (!dsk.selected) continue;
         if (!dsk.inserted || dsk.changed) v &= uint8_t(~0x04);           // /CHNG
         if (dsk.inserted && dsk.writeProtected) v &= uint8_t(~0x08);   // /WPRO
         if (dsk.cyl == 0) v &= uint8_t(~0x10);                          // /TK0
-        v &= uint8_t(~0x20);                                             // /RDY (ID bits are all 1s too)
+        v &= uint8_t(~0x20);                                             // /RDY (ID bits are all 1s too: a 3.5" drive)
     }
     if (mouseButtons & 1) v &= uint8_t(~0x40);                          // port 0 fire = left button
     if (joy & JOY_FIRE) v &= uint8_t(~0x80);                            // port 1 fire
@@ -1091,19 +1103,22 @@ void Amiga::ciaWrite(int n, int reg, uint8_t v) {
     if (n == 1 && (reg == 1 || reg == 3)) {
         // Disk control on CIA-B port B (all active low).
         uint8_t b = uint8_t((c.prb & c.ddrb) | ~c.ddrb);
-        bool sel = !(b & 0x08);
-        if (sel && (lastCiaBPrb & 0x08)) dsk.motor = !(b & 0x80) && dsk.inserted;   // motor latched on select
-        if (sel && !(lastCiaBPrb & 0x08) && (b & 0x80) && !(lastCiaBPrb & 0x80)) {}
-        dsk.selected = sel;
-        dsk.dirIn = !(b & 0x02);
-        dsk.side = (b & 0x04) ? 0 : 1;
-        if (sel && !(b & 0x01) && (lastCiaBPrb & 0x01)) diskStep();
+        for (int i = 0; i < (df1Connected ? 2 : 1); i++) {
+            Disk& dsk = drv[i];
+            uint8_t bit = uint8_t(0x08 << i);                            // SEL0, SEL1
+            bool sel = !(b & bit);
+            if (sel && (lastCiaBPrb & bit)) dsk.motor = !(b & 0x80) && dsk.inserted;   // motor latched on select
+            dsk.selected = sel;
+            dsk.dirIn = !(b & 0x02);
+            dsk.side = (b & 0x04) ? 0 : 1;
+            if (sel && !(b & 0x01) && (lastCiaBPrb & 0x01)) diskStep(dsk);
+        }
         lastCiaBPrb = b;
     }
     ciaIrqCheck();
 }
 
-void Amiga::diskStep() {
+void Amiga::diskStep(Disk& dsk) {
     if (dsk.dirIn) { if (dsk.cyl < 83) dsk.cyl++; }
     else if (dsk.cyl > 0) dsk.cyl--;
     if (dsk.inserted) dsk.changed = false;
@@ -1660,7 +1675,8 @@ bool Amiga::load(const uint8_t* data, size_t len, const std::string& ext, bool a
         data = unz.data(); len = ADF_SIZE;
     }
     if (len != ADF_SIZE) { err = len > ADF_SIZE ? "Only standard 880K ADF disks work (no DMS or extended ADFs)" : "Not an Amiga ADF disk (880K)"; return false; }
-    flushTrack();
+    Disk& dsk = drv[loadDrive];
+    flushTrack(dsk);
     dsk.image.assign(data, data + len);
     dsk.inserted = true; dsk.dirty = false; dsk.changed = true; dsk.writeProtected = false;
     dsk.trackCyl = -1;
@@ -1668,18 +1684,42 @@ bool Amiga::load(const uint8_t* data, size_t len, const std::string& ext, bool a
     return true;
 }
 
-std::vector<uint8_t> Amiga::diskImage() {
-    flushTrack();
-    return dsk.image;
+bool Amiga::driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) {
+    if (d < 0 || d >= floppyDrives()) { err = "There's no drive DF" + std::to_string(d) + ":"; return false; }
+    if (ext == "hdf" || ext == "hdz") { err = "That's a hard disk image"; return false; }
+    loadDrive = d;
+    bool ok = load(data, len, ext, false, err);
+    loadDrive = 0;
+    return ok;
 }
 
-void Amiga::diskEject() {
-    flushTrack();
+std::vector<uint8_t> Amiga::driveImage(int d) {
+    if (d < 0 || d > 1 || !drv[d].inserted) return {};
+    flushTrack(drv[d]);
+    return drv[d].image;
+}
+
+void Amiga::driveEject(int d) {
+    if (d < 0 || d > 1) return;
+    Disk& dsk = drv[d];
+    flushTrack(dsk);
     dsk.image.clear(); dsk.inserted = false; dsk.changed = true; dsk.motor = false; dsk.trackCyl = -1;
 }
 
+std::vector<uint8_t> Amiga::diskImage() {
+    flushTrack(dsk);
+    return dsk.image;
+}
+
+void Amiga::diskEject() { driveEject(0); }
+
 void Amiga::setOption(int id, int value) {
     if (id == OPT_FAST_LOAD) { fastDisk = value != 0; return; }
+    if (id == OPT_SECOND_DRIVE) {                    // takes effect from the next reset, as plugging one in would
+        df1Connected = value != 0;
+        if (!df1Connected) { driveEject(1); drv[1].selected = false; }
+        return;
+    }
     if (id == OPT_MODEL && (value == MODEL_A500 || value == MODEL_A500PLUS || (value == MODEL_A1200 && !kick31.empty())) && value != model) {
         model = value;
         powerOn();
@@ -1698,7 +1738,7 @@ int Amiga::getOption(int id) const {
 }
 
 std::vector<uint8_t> Amiga::saveState() {
-    flushTrack();
+    flushTracks();
     StateWriter w;
     w.u8('D'); w.u8('8'); w.u8('S'); w.u8(2);
     w.u8(MACHINE_AMIGA);
@@ -1780,6 +1820,7 @@ bool Amiga::loadState(const uint8_t* data, size_t len) {
     ideBufLen = 0; ideSectorsLeft = 0;
     dsk.trackCyl = -1;
     dsk.motor = dsk.motor && dsk.inserted;
+    drv[1].trackCyl = -1; drv[1].motor = false; drv[1].selected = false;
     events.clear();
     fetchStart = -1;
     keyQueue.clear(); kbWaitAck = false; keysDown = 0;

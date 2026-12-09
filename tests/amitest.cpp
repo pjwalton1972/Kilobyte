@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// amitest: model N | file F | disk0 F | run N | key K | mouse DX DY B | shot F.png-ish (PPM) | peek A | regs | pcs N
+// amitest: model N | file F | disk0 F | disk1 F (DF1:) | df1 0/1 (DF1 connected) | run N | key K | mouse DX DY B | shot F.png-ish (PPM) | peek A | regs | pcs N
 #include "../app/src/main/cpp/machines/amiga/amiga.h"
 #include <cstdio>
 #include <cstdlib>
@@ -32,6 +32,8 @@ int main(int argc, char** argv) {
         else if (cmd == "dclick") { m.setMouse(0, 0, 1); runN(3); m.setMouse(0, 0, 0); runN(5); m.setMouse(0, 0, 1); runN(3); m.setMouse(0, 0, 0); runN(3); }
         else if (cmd == "png") { std::string f = argv[++i]; FILE* o = fopen("/tmp/_s.ppm", "wb"); fprintf(o, "P6 %d %d 255\n", Amiga::W, Amiga::H); for (int k = 0; k < Amiga::W * Amiga::H; k++) { fputc((px[k] >> 16) & 255, o); fputc((px[k] >> 8) & 255, o); fputc(px[k] & 255, o); } fclose(o); std::string c = "python3 -c \"from PIL import Image; Image.open('/tmp/_s.ppm').save('" + f + "')\""; if (system(c.c_str())) {} }
         else if (cmd == "fast") m.setOption(OPT_FAST_LOAD, atoi(argv[++i]));
+        else if (cmd == "disk1") { auto d = rd(argv[++i]); std::string err, p(argv[i]); std::string ext = p.substr(p.rfind('.') + 1); if (!m.driveLoad(1, d.data(), d.size(), ext, err)) printf("DF1 load error: %s\n", err.c_str()); }
+        else if (cmd == "df1") m.setOption(OPT_SECOND_DRIVE, atoi(argv[++i]));
         else if (cmd == "wav") { FILE* o = fopen(argv[++i], "wb"); int n = atoi(argv[++i]); long tot = 0, nz = 0; int mx = 0; for (int fr = 0; fr < n; fr++) { int k = m.runFrame(px, au, 4096); tot += k; for (int q = 0; q < k; q++) { if (au[q]) nz++; mx = std::max(mx, abs(au[q])); } fwrite(au, 2, k, o); } fclose(o); printf("samples %ld nonzero %ld max %d\n", tot, nz, mx); }
         else if (cmd == "insert") { auto d = rd(argv[++i]); std::string err; if (!m.load(d.data(), d.size(), "dsk", false, err)) printf("load error: %s\n", err.c_str()); }
         else if (cmd == "save") { auto v = m.saveState(); FILE* o = fopen(argv[++i], "wb"); fwrite(v.data(), 1, v.size(), o); fclose(o); printf("state %zu bytes\n", v.size()); }

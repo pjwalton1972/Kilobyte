@@ -34,6 +34,7 @@ enum MachineOption {
     OPT_RAM_MB = 15,        // 486 PC: memory in MB (resets)
     OPT_ECONET = 16,        // Acorn: Econet station number (1-254), 0 = no Econet module (resets)
     OPT_ECONET_ROM = 17,    // Acorn: the network ROM, 0 = Acorn NFS/ANFS, 1 = Amcom E-Net (resets)
+    OPT_SECOND_DRIVE = 18,  // Amiga: 1 = an external DF1: drive connected (seen from the next reset)
 };
 
 // A serial port's connection to the app's WiFi modem. The app swaps bytes

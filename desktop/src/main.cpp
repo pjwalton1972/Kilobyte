@@ -161,6 +161,7 @@ private:
     Bytes driveLast[4];
     void insertInDrive(int d, const std::string& path);
     void newDiskInDrive(int d);
+    std::string driveName(int d);
     void ejectDrive(int d);
     void newBlankTape();
     void insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject = true);
@@ -314,6 +315,7 @@ void App::applyOptions() {
     m->setOption(OPT_AUTO_TAPE, 1);
     m->setOption(OPT_JOY_PORT, settings.geti("joyPort", 2));
     m->setOption(OPT_TRUE_DRIVE, settings.geti("trueDrive", 1));
+    if (fam == "amiga") m->setOption(OPT_SECOND_DRIVE, settings.geti("amigaDf1", 1));
 }
 
 void App::switchTo(const GenProfile* p, int mdl) {
@@ -445,17 +447,23 @@ void App::insertInDrive(int d, const std::string& path) {
     if (!m->driveLoad(d, data.data(), data.size(), extOf(path), err)) { toast(err.empty() ? "Couldn't use " + baseName(path) : err); return; }
     drivePath[d] = WRITABLE_DISKS.count(extOf(path)) ? path : "";
     driveLast[d] = std::move(data);
-    toast(baseName(path) + " is in drive " + char('A' + d));
+    toast(baseName(path) + " is in " + driveName(d));
+}
+
+std::string App::driveName(int d) {
+    if (std::string(prof->family) == "amiga") return "DF" + std::to_string(d) + ":";
+    return std::string("drive ") + char('A' + d);
 }
 
 void App::newDiskInDrive(int d) {
-    std::string dir = documentsDir(prof->familyName), path;
+    bool amiga = std::string(prof->family) == "amiga";
+    std::string dir = documentsDir(prof->familyName), path, ext = amiga ? "adf" : "imd";
     int n = 1;
-    do path = dir + "Blank" + std::to_string(n++) + ".imd"; while (SDL_GetPathInfo(path.c_str(), nullptr));
-    Bytes b = Max80::blankImd();
+    do path = dir + "Blank" + std::to_string(n++) + "." + ext; while (SDL_GetPathInfo(path.c_str(), nullptr));
+    Bytes b = amiga ? Bytes(901120) : Max80::blankImd();
     if (!writeFileAtomic(path, b)) { toast("Couldn't make " + baseName(path)); return; }
     insertInDrive(d, path);
-    toast(baseName(path) + " is in drive " + char('A' + d) + ": format it (LDOS: FORMAT :" + std::to_string(d) + ")");
+    toast(baseName(path) + " is in " + driveName(d) + (amiga ? ". Format it from the Workbench" : ": format it (LDOS: FORMAT :" + std::to_string(d) + ")"));
 }
 
 void App::ejectDrive(int d) {
@@ -1248,9 +1256,11 @@ std::vector<MenuNode> App::buildMenus() {
                     if (list && list[0]) r->first->put(DLG_DRIVE + r->second, list[0]);
                 }, &driveDialog[d], win, nullptr, 0, dir.empty() ? nullptr : dir.c_str(), false);
             }));
-            if (fam == "max80") dm.push_back(N::item("New Blank Disk", [this, d] { newDiskInDrive(d); }));
+            if (fam == "max80" || fam == "amiga") dm.push_back(N::item("New Blank Disk", [this, d] { newDiskInDrive(d); }));
             dm.push_back(N::item("Eject", [this, d] { ejectDrive(d); }, 0, false, in));
-            file.push_back(N::sub(std::string("Drive ") + char('A' + d), dm));
+            std::string label = driveName(d);
+            label[0] = char(toupper(uint8_t(label[0])));
+            file.push_back(N::sub(fam == "amiga" ? "Drive " + label : label, dm));
         }
         if (fam == "ql")
             file.push_back(N::item("New Blank Cartridge", [this] {
@@ -1340,6 +1350,17 @@ std::vector<MenuNode> App::buildMenus() {
         for (int i = 0; prof->joysticks[i].label; i++)
             joys.push_back(N::item(prof->joysticks[i].label, [this, i] { releaseKeys(); settings.seti("joy_" + std::string(prof->family), i); }, 0, joystickType() == i));
         if (!joys.empty()) comp.push_back(N::sub("Joystick", joys));
+        if (std::string(prof->family) == "amiga") {
+            bool on = settings.geti("amigaDf1", 1);
+            comp.push_back(N::item("External Drive DF1:", [this, on] {
+                settings.seti("amigaDf1", !on);
+                writeBackDisk(true);
+                m->setOption(OPT_SECOND_DRIVE, !on);
+                drivePath[1].clear(); driveLast[1].clear();
+                m->reset();
+                toast(on ? "DF1: unplugged (reset)" : "DF1: plugged in (reset)");
+            }, 0, on));
+        }
         if (std::string(prof->family) == "c64" || std::string(prof->family) == "vic20") {
             bool real = settings.geti("trueDrive", 1);
             auto set = [this](bool on) {
