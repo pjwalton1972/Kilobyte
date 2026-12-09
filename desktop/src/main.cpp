@@ -24,10 +24,12 @@
 #include "zipread.h"
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <deque>
 #include <functional>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -51,6 +53,17 @@ const std::set<std::string> TAPE_TYPES = {"tap", "tzx", "pzx", "csw", "cdt", "ca
 const std::set<std::string> MEDIA = {"adl", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t",
     "atd", "do", "po", "woz", "atr", "cas", "img", "ima", "vfd", "flp", "st", "msa", "image", "dc42", "diskcopy", "dc", "adf", "adz", "dms",
     "imd", "dmk", "2mg", "2img", "hdv", "d80", "d82", "td0", "pzx", "csw", "trd", "scl", "mdv", "mdr"};
+// The monitor colours (Android's Monitor in Looks.kt): each pixel's brightness
+// in the phosphor's colour, lifted a little so dim mono colours reach full.
+const struct MonitorColour { const char* key; const char* label; float r, g, b; } MONITORS[] = {
+    {"ORIGINAL", "As the Computer Makes It", 0, 0, 0},
+    {"GREEN", "Green Phosphor", 0.30f, 1.00f, 0.42f},
+    {"AMBER", "Amber Phosphor", 1.00f, 0.66f, 0.05f},
+    {"WHITE", "White", 0.95f, 0.97f, 1.00f},
+    {"PAPER", "Paper White (Warm)", 1.00f, 0.95f, 0.84f},
+    {"BLUE", "Blue-White", 0.72f, 0.86f, 1.00f},
+};
+
 const std::set<std::string> HARD_DISKS = {"hdd", "vhd", "hdf", "hda", "hd"};
 
 // The app's own shortcuts: Cmd on a Mac, Ctrl+Shift elsewhere (plain Ctrl
@@ -115,7 +128,7 @@ struct DialogResult {
     void put(int purpose, const char* path) { std::lock_guard<std::mutex> g(lock); ready.emplace_back(purpose, path); }
     std::vector<std::pair<int, std::string>> take() { std::lock_guard<std::mutex> g(lock); auto r = std::move(ready); ready.clear(); return r; }
 };
-enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8, DLG_DRIVE = 20 /* + drive number */ };
+enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8, DLG_DRIVE = 20 /* + drive number */, DLG_SIDEWAYS = 30, DLG_ECONET_ZIP = 31 };
 
 class App {
 public:
@@ -128,6 +141,22 @@ private:
     SDL_Window* win = nullptr;
     SDL_Renderer* ren = nullptr;
     SDL_Texture* tex = nullptr;
+    SDL_Texture *glowTex = nullptr, *scanTex = nullptr, *maskTex = nullptr;
+    std::vector<uint32_t> shown, previous, glowPixels;     // the frame after the effects; the last one; the glow
+    int monitorIndex();
+    // BBC sideways ROMs: the user's own, in sockets 13 down (Master: 3 down)
+    std::string sidewaysDir() { std::string d = prefDir + "sideways/"; SDL_CreateDirectory(d.c_str()); return d; }
+    std::vector<std::string> sidewaysRoms();
+    void applySidewaysRoms();
+    void addSidewaysRom(const std::string& path);
+    void installEconetZip(const std::string& path);
+    // resuming the last game: its file and the computer's state when the app closed
+    std::string gamePath;
+    void saveSession();
+    void resumeSession();
+    // the PC's turbo switch: the processor's speed for each model (0 = its own)
+    int turboKhz() { return settings.geti("cpuKhz_pc_" + std::to_string(model), 0); }
+    void applyTurbo() { int k = turboKhz(); if (m->getOption(OPT_CPU_KHZ) != (k ? k : 4772)) m->setOption(OPT_CPU_KHZ, k); }
     int texW = 0, texH = 0;
     SDL_AudioStream* audio = nullptr;
     SDL_Gamepad* pad = nullptr;
@@ -175,6 +204,15 @@ private:
     bool mouseCaptured = false;
     float mouseDx = 0, mouseDy = 0;
     int mouseButtons = 0;
+    // controller buttons (A B X Y L1 R1 L2 R2 L3 R3 Start Select), each with an action
+    int padMouseButtons = 0;            // mouse buttons held on the controller
+    bool padHeld[12] = {};
+    int stickMouse = -1;                // the stick moves the mouse (-1: the computer's default)
+    bool showButtons = false;
+    std::string padAction(int b);
+    void padButton(int b, bool down);
+    std::string actionLabel(const std::string& a);
+    std::vector<std::string> allActions();
 
     // typing text into the machine, as a person would (Typist on Android)
     struct TypeStep { std::vector<int> keys; int gap = 0; };
@@ -282,6 +320,9 @@ Bytes App::romFile(const std::string& name, bool& found) {
     Bytes b;
     found = true;
     if (readFile(userRomDir + name, b)) return b;
+    // the C64's free Open ROMs, when chosen over the built-in Commodore ones
+    bool openRoms = settings.geti("c64FreeRoms", 0) && (name == "c64-basic.rom" || name == "c64-kernal.rom" || name == "c64-chargen.rom");
+    if (openRoms && freeRom(name) && (readFile(userRomDir + freeRom(name), b) || readFile(bundleDir + "roms/" + freeRom(name), b))) return b;
     if (readFile(bundleDir + "roms/" + name, b)) return b;
     if (const char* f = freeRom(name)) {
         if (readFile(userRomDir + f, b) || readFile(bundleDir + "roms/" + f, b)) return b;
@@ -331,6 +372,10 @@ void App::switchTo(const GenProfile* p, int mdl) {
     loadedDisk.clear();
     if (p != prof) {
         mediaSet.clear();
+        gamePath.clear();
+        stickMouse = -1;
+        for (bool& h : padHeld) h = false;
+        padMouseButtons = 0;
         flushHardDisk();
         delete m;
         m = createMachine(p->nativeId, romsFor(p));
@@ -339,6 +384,7 @@ void App::switchTo(const GenProfile* p, int mdl) {
         hdWhole = false;
         settings.set("family", p->family);
         applyOptions();
+        applySidewaysRoms();
         if (!missing.empty()) showMissing = true;
         { std::vector<std::string> keep = missing; applyEconet(); missing = keep; }
         setMouseCapture(false);
@@ -353,6 +399,7 @@ void App::switchTo(const GenProfile* p, int mdl) {
     bool fresh = hardDiskPath.empty();
     model = mdl;
     m->setOption(OPT_MODEL, mdl);
+    if (std::string(p->family) == "pc") applyTurbo();
     if (fresh) attachRememberedMedia();
     if (std::string(p->family) == "max80" && !m->getOption(OPT_DISK_LOADED)) {
         // its boot ROM has no font of its own: the screen stays blank until a disk boots
@@ -436,6 +483,100 @@ void App::insertNewDisk(const std::string& ext, const std::function<Bytes(int)>&
     lastDisk = bytes;
     loadedDisk = std::move(bytes);
     toast(baseName(path) + (message.empty() ? " is in the drive" : ": " + message));
+}
+
+// The files go into the file server's folder; Acorn file types and addresses,
+// which SparkFS and the like keep in each entry's "ARC0" extra field, go into
+// .inf files beside them, as on Android.
+void App::installEconetZip(const std::string& path) {
+    Bytes zip;
+    std::vector<ZipEntry> files;
+    if (!readFile(path, zip) || !readZip(zip, files)) { toast("Couldn't unpack " + baseName(path)); return; }
+    std::string dest = documentsDir("Econet");
+    int count = 0;
+    for (auto& e : files) {
+        std::string name = e.name;
+        while (!name.empty() && name.back() == '/') name.pop_back();
+        if (name.empty() || name.rfind("__MACOSX", 0) == 0 || ("/" + name + "/").find("/../") != std::string::npos) continue;
+        std::string out = dest + name;
+        size_t slash = out.find_last_of('/');
+        SDL_CreateDirectory(out.substr(0, slash).c_str());
+        if (!writeFileAtomic(out, e.data)) continue;
+        count++;
+        const Bytes& x = e.extra;
+        for (size_t i = 0; i + 4 <= x.size();) {
+            unsigned id = x[i] | x[i + 1] << 8, len = x[i + 2] | x[i + 3] << 8;
+            if (id == 0x4341 && len >= 12 && i + 16 <= x.size() && memcmp(&x[i + 4], "ARC0", 4) == 0) {
+                auto w = [&](size_t at) { return unsigned(x[at] | x[at + 1] << 8 | x[at + 2] << 16 | unsigned(x[at + 3]) << 24); };
+                std::string acorn = out.substr(slash + 1);
+                for (auto& c : acorn) if (c == '.') c = '/';
+                char inf[160];
+                snprintf(inf, sizeof inf, "%s %08X %08X %08X\n", acorn.c_str(), w(i + 8), w(i + 12), unsigned(e.data.size()));
+                writeFileAtomic(out + ".inf", Bytes(inf, inf + strlen(inf)));
+            }
+            i += 4 + len;
+        }
+    }
+    toast("Copied " + std::to_string(count) + " files into the file server");
+}
+
+// When the app closes with a game in, its state is kept, and File > Resume
+// puts the computer back exactly where it was.
+void App::saveSession() {
+    if (!m || gamePath.empty()) return;
+    Bytes s = m->saveState();
+    if (s.empty()) return;
+    s.insert(s.begin(), uint8_t(model >> 8));
+    s.insert(s.begin(), uint8_t(model));
+    if (!writeFileAtomic(prefDir + "session.state", s)) return;
+    settings.set("sessionFamily", prof->family);
+    settings.set("sessionPath", gamePath);
+}
+
+void App::resumeSession() {
+    Bytes s;
+    const GenProfile* p = findProfile(settings.get("sessionFamily").c_str());
+    std::string path = settings.get("sessionPath");
+    if (!p || path.empty() || !readFile(prefDir + "session.state", s) || s.size() < 2) { toast("Nothing to resume"); return; }
+    switchTo(p, s[0] | s[1] << 8);
+    openPath(path);
+    if (prof == p && m->loadState(s.data() + 2, s.size() - 2)) toast("Resumed " + baseName(path));
+    else toast("Couldn't resume " + baseName(path));
+}
+
+std::vector<std::string> App::sidewaysRoms() {
+    std::vector<std::string> out;
+    std::string dir = sidewaysDir();
+    SDL_EnumerateDirectory(dir.c_str(), [](void* ud, const char*, const char* name) -> SDL_EnumerationResult {
+        if (name[0] != '.') static_cast<std::vector<std::string>*>(ud)->push_back(name);
+        return SDL_ENUM_CONTINUE;
+    }, &out);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// Fit them into the free sockets (highest first), then start again so the OS finds them.
+void App::applySidewaysRoms() {
+    if (std::string(prof->family) != "bbc") return;
+    auto roms = sidewaysRoms();
+    if (roms.empty()) return;
+    for (auto& r : roms) {
+        Bytes b;
+        std::string err;
+        if (readFile(sidewaysDir() + r, b) && !m->load(b.data(), b.size(), "rom", false, err)) toast(r.substr(4) + ": " + err);
+    }
+    m->reset();
+}
+
+void App::addSidewaysRom(const std::string& path) {
+    Bytes b;
+    if (!readFile(path, b)) { toast("Couldn't read " + baseName(path)); return; }
+    if (b.size() != 8192 && b.size() != 16384) { toast(baseName(path) + " isn't an 8K or 16K ROM"); return; }
+    char pre[8];
+    snprintf(pre, sizeof pre, "%03d-", int(sidewaysRoms().size()));
+    if (!writeFileAtomic(sidewaysDir() + pre + baseName(path), b)) { toast("Couldn't keep " + baseName(path)); return; }
+    restart();
+    toast("The BBC restarted with " + std::to_string(sidewaysRoms().size()) + " sideways ROM(s)");
 }
 
 // Drive B and on: a disk file put in, written back where it came from.
@@ -663,13 +804,14 @@ void App::openPath(const std::string& path) {
         for (auto& e : files) {
             std::string x = extOf(e.name);
             if (x.empty() || x == "txt" || x == "nfo" || x == "diz") continue;
-            if (detectFamily(x, e.data, prof ? prof->family : "")) { openData(e.name, e.data, ""); mediaSet = std::move(set); addRecent(path); return; }
+            if (detectFamily(x, e.data, prof ? prof->family : "")) { openData(e.name, e.data, ""); mediaSet = std::move(set); gamePath = path; addRecent(path); return; }
         }
         toast("Nothing in " + baseName(path) + " that a computer here can use");
         return;
     }
     openData(baseName(path), data, path);
     mediaSet.clear();
+    gamePath = path;
     addRecent(path);
 }
 
@@ -753,8 +895,8 @@ void App::runOne(bool withAudio) {
     typeStep();
     int w = m->width(), h = m->height();
     if (size_t(w) * size_t(h) != pixels.size()) pixels.assign(size_t(w) * size_t(h), 0xFF000000u);
-    if (prof->hasMouse && (mouseDx != 0 || mouseDy != 0 || mouseCaptured)) {
-        m->setMouse(int(mouseDx), int(mouseDy), mouseButtons);
+    if (prof->hasMouse && (mouseDx != 0 || mouseDy != 0 || mouseCaptured || padMouseButtons || stickMouse > 0)) {
+        m->setMouse(int(mouseDx), int(mouseDy), mouseButtons | padMouseButtons);
         mouseDx -= int(mouseDx); mouseDy -= int(mouseDy);
     }
     int n = netsvc::runFrame(m, pixels.data(), pixels.size(), samples, int(sizeof samples / sizeof samples[0]));
@@ -945,6 +1087,12 @@ std::vector<MenuNode> App::econetMenu() {
     e.push_back(N::sep());
     bool fs = settings.geti("econetServer", 1);
     e.push_back(N::item("Built-in File Server (Station 254)", [this, fs] { settings.seti("econetServer", !fs); applyEconet(); }, 0, fs));
+    e.push_back(N::item("Copy a ZIP of Acorn Files into the File Server...", [this] {
+        static SDL_DialogFileFilter f[] = {{"ZIP archives", "zip"}};
+        SDL_ShowOpenFileDialog([](void* ud, const char* const* list, int) {
+            if (list && list[0]) static_cast<DialogResult*>(ud)->put(DLG_ECONET_ZIP, list[0]);
+        }, &dialogs, win, f, 1, nullptr, false);
+    }));
     e.push_back(N::item("Open the File Server's Folder", [this] {
         std::string d = documentsDir("Econet");
         SDL_OpenURL(("file://" + d).c_str());
@@ -1072,6 +1220,69 @@ void App::keyEvent(const SDL_KeyboardEvent& k, bool down) {
     held[k.scancode] = codes;
 }
 
+const char* const PAD_NAMES[12] = {"A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3 (Stick Click)", "R3 (Stick Click)", "Start", "Select"};
+const char* const FIXED_ACTIONS[][2] = {
+    {"fire", "Joystick Fire"}, {"menu", "Pause"}, {"save", "Save State"}, {"load", "Load State"}, {"ff", "Fast Forward (Hold)"},
+    {"mouseL", "Mouse Left Button"}, {"mouseR", "Mouse Right Button"}, {"mouseM", "Mouse Middle Button"},
+    {"mouse", "Stick Moves Mouse / Joystick"}, {"kbd", "Show/Hide Keyboard"}, {"layout", "Switch Keyboard Layout"},
+    {"tape", "Play/Stop Tape"}, {"none", "Nothing"}};
+
+// Each computer's own choice for a button, else the Android app's default.
+std::string App::padAction(int b) {
+    std::string k = "btn_" + std::string(prof->family) + "_" + std::to_string(b);
+    std::string v = settings.get(k);
+    return v.empty() ? prof->padDefaults[b] : v;
+}
+
+std::vector<std::string> App::allActions() {
+    std::vector<std::string> out;
+    for (auto& f : FIXED_ACTIONS) out.push_back(f[0]);
+    if (const GenLayout* l = keyboardLayout())
+        for (const GenKeyDef* k = l->keys; k->row >= 0; k++)
+            if (k->code > -1000) {
+                std::string a = "key:" + std::to_string(k->code);
+                if (std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
+            }
+    return out;
+}
+
+std::string App::actionLabel(const std::string& a) {
+    for (auto& f : FIXED_ACTIONS) if (a == f[0]) return f[1];
+    if (a.rfind("key:", 0) == 0) {
+        int code = atoi(a.c_str() + 4);
+        if (const GenLayout* l = keyboardLayout())
+            for (const GenKeyDef* k = l->keys; k->row >= 0; k++)
+                if (k->code == code) {
+                    std::string lab = k->label;
+                    for (auto& c : lab) if (c == '\n') c = ' ';
+                    return "Key " + (lab.empty() ? std::string("SPACE") : lab);
+                }
+        for (const GenKeyName* n = prof->keyNames; n && n->code >= 0; n++) if (n->code == code) return std::string("Key ") + n->name;
+    }
+    return "Nothing";
+}
+
+void App::padButton(int b, bool down) {
+    if (!m || b < 0 || b >= 12 || padHeld[b] == down) return;
+    padHeld[b] = down;
+    std::string a = padAction(b);
+    if (a.rfind("key:", 0) == 0) { netsvc::setKey(m, atoi(a.c_str() + 4), down); return; }
+    if (a == "ff") { fastForward = down; return; }
+    int mb = a == "mouseL" ? 1 : a == "mouseR" ? 2 : a == "mouseM" ? 4 : 0;
+    if (mb) { padMouseButtons = down ? padMouseButtons | mb : padMouseButtons & ~mb; return; }
+    if (!down) return;
+    if (a == "menu") { paused = !paused; toast(paused ? "Paused" : "Running"); }
+    else if (a == "save") saveState();
+    else if (a == "load") loadState();
+    else if (a == "mouse") {
+        bool now = stickMouse < 0 ? prof->stickMouseByDefault : stickMouse > 0;
+        stickMouse = now ? 0 : 1;
+        toast(stickMouse ? "The stick moves the mouse" : "The stick is the joystick");
+    } else if (a == "kbd") settings.seti("osk", keyboardShown() ? 0 : 1);
+    else if (a == "layout") { kbRelease(); std::string k = "oskFull_" + std::string(prof->family); settings.seti(k, !settings.geti(k, 1)); }
+    else if (a == "tape" && m->tapeLoaded()) m->tapePlay(!m->tapePlaying());
+}
+
 // The gamepad: d-pad or left stick and A/B as the joystick, through the
 // machine's own port or the keys of the chosen joystick interface.
 void App::updateJoystick() {
@@ -1083,7 +1294,18 @@ void App::updateJoystick() {
         if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -dz) bits |= JOY_LEFT;
         if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > dz) bits |= JOY_DOWN;
         if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -dz) bits |= JOY_UP;
-        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH) || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST)) bits |= JOY_FIRE;
+        for (int b = 0; b < 12; b++) if (padHeld[b] && padAction(b) == "fire") bits |= JOY_FIRE;
+        bool asMouse = prof->hasMouse && (stickMouse < 0 ? prof->stickMouseByDefault : stickMouse > 0);
+        if (asMouse) {
+            // the stick (or d-pad) moves the pointer, faster the further it's pushed
+            float fx = std::abs(x) > dz ? float(x) / 32767.0f : 0, fy = std::abs(y) > dz ? float(y) / 32767.0f : 0;
+            if (bits & JOY_RIGHT && !fx) fx = 0.6f;
+            if (bits & JOY_LEFT && !fx) fx = -0.6f;
+            if (bits & JOY_DOWN && !fy) fy = 0.6f;
+            if (bits & JOY_UP && !fy) fy = -0.6f;
+            mouseDx += fx * 6; mouseDy += fy * 6;
+            bits &= JOY_FIRE;
+        }
     }
     if (bits == joyBits) return;
     joyBits = bits;
@@ -1137,6 +1359,18 @@ void App::handleEvent(const SDL_Event& e) {
             if (!io.WantCaptureKeyboard || mouseCaptured) keyEvent(e.key, true);
             break;
         case SDL_EVENT_KEY_UP: keyEvent(e.key, false); break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+            static const int order[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+                SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, -1, -1,
+                SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK};
+            for (int b = 0; b < 12; b++) if (order[b] == e.gbutton.button) padButton(b, e.gbutton.down);
+            break;
+        }
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) padButton(6, e.gaxis.value > 16000);
+            if (e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) padButton(7, e.gaxis.value > 16000);
+            break;
         case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(e.gdevice.which); break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; }
@@ -1197,6 +1431,11 @@ std::vector<MenuNode> App::buildMenus() {
     std::vector<N> rec;
     for (auto& r : recent) rec.push_back(N::item(baseName(r), [this, r] { openPath(r); }));
     file.push_back(N::sub("Open Recent", rec, !rec.empty()));
+    {
+        std::string sp = settings.get("sessionPath");
+        if (!sp.empty() && sp != gamePath && SDL_GetPathInfo((prefDir + "session.state").c_str(), nullptr))
+            file.push_back(N::item("Resume " + baseName(sp), [this] { resumeSession(); }));
+    }
     file.push_back(N::sep());
     bool tape = m && m->tapeLoaded();
     file.push_back(N::item(m && m->tapePlaying() ? "Stop Tape" : "Play Tape", [this] { m->tapePlay(!m->tapePlaying()); }, 0, false, tape));
@@ -1350,6 +1589,47 @@ std::vector<MenuNode> App::buildMenus() {
         for (int i = 0; prof->joysticks[i].label; i++)
             joys.push_back(N::item(prof->joysticks[i].label, [this, i] { releaseKeys(); settings.seti("joy_" + std::string(prof->family), i); }, 0, joystickType() == i));
         if (!joys.empty()) comp.push_back(N::sub("Joystick", joys));
+        comp.push_back(N::item("Controller Buttons...", [this] { showButtons = true; }));
+        if (std::string(prof->family) == "c64") {
+            bool freeRoms = settings.geti("c64FreeRoms", 0);
+            comp.push_back(N::sub("C64 ROMs", {
+                N::item("Built-in Commodore ROMs", [this] { settings.seti("c64FreeRoms", 0); restart(); toast("Using the built-in Commodore ROMs"); }, 0, !freeRoms),
+                N::item("Free Open ROMs (MEGA65 Project)", [this] { settings.seti("c64FreeRoms", 1); restart(); toast("Using the free Open ROMs"); }, 0, freeRoms),
+                N::sep(),
+                N::item("Your Own (JiffyDOS, a 1541 ROM...)", [this] { showRoms = true; }),
+            }));
+        }
+        if (std::string(prof->family) == "bbc") {
+            std::vector<N> sw;
+            sw.push_back(N::item("Add a ROM...", [this] {
+                static SDL_DialogFileFilter f[] = {{"Sideways ROMs (8K or 16K)", "rom;bin;ROM;BIN"}, {"All files", "*"}};
+                SDL_ShowOpenFileDialog([](void* ud, const char* const* list, int) {
+                    for (int i = 0; list && list[i]; i++) static_cast<DialogResult*>(ud)->put(DLG_SIDEWAYS, list[i]);
+                }, &dialogs, win, f, 2, nullptr, true);
+            }));
+            auto roms = sidewaysRoms();
+            if (!roms.empty()) sw.push_back(N::sep());
+            for (auto& r : roms) sw.push_back(N::item("Remove " + r.substr(4), [this, r] {
+                SDL_RemovePath((sidewaysDir() + r).c_str());
+                restart();
+                toast("Removed " + r.substr(4));
+            }));
+            comp.push_back(N::sub("Sideways ROMs (" + std::to_string(roms.size()) + ")", sw));
+        }
+        if (std::string(prof->family) == "pc") {
+            // only the processor speeds up: the timer, sound and screen keep their real speed
+            std::vector<N> sp;
+            std::vector<int> speeds = model == 2 ? std::vector<int>{0, 7160, 10000} : std::vector<int>{0, 8000, 10000};
+            int cur = turboKhz();
+            for (int k : speeds) {
+                char label[64];
+                if (k == 0) snprintf(label, sizeof label, "Off (4.77 MHz)");
+                else if (k % 1000) snprintf(label, sizeof label, "%.2f MHz%s", k / 1000.0, k == 7160 ? " (the SX's Own Fast Mode)" : "");
+                else snprintf(label, sizeof label, "%d MHz", k / 1000);
+                sp.push_back(N::item(label, [this, k] { settings.seti("cpuKhz_pc_" + std::to_string(model), k); applyTurbo(); }, 0, cur == k));
+            }
+            comp.push_back(N::sub("Turbo", sp));
+        }
         if (std::string(prof->family) == "amiga") {
             bool on = settings.geti("amigaDf1", 1);
             comp.push_back(N::item("External Drive DF1:", [this, on] {
@@ -1432,7 +1712,48 @@ std::vector<MenuNode> App::buildMenus() {
 #endif
     view.push_back(full);
     bool smooth = settings.geti("smooth", 0), border = settings.geti("border", 1);
+    {
+        int sc = settings.geti("scale", 1);
+        view.push_back(N::sub("Screen Size", {
+            N::item("Sharp (Whole Multiples)", [this] { settings.seti("scale", 0); }, 0, sc == 0),
+            N::item("Fit the Window", [this] { settings.seti("scale", 1); }, 0, sc == 1),
+            N::item("Stretch", [this] { settings.seti("scale", 2); }, 0, sc == 2),
+        }));
+    }
     view.push_back(N::item("Smooth Scaling", [this, smooth] { settings.seti("smooth", !smooth); }, 0, smooth));
+    {
+        std::vector<N> fx;
+        auto toggle = [&](const char* label, const char* key) {
+            bool on = settings.geti(key, 0);
+            std::string k = key;
+            fx.push_back(N::item(label, [this, k, on] { settings.seti(k, !on); }, 0, on));
+        };
+        fx.push_back(N::item("Classic CRT", [this] { for (const char* k : {"scanlines", "shadowMask", "glow", "curvedScreen"}) settings.seti(k, 1); }));
+        fx.push_back(N::item("Clean Picture", [this] { for (const char* k : {"scanlines", "shadowMask", "glow", "curvedScreen"}) settings.seti(k, 0); }));
+        fx.push_back(N::sep());
+        toggle("Scanlines", "scanlines");
+        toggle("Shadow Mask", "shadowMask");
+        toggle("Glow", "glow");
+        toggle("Curved Screen", "curvedScreen");
+        if (prof) {
+            std::string bk = "blend_" + std::string(prof->family);
+            bool on = settings.geti(bk, std::string(prof->family) == "vic20");
+            fx.push_back(N::sep());
+            N b = N::item("Flicker Reduction", [this, bk, on] { settings.seti(bk, !on); }, 0, on);
+            b.tooltip = "Mixes each frame with the one before, so characters that are erased and redrawn don't blink";
+            fx.push_back(b);
+        }
+        view.push_back(N::sub("Screen Effects", fx));
+    }
+    if (prof) {
+        std::vector<N> mons;
+        int cur = monitorIndex();
+        for (int i = 0; i < int(sizeof MONITORS / sizeof MONITORS[0]); i++) {
+            std::string key = MONITORS[i].key;
+            mons.push_back(N::item(MONITORS[i].label, [this, key] { settings.set("monitor_" + std::string(prof->family), key); }, 0, i == cur));
+        }
+        view.push_back(N::sub(std::string("Monitor Colour (") + prof->familyName + ")", mons));
+    }
     view.push_back(N::item("Show Border", [this, border] { settings.seti("border", !border); }, 0, border));
     int osk = settings.geti("osk", 2);
     std::vector<N> kb;
@@ -1519,6 +1840,45 @@ void App::drawWindows() {
         ImGui::EndPopup();
     }
 
+    if (showButtons && prof && m) {
+        ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        std::string title = std::string("Controller Buttons (") + prof->familyName + ")###buttons";
+        if (ImGui::Begin(title.c_str(), &showButtons, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextDisabled("The d-pad and left stick are the joystick. Each computer keeps its own buttons.");
+            static std::vector<std::string> acts;
+            if (ImGui::IsWindowAppearing() || acts.empty()) acts = allActions();
+            if (ImGui::BeginTable("btns", 2, ImGuiTableFlags_SizingFixedFit)) {
+                for (int b = 0; b < 12; b++) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(PAD_NAMES[b]);
+                    ImGui::TableNextColumn();
+                    std::string cur = padAction(b);
+                    ImGui::PushID(b);
+                    ImGui::SetNextItemWidth(280);
+                    if (ImGui::BeginCombo("##a", actionLabel(cur).c_str(), ImGuiComboFlags_HeightLarge)) {
+                        for (auto& a : acts) {
+                            bool sel = a == cur;
+                            if (ImGui::Selectable(actionLabel(a).c_str(), sel)) {
+                                if (padHeld[b]) padButton(b, false);
+                                settings.set("btn_" + std::string(prof->family) + "_" + std::to_string(b), a);
+                            }
+                            if (sel) ImGui::SetItemDefaultFocus();
+                        }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
+            if (ImGui::Button("Restore Defaults")) {
+                for (int b = 0; b < 12; b++) { if (padHeld[b]) padButton(b, false); settings.set("btn_" + std::string(prof->family) + "_" + std::to_string(b), ""); }
+                toast("Buttons restored to defaults");
+            }
+        }
+        ImGui::End();
+    }
+
     if (showCatalog && prof && m) {
         ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowSize(ImVec2(460, 420), ImGuiCond_Appearing);
@@ -1558,11 +1918,17 @@ void App::drawWindows() {
         if (ImGui::Begin(title.c_str(), &showRoms, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextWrapped("Your own copy of a file is used first, then the one built in, then a free replacement.");
             if (ImGui::BeginTable("roms", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
-                for (const char* const* r = prof->roms; *r; r++) {
-                    std::string name = *r;
+                std::vector<std::string> names;
+                for (const char* const* r = prof->roms; *r; r++) names.push_back(*r);
+                if (std::string(prof->family) == "apple2") names.push_back("apple2c.rom");     // the //c's own 16K ROM, not built in
+                for (const std::string& name : names) {
                     Bytes b;
-                    const char* src = readFile(userRomDir + name, b) ? "yours" : readFile(bundleDir + "roms/" + name, b) ? "built in"
-                        : (freeRom(name) && readFile(bundleDir + "roms/" + freeRom(name), b)) ? "free replacement" : optionalRom(name) ? "not needed" : "MISSING";
+                    bool chosenFree = settings.geti("c64FreeRoms", 0) && name.rfind("c64-", 0) == 0 && name != "c64-1541.rom";
+                    const char* src = readFile(userRomDir + name, b) ? "yours"
+                        : chosenFree ? "Open ROMs (chosen)"
+                        : readFile(bundleDir + "roms/" + name, b) ? "built in"
+                        : (freeRom(name) && readFile(bundleDir + "roms/" + freeRom(name), b)) ? "free replacement"
+                        : name == "apple2c.rom" ? "not installed (for the //c)" : optionalRom(name) ? "not needed" : "MISSING";
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn(); ImGui::TextUnformatted(name.c_str());
                     ImGui::TableNextColumn(); ImGui::TextUnformatted(src);
@@ -1872,29 +2238,217 @@ void App::drawKeyboard(float top) {
     }
 }
 
+// The picture with the screen effects of the Android app's ScreenView:
+// monitor colour, flicker reduction (each frame mixed with the one before),
+// sharp/fit/stretch sizing, a curved tube with darker corners, glow,
+// scanlines and an aperture-grille shadow mask.
 void App::drawScreen(float top) {
     if (!m || pixels.empty()) return;
     int w = m->width(), h = m->height();
     if (size_t(w) * size_t(h) != pixels.size()) return;
+    std::string fam = prof->family;
     if (!tex || w != texW || h != texH) {
         if (tex) SDL_DestroyTexture(tex);
+        if (glowTex) SDL_DestroyTexture(glowTex);
+        if (scanTex) SDL_DestroyTexture(scanTex);
         tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
         SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+        glowTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, std::max(1, w / 5), std::max(1, h / 5));
+        SDL_SetTextureBlendMode(glowTex, SDL_BLENDMODE_ADD);
+        SDL_SetTextureAlphaMod(glowTex, 120);
+        SDL_SetTextureScaleMode(glowTex, SDL_SCALEMODE_LINEAR);
+        // scanlines for the curved tube: a dark row in every three
+        scanTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 1, h * 3);
+        std::vector<uint32_t> sl(size_t(h) * 3, 0);
+        for (int y = 0; y < h; y++) sl[size_t(y) * 3 + 2] = 0x66000000;
+        SDL_UpdateTexture(scanTex, nullptr, sl.data(), 4);
+        SDL_SetTextureBlendMode(scanTex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(scanTex, SDL_SCALEMODE_LINEAR);
         texW = w; texH = h;
+        previous.clear();
     }
-    SDL_SetTextureScaleMode(tex, settings.geti("smooth", 0) ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
-    SDL_UpdateTexture(tex, nullptr, pixels.data(), w * 4);
+    if (!maskTex) {
+        maskTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 3, 1);
+        const uint32_t stripes[3] = {0xFFFF9696, 0xFF96FF96, 0xFF9696FF};
+        SDL_UpdateTexture(maskTex, nullptr, stripes, 12);
+        SDL_SetTextureBlendMode(maskTex, SDL_BLENDMODE_MUL);
+        SDL_SetTextureScaleMode(maskTex, SDL_SCALEMODE_NEAREST);
+    }
+    bool curve = settings.geti("curvedScreen", 0), glow = settings.geti("glow", 0);
+    bool scan = settings.geti("scanlines", 0), mask = settings.geti("shadowMask", 0);
+    int scaleMode = settings.geti("scale", 1);        // 0 sharp, 1 fit, 2 stretch
+
+    // the frame: blended with the last one, in the monitor's colour
+    const uint32_t* out = pixels.data();
+    size_t n = pixels.size();
+    if (settings.geti("blend_" + fam, fam == "vic20")) {
+        if (previous.size() != n) previous = pixels;
+        shown.resize(n);
+        for (size_t i = 0; i < n; i++) {
+            uint32_t a = pixels[i], b = previous[i];
+            shown[i] = (((a & 0xFEFEFE) >> 1) + ((b & 0xFEFEFE) >> 1)) | 0xFF000000u;
+            previous[i] = a;
+        }
+        out = shown.data();
+    } else previous.clear();
+    const MonitorColour& mon = MONITORS[monitorIndex()];
+    if (mon.r || mon.g || mon.b) {
+        if (out != shown.data()) { shown.assign(pixels.begin(), pixels.end()); out = shown.data(); }
+        for (size_t i = 0; i < n; i++) {
+            uint32_t c = shown[i];
+            float l = (0.299f * float((c >> 16) & 255) + 0.587f * float((c >> 8) & 255) + 0.114f * float(c & 255)) * 1.25f;
+            auto ch = [&](float k) { float v = l * k; return uint32_t(v > 255 ? 255 : v); };
+            shown[i] = 0xFF000000u | ch(mon.r) << 16 | ch(mon.g) << 8 | ch(mon.b);
+        }
+    }
+    SDL_UpdateTexture(tex, nullptr, out, w * 4);
+
     int area[4] = {0, 0, w, h};
     if (!settings.geti("border", 1)) m->displayArea(area);
+    if (area[2] <= 0 || area[3] <= 0 || area[0] + area[2] > w || area[1] + area[3] > h) { area[0] = area[1] = 0; area[2] = w; area[3] = h; }
     SDL_FRect src = {float(area[0]), float(area[1]), float(area[2]), float(area[3])};
     int ww, wh;
     SDL_GetWindowSize(win, &ww, &wh);
     float availW = float(ww), availH = float(wh) - top - kbHeight;
     float picW = src.w * float(m->pixelAspect()), picH = src.h;
-    // the Spectrum's 4:3 picture and the like: keep the shape, fill the window
-    float s = std::min(availW / picW, availH / picH);
-    SDL_FRect dst = {(availW - picW * s) * 0.5f, top + (availH - picH * s) * 0.5f, picW * s, picH * s};
-    SDL_RenderTexture(ren, tex, &src, &dst);
+    SDL_FRect dst;
+    bool sharp = false;
+    if (scaleMode == 2) dst = {0, top, availW, availH};
+    else {
+        float s = std::min(availW / picW, availH / picH);
+        if (scaleMode == 0 && s >= 1) { s = std::floor(s); sharp = true; }
+        dst = {std::floor((availW - picW * s) * 0.5f), std::floor(top + (availH - picH * s) * 0.5f), std::floor(picW * s), std::floor(picH * s)};
+    }
+    bool smooth = settings.geti("smooth", 0) || curve;
+    (void)sharp;
+    SDL_SetTextureScaleMode(tex, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
+
+    // where the whole frame lands, so that src fills dst
+    float sx = dst.w / src.w, sy = dst.h / src.h;
+    SDL_FRect full = {dst.x - src.x * sx, dst.y - src.y * sy, float(w) * sx, float(h) * sy};
+
+    // the curved tube: a mesh over the whole frame, each point drawn in toward the middle
+    const int MW = 32, MH = 24;
+    std::vector<SDL_Vertex> mesh;
+    std::vector<int> idx;
+    if (curve) {
+        float cx = dst.x + dst.w / 2, cy = dst.y + dst.h / 2, hw = dst.w / 2, hh = dst.h / 2, k = 0.07f;
+        for (int y = 0; y <= MH; y++)
+            for (int x = 0; x <= MW; x++) {
+                float px = full.x + full.w * float(x) / MW, py = full.y + full.h * float(y) / MH;
+                float nx = (px - cx) / hw, ny = (py - cy) / hh;
+                SDL_Vertex v{};
+                v.position = {cx + nx / (1 + k * ny * ny) * hw, cy + ny / (1 + k * nx * nx) * hh};
+                v.color = {1, 1, 1, 1};
+                v.tex_coord = {float(x) / MW, float(y) / MH};
+                mesh.push_back(v);
+            }
+        for (int y = 0; y < MH; y++)
+            for (int x = 0; x < MW; x++) {
+                int a = y * (MW + 1) + x;
+                idx.insert(idx.end(), {a, a + 1, a + MW + 1, a + 1, a + MW + 2, a + MW + 1});
+            }
+    }
+    auto drawMesh = [&](SDL_Texture* t) {
+        if (!SDL_RenderGeometry(ren, t, mesh.data(), int(mesh.size()), idx.data(), int(idx.size()))) SDL_Log("geometry: %s", SDL_GetError());
+    };
+
+    float rs = 1;
+    SDL_GetRenderScale(ren, &rs, nullptr);
+    SDL_Rect clip = {int(dst.x * rs), int(dst.y * rs), int(dst.w * rs), int(dst.h * rs)};
+    SDL_SetRenderClipRect(ren, &clip);
+    if (curve) drawMesh(tex);
+    else SDL_RenderTexture(ren, tex, &src, &dst);
+
+    if (glow) {
+        // a small copy, a fifth of the size, added on top smoothed out
+        int gw = std::max(1, w / 5), gh = std::max(1, h / 5);
+        glowPixels.assign(size_t(gw) * gh, 0);
+        for (int y = 0; y < gh; y++)
+            for (int x = 0; x < gw; x++) {
+                uint32_t r = 0, g = 0, b = 0;
+                for (int yy = 0; yy < 5; yy++)
+                    for (int xx = 0; xx < 5; xx++) {
+                        uint32_t c = out[size_t(y * 5 + yy) * size_t(w) + size_t(x * 5 + xx)];
+                        r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255;
+                    }
+                glowPixels[size_t(y) * gw + x] = 0xFF000000u | (r / 25) << 16 | (g / 25) << 8 | (b / 25);
+            }
+        SDL_UpdateTexture(glowTex, nullptr, glowPixels.data(), gw * 4);
+        if (curve) drawMesh(glowTex);
+        else SDL_RenderTexture(ren, glowTex, nullptr, &full);
+    }
+
+    if (scan) {
+        float lineH = dst.h / src.h;
+        if (lineH >= 2.5f) {
+            if (curve) drawMesh(scanTex);
+            else {
+                std::vector<SDL_FRect> rows;
+                for (int i = 0; i < int(src.h); i++) rows.push_back({dst.x, dst.y + lineH * (float(i) + 0.66f), dst.w, lineH * 0.34f});
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(ren, 0, 0, 0, 0x55);
+                SDL_RenderFillRects(ren, rows.data(), int(rows.size()));
+            }
+        }
+    }
+
+    if (mask) {
+        // red, green and blue stripes multiplied over the picture, about one per device pixel
+        float ds = SDL_GetWindowDisplayScale(win);
+        if (ds <= 0) ds = 1;
+        float stripe = std::max(1.0f, ds * 0.8f) / ds;
+        SDL_RenderTextureTiled(ren, maskTex, nullptr, stripe, &dst);
+    }
+
+    if (curve) {
+        // darker towards the corners, and the corners rounded off
+        std::vector<SDL_Vertex> vg;
+        std::vector<int> vi;
+        float cx = dst.x + dst.w / 2, cy = dst.y + dst.h / 2, radius = std::max(dst.w, dst.h) * 0.75f;
+        const int GW = 16, GH = 12;
+        for (int y = 0; y <= GH; y++)
+            for (int x = 0; x <= GW; x++) {
+                float px = dst.x + dst.w * float(x) / GW, py = dst.y + dst.h * float(y) / GH;
+                float t = std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)) / radius;
+                float a = t <= 0.6f ? 0 : std::min(1.0f, (t - 0.6f) / 0.4f) * float(0x70) / 255;
+                SDL_Vertex v{};
+                v.position = {px, py};
+                v.color = {0, 0, 0, a};
+                vg.push_back(v);
+            }
+        for (int y = 0; y < GH; y++)
+            for (int x = 0; x < GW; x++) {
+                int a = y * (GW + 1) + x;
+                vi.insert(vi.end(), {a, a + 1, a + GW + 1, a + 1, a + GW + 2, a + GW + 1});
+            }
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);     // (untextured geometry blends as the drawing colour does)
+        SDL_RenderGeometry(ren, nullptr, vg.data(), int(vg.size()), vi.data(), int(vi.size()));
+        float r = std::min(dst.w, dst.h) * 0.045f;
+        std::vector<SDL_Vertex> cv;
+        auto corner = [&](float ox, float oy, float dx, float dy) {      // (ox, oy) the corner, (dx, dy) inwards
+            float ccx = ox + dx * r, ccy = oy + dy * r;
+            const int N = 8;
+            for (int i = 0; i < N; i++) {
+                float a0 = float(i) / N * 1.5707963f, a1 = float(i + 1) / N * 1.5707963f;
+                SDL_FPoint p0 = {ccx - dx * r * std::cos(a0), ccy - dy * r * std::sin(a0)};
+                SDL_FPoint p1 = {ccx - dx * r * std::cos(a1), ccy - dy * r * std::sin(a1)};
+                for (SDL_FPoint p : {SDL_FPoint{ox, oy}, p0, p1}) { SDL_Vertex v{}; v.position = p; v.color = {0, 0, 0, 1}; cv.push_back(v); }
+            }
+        };
+        corner(dst.x, dst.y, 1, 1);
+        corner(dst.x + dst.w, dst.y, -1, 1);
+        corner(dst.x, dst.y + dst.h, 1, -1);
+        corner(dst.x + dst.w, dst.y + dst.h, -1, -1);
+        SDL_RenderGeometry(ren, nullptr, cv.data(), int(cv.size()), nullptr, 0);
+    }
+    SDL_SetRenderClipRect(ren, nullptr);
+}
+
+int App::monitorIndex() {
+    std::string k = settings.get("monitor_" + std::string(prof->family));
+    for (int i = 0; i < int(sizeof MONITORS / sizeof MONITORS[0]); i++) if (k == MONITORS[i].key) return i;
+    return 0;
 }
 
 // ------------------------------------------------------------------ main loop
@@ -2054,6 +2608,10 @@ void App::run() {
                 std::string dir = path.substr(0, path.find_last_of("/\\") + 1);
                 settings.set("openDir", dir);
                 openPath(path);
+            } else if (purpose == DLG_ECONET_ZIP) {
+                installEconetZip(path);
+            } else if (purpose == DLG_SIDEWAYS && m) {
+                addSidewaysRom(path);
             } else if (purpose > DLG_DRIVE && purpose < DLG_DRIVE + 4 && m) {
                 insertInDrive(purpose - DLG_DRIVE, path);
             } else if (purpose == DLG_HD && m) {
@@ -2110,6 +2668,7 @@ void App::run() {
 
 void App::shutdown() {
     writeBackDisk(true);
+    saveSession();
     writeBackTape(true);
     netsvc::enetStop();
     netsvc::mdfsStop();

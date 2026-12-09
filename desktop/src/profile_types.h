@@ -40,6 +40,10 @@ struct GenLayout {
 struct GenTypeKey { int model; int ch; int gap; int count; int codes[4]; };
 struct GenModelLayout { int model; const GenLayout* compact; const GenLayout* full; };
 
+// A controller button (A, B, X, Y, L1, R1, L2, R2, L3, R3, Start, Select): "fire",
+// "menu", "save", "load", "ff", "mouseL/R/M", "mouse", "kbd", "layout", "tape",
+// "none", or "key:N" (a machine key code).
+struct GenKeyName { int code; const char* name; };
 struct GenProfile {
     const char* family;
     int nativeId;
@@ -52,6 +56,8 @@ struct GenProfile {
     const GenModelLayout* layouts;  // compact == nullptr && model == 0 ends
     const GenTypeKey* typing;       // ch == -1 ends
     bool hasMouse, stickMouseByDefault, hasTvStandard;
+    const char* const* padDefaults;  // 12, in the button order above
+    const GenKeyName* keyNames;     // code == -1 ends
 };
 struct GenMakerEntry { const char* family; int model; };
 struct GenMaker { const char* name; const char* lineup; const GenMakerEntry* machines; };

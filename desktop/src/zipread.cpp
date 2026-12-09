@@ -24,12 +24,14 @@ bool readZip(const std::vector<uint8_t>& z, std::vector<ZipEntry>& out) {
         uint32_t nlen = le16(&z[p + 28]), xlen = le16(&z[p + 30]), clen = le16(&z[p + 32]), local = le32(&z[p + 42]);
         if (p + 46 + nlen > z.size()) return false;
         std::string name(reinterpret_cast<const char*>(&z[p + 46]), nlen);
+        std::vector<uint8_t> extra;
+        if (p + 46 + nlen + xlen <= z.size()) extra.assign(z.begin() + long(p + 46 + nlen), z.begin() + long(p + 46 + nlen + xlen));
         p += 46 + nlen + xlen + clen;
         if (name.empty() || name.back() == '/') continue;
         if (local + 30 > z.size() || le32(&z[local]) != 0x04034B50) return false;
         size_t data = local + 30 + le16(&z[local + 26]) + le16(&z[local + 28]);
         if (data + csize > z.size() || usize > (512u << 20)) continue;
-        ZipEntry e{name, {}};
+        ZipEntry e{name, {}, std::move(extra)};
         if (method == 0) e.data.assign(z.begin() + long(data), z.begin() + long(data + csize));
         else if (method == 8) {
             e.data.resize(usize);

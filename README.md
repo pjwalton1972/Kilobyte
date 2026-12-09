@@ -447,7 +447,7 @@ With Android Studio, open the folder and press Run.
 
 ## Desktop version (macOS first)
 
-The same emulated computers run on desktop computers in an SDL3 window with a Dear ImGui menu bar (`desktop/`). It's at an early stage:
+The same emulated computers run on desktop computers in an SDL3 window with a Dear ImGui menu bar (`desktop/`):
 
 - **File → Open** (or drag a file onto the window, or pass it on the command line): tapes, disks, cartridges, snapshots and ZIPs, picked for the right computer as on Android. Disks are written back to their files as they're used. Hard disk images and CDs are used in place.
 - **Computer:** every computer and model, grouped by maker. Also reset, pause, fast forward, the joystick interface, fast loading and **ROM files** (your own copies go in the app's preferences folder).
@@ -459,7 +459,11 @@ The computers, models, ROM lists, file types and keyboard mappings come from the
 
 - **Also:** Edit → Paste and Type Text (typed into the computer as on Android), the hard disk menus under File (new disks, images, the 486's CD-ROM drive), the floppy and tape menus under File (new blank disks for every computer that has them, the PET, Rainbow, QL and Spectrum Microdrive blanks, a new blank tape, what's SAVEd written back into the disk or tape file, What's on the Disk with a click to load and run, swapping between the disks and tapes in a ZIP), the C64 and VIC-20 drive choice (real 1541 or fast virtual), the MAX-80's drive B (insert, a new blank disk to FORMAT, eject; written back like drive A), the Amiga's external drive DF1: (on by default, Computer → External Drive DF1: unplugs it; for two-disk demos and copying), the on-screen keyboards (automatic: shown when no keyboard is connected, for touch screens), the WiFi modem, and Econet (the module and station number, the built-in file server in Documents/Kilobyte/Econet, AUN, the Amcom E-Net server with its console, SJ's MDFS box with its serial terminal). The Econet servers are shared C++ (`app/src/main/cpp/core/netservices.cpp`), used by Android and desktop alike.
 
-Build: `cmake -S desktop -B build && cmake --build build` (CMake 3.22 or later; it fetches SDL3 and Dear ImGui). On a Mac this gives `build/Kilobyte.app`. Not yet on the desktop: installing a ZIP of Acorn files into the file server, button mapping, BBC sideways ROMs.
+- **And the rest of the Android app's settings:** View → Screen Effects (Classic CRT: scanlines, shadow mask, glow, curved screen; flicker reduction), Monitor Colour per computer, Screen Size (sharp whole multiples, fit, stretch), the PC's Turbo, BBC sideways ROMs, Controller Buttons (each computer's own, with the Android defaults), the C64's Open ROMs choice, the Apple //c ROM in ROM Files, copying a ZIP of Acorn files into the Econet file server, and File → Resume (the game that was in when the app closed, exactly where it was).
+
+Everything the Android app does is on the desktop now, apart from what only makes sense on a phone (two screens, the game library with box art, app themes).
+
+Build: `cmake -S desktop -B build && cmake --build build` (CMake 3.22 or later; it fetches SDL3 and Dear ImGui). On a Mac this gives `build/Kilobyte.app`.
 
 The blank disks and disk directories are shared C++ (`app/src/main/cpp/core/media.cpp`), a port of the Android app's BlankDisks.kt and DiskCatalog.kt; `tools/mediaparity/run.sh` checks it against the Kotlin byte for byte.
 

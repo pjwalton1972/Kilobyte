@@ -7521,6 +7521,8 @@ static const GenJoy spectrum_joys[] = {
     {"Cursor / Protek (5-8, 0)", {{1, {22, 0, 0}}, {1, {19, 0, 0}}, {1, {24, 0, 0}}, {1, {23, 0, 0}}, {1, {20, 0, 0}}}},
     {"QAOP + Space", {{1, {25, 0, 0}}, {1, {26, 0, 0}}, {1, {5, 0, 0}}, {1, {10, 0, 0}}, {1, {35, 0, 0}}}},
     {nullptr, {}}};
+static const char* const spectrum_pad[] = {"fire", "key:35", "key:30", "key:15", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName spectrum_keynames[] = {{-1, nullptr}};
 
 static const char* const cpc_roms[] = {"cpc464.rom", "cpc6128.rom", "cpc-amsdos.rom", "cpc-rs232.rom", nullptr};
 static const char* const cpc_types[] = {"cdt", "dsk", "sna", nullptr};
@@ -7837,6 +7839,8 @@ static const GenTypeKey cpc_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy cpc_joys[] = {
     {nullptr, {}}};
+static const char* const cpc_pad[] = {"fire", "key:47", "key:18", "key:64", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName cpc_keynames[] = {{-1, nullptr}};
 
 static const char* const c64_roms[] = {"c64-basic.rom", "c64-kernal.rom", "c64-chargen.rom", "c64-1541.rom", nullptr};
 static const char* const c64_types[] = {"crt", "d64", "g64", "nib", "prg", "t64", "tap", nullptr};
@@ -7996,6 +8000,8 @@ static const GenTypeKey c64_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy c64_joys[] = {
     {nullptr, {}}};
+static const char* const c64_pad[] = {"fire", "key:60", "key:1", "key:4", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName c64_keynames[] = {{-1, nullptr}};
 
 static const char* const vic20_roms[] = {"vic20-basic.rom", "vic20-kernal.rom", "vic20-chargen.rom", "c64-1541.rom", "vic20-kernal-ntsc.rom", nullptr};
 static const char* const vic20_types[] = {"a0", "bin", "crt", "d64", "g64", "nib", "prg", "tap", nullptr};
@@ -8753,6 +8759,8 @@ static const GenTypeKey vic20_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy vic20_joys[] = {
     {nullptr, {}}};
+static const char* const vic20_pad[] = {"fire", "key:4", "key:57", "key:60", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName vic20_keynames[] = {{-1, nullptr}};
 
 static const char* const bbc_roms[] = {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbc-teletext.rom", "bbcmaster-mos320.rom", "bbcmaster-mos320.cmos", "bbc-adfs130.rom", "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom", nullptr};
 static const char* const bbc_types[] = {"dsd", "ssd", "uef", nullptr};
@@ -9121,6 +9129,8 @@ static const GenJoy bbc_joys[] = {
     {"Cursor keys + Space", {{1, {121, 0, 0}}, {1, {25, 0, 0}}, {1, {41, 0, 0}}, {1, {57, 0, 0}}, {1, {98, 0, 0}}}},
     {"Analogue joystick", {{0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}}},
     {nullptr, {}}};
+static const char* const bbc_pad[] = {"fire", "key:98", "key:73", "key:112", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName bbc_keynames[] = {{-1, nullptr}};
 
 static const char* const apple2_roms[] = {"apple2.rom", "apple2plus.rom", "apple2e.rom", "apple2e-enh.rom", "apple2-disk2.rom", "apple2-video.rom", "apple2e-video.rom", "apple2-ssc.rom", nullptr};
 static const char* const apple2_types[] = {"2img", "2mg", "do", "dsk", "hdv", "nib", "po", "woz", nullptr};
@@ -9923,6 +9933,8 @@ static const GenTypeKey apple2_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy apple2_joys[] = {
     {nullptr, {}}};
+static const char* const apple2_pad[] = {"fire", "key:32", "key:13", "key:27", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName apple2_keynames[] = {{-1, nullptr}};
 
 static const char* const zx81_roms[] = {"zx81.rom", nullptr};
 static const char* const zx81_types[] = {"81", "p", "p81", nullptr};
@@ -10197,6 +10209,8 @@ static const GenJoy zx81_joys[] = {
     {"Cursor / Protek (5-8, 0)", {{1, {22, 0, 0}}, {1, {19, 0, 0}}, {1, {24, 0, 0}}, {1, {23, 0, 0}}, {1, {20, 0, 0}}}},
     {"QAOP + Space", {{1, {25, 0, 0}}, {1, {26, 0, 0}}, {1, {5, 0, 0}}, {1, {10, 0, 0}}, {1, {35, 0, 0}}}},
     {nullptr, {}}};
+static const char* const zx81_pad[] = {"fire", "key:35", "key:30", "key:36", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName zx81_keynames[] = {{-1, nullptr}};
 
 static const char* const atari800_roms[] = {"atarixl.rom", "ataribas.rom", nullptr};
 static const char* const atari800_types[] = {"atr", "car", "cas", "com", "exe", "rom", "xex", nullptr};
@@ -10367,6 +10381,8 @@ static const GenTypeKey atari800_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy atari800_joys[] = {
     {nullptr, {}}};
+static const char* const atari800_pad[] = {"fire", "key:67", "key:68", "key:33", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName atari800_keynames[] = {{-1, nullptr}};
 
 static const char* const electron_roms[] = {"electron-os100.rom", "bbc-basic2.rom", "electron-adfs.rom", "electron-dfs.rom", nullptr};
 static const char* const electron_types[] = {"adf", "adl", "dsd", "ssd", "uef", nullptr};
@@ -10526,6 +10542,8 @@ static const GenJoy electron_joys[] = {
     {"Keys Z X : / + Space", {{1, {47, 0, 0}}, {1, {51, 0, 0}}, {1, {15, 0, 0}}, {1, {10, 0, 0}}, {1, {3, 0, 0}}}},
     {"Cursor keys + Space", {{1, {0, 0, 0}}, {1, {4, 0, 0}}, {1, {5, 0, 0}}, {1, {9, 0, 0}}, {1, {3, 0, 0}}}},
     {nullptr, {}}};
+static const char* const electron_pad[] = {"fire", "key:3", "key:6", "key:52", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName electron_keynames[] = {{-1, nullptr}};
 
 static const char* const oric_roms[] = {"oric-atmos.rom", "oric1.rom", "oric-microdisc.rom", nullptr};
 static const char* const oric_types[] = {"dsk", "tap", nullptr};
@@ -10851,6 +10869,8 @@ static const GenTypeKey oric_typing[] = {
 static const GenJoy oric_joys[] = {
     {"Cursor keys + Space", {{1, {39, 0, 0}}, {1, {37, 0, 0}}, {1, {38, 0, 0}}, {1, {35, 0, 0}}, {1, {32, 0, 0}}}},
     {nullptr, {}}};
+static const char* const oric_pad[] = {"fire", "key:32", "key:61", "key:13", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName oric_keynames[] = {{-1, nullptr}};
 
 static const char* const dragon_roms[] = {"dragon32.rom", "dragon64.rom", "dragondos.rom", nullptr};
 static const char* const dragon_types[] = {"cas", "ccc", "dsk", "vdk", nullptr};
@@ -11143,6 +11163,8 @@ static const GenTypeKey dragon_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy dragon_joys[] = {
     {nullptr, {}}};
+static const char* const dragon_pad[] = {"fire", "key:47", "key:48", "key:50", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName dragon_keynames[] = {{-1, nullptr}};
 
 static const char* const coco_roms[] = {"coco2.rom", "coco-disk.rom", nullptr};
 static const char* const coco_types[] = {"cas", "ccc", "dsk", nullptr};
@@ -11295,6 +11317,8 @@ static const GenTypeKey coco_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy coco_joys[] = {
     {nullptr, {}}};
+static const char* const coco_pad[] = {"fire", "key:31", "key:48", "key:50", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName coco_keynames[] = {{-1, nullptr}};
 
 static const char* const trs80_roms[] = {"trs80-model1.rom", "trs80-model3.rom", nullptr};
 static const char* const trs80_types[] = {"cas", "cmd", "dsk", "jv1", "jv3", nullptr};
@@ -11586,6 +11610,8 @@ static const GenTypeKey trs80_typing[] = {
 static const GenJoy trs80_joys[] = {
     {"Cursor keys + Space", {{1, {54, 0, 0}}, {1, {53, 0, 0}}, {1, {52, 0, 0}}, {1, {51, 0, 0}}, {1, {55, 0, 0}}}},
     {nullptr, {}}};
+static const char* const trs80_pad[] = {"fire", "key:55", "key:48", "key:50", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName trs80_keynames[] = {{-1, nullptr}};
 
 static const char* const pc_roms[] = {"pcxt.rom", "tandy1000.rom", "cga-font.rom", "pc-freedos.img", nullptr};
 static const char* const pc_types[] = {"flp", "hdd", "hdf", "ima", "img", "vfd", "vhd", nullptr};
@@ -11996,6 +12022,8 @@ static const GenJoy pc_joys[] = {
     {"Cursor keys + Space", {{1, {333, 0, 0}}, {1, {331, 0, 0}}, {1, {336, 0, 0}}, {1, {328, 0, 0}}, {1, {57, 0, 0}}}},
     {"Analogue joystick", {{0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}}},
     {nullptr, {}}};
+static const char* const pc_pad[] = {"fire", "key:28", "key:1", "key:56", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName pc_keynames[] = {{-1, nullptr}};
 
 static const char* const atarist_roms[] = {"tos100uk.img", "tos102uk.img", "tos104uk.img", "emutos-192uk.img", nullptr};
 static const char* const atarist_types[] = {"hd", "msa", "st", nullptr};
@@ -12796,6 +12824,8 @@ static const GenTypeKey atarist_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy atarist_joys[] = {
     {nullptr, {}}};
+static const char* const atarist_pad[] = {"fire", "mouseR", "key:57", "key:28", "save", "load", "mouse", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName atarist_keynames[] = {{-1, nullptr}};
 
 static const char* const mac_roms[] = {"macplus.rom", "mac-system608.img", "mac-system3.img", nullptr};
 static const char* const mac_types[] = {"dc", "dc42", "diskcopy", "dsk", "hda", "image", "img", nullptr};
@@ -13172,6 +13202,8 @@ static const GenTypeKey mac_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy mac_joys[] = {
     {nullptr, {}}};
+static const char* const mac_pad[] = {"mouseL", "key:36", "key:49", "key:55", "save", "load", "mouse", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName mac_keynames[] = {{-1, nullptr}};
 
 static const char* const amiga_roms[] = {"kick13.rom", "kick204.rom", "kick31.rom", nullptr};
 static const char* const amiga_types[] = {"adf", "adz", "dms", "hdf", nullptr};
@@ -13766,6 +13798,8 @@ static const GenTypeKey amiga_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy amiga_joys[] = {
     {nullptr, {}}};
+static const char* const amiga_pad[] = {"fire", "key:64", "key:68", "key:80", "save", "load", "mouse", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName amiga_keynames[] = {{-1, nullptr}};
 
 static const char* const msx_roms[] = {"msx1-bios.rom", "msx-disk.rom", "msx2-bios.rom", "msx2-sub.rom", "msx-rs232.rom", nullptr};
 static const char* const msx_types[] = {"cas", "dsk", "mx1", "mx2", "rom", nullptr};
@@ -14156,6 +14190,8 @@ static const GenTypeKey msx_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy msx_joys[] = {
     {nullptr, {}}};
+static const char* const msx_pad[] = {"fire", "key:64", "key:63", "key:53", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName msx_keynames[] = {{-1, nullptr}};
 
 static const char* const atom_roms[] = {"atom-basic.rom", "atom-float.rom", "atom-dos.rom", "atom-kernel.rom", "atom-nfs.rom", nullptr};
 static const char* const atom_types[] = {"40t", "atd", "atm", "dsk", "tap", "uef", nullptr};
@@ -14322,6 +14358,8 @@ static const GenJoy atom_joys[] = {
     {"Keys Z X : / + Return", {{1, {29, 0, 0}}, {1, {13, 0, 0}}, {1, {67, 0, 0}}, {1, {26, 0, 0}}, {1, {49, 0, 0}}}},
     {"Cursor keys + Space", {{1, {24, 0, 0}}, {2, {87, 24, 0}}, {1, {16, 0, 0}}, {2, {87, 16, 0}}, {1, {72, 0, 0}}}},
     {nullptr, {}}};
+static const char* const atom_pad[] = {"fire", "key:72", "key:49", "key:5", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName atom_keynames[] = {{-1, nullptr}};
 
 static const char* const plus4_roms[] = {"plus4-basic.rom", "plus4-kernal.rom", "plus4-3plus1-lo.rom", "plus4-3plus1-hi.rom", nullptr};
 static const char* const plus4_types[] = {"d64", "p00", "prg", "t64", nullptr};
@@ -14640,6 +14678,8 @@ static const GenTypeKey plus4_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy plus4_joys[] = {
     {nullptr, {}}};
+static const char* const plus4_pad[] = {"fire", "key:60", "key:1", "key:4", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName plus4_keynames[] = {{-1, nullptr}};
 
 static const char* const c128_roms[] = {"c64-basic.rom", "c64-kernal.rom", "c128-chargen.rom", "c128-basic.rom", "c128-kernal.rom", nullptr};
 static const char* const c128_types[] = {"d64", "prg", "t64", nullptr};
@@ -14807,6 +14847,8 @@ static const GenTypeKey c128_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy c128_joys[] = {
     {nullptr, {}}};
+static const char* const c128_pad[] = {"fire", "key:60", "key:1", "key:4", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName c128_keynames[] = {{-1, nullptr}};
 
 static const char* const victor9k_roms[] = {"victor9k-bios.rom", "victor9k-gcr.rom", "victor9k-scp.rom", "victor9k-kb.rom", nullptr};
 static const char* const victor9k_types[] = {"hdd", "img", nullptr};
@@ -14985,6 +15027,8 @@ static const GenTypeKey victor9k_typing[] = {
 static const GenJoy victor9k_joys[] = {
     {"Cursor keys + Space", {{1, {92, 0, 0}}, {1, {93, 0, 0}}, {1, {63, 0, 0}}, {1, {62, 0, 0}}, {1, {95, 0, 0}}}},
     {nullptr, {}}};
+static const char* const victor9k_pad[] = {"key:95", "key:60", "key:4", "key:100", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName victor9k_keynames[] = {{-1, nullptr}};
 
 static const char* const max80_roms[] = {"max80-boot.rom", nullptr};
 static const char* const max80_types[] = {"dmk", "imd", nullptr};
@@ -15158,6 +15202,8 @@ static const GenTypeKey max80_typing[] = {
 static const GenJoy max80_joys[] = {
     {"Cursor keys + Space", {{1, {54, 0, 0}}, {1, {53, 0, 0}}, {1, {52, 0, 0}}, {1, {51, 0, 0}}, {1, {55, 0, 0}}}},
     {nullptr, {}}};
+static const char* const max80_pad[] = {"key:55", "key:48", "key:61", "key:50", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName max80_keynames[] = {{-1, nullptr}};
 
 static const char* const apricot_roms[] = {"apricot-bios.rom", nullptr};
 static const char* const apricot_types[] = {"dsk", "hdd", "img", nullptr};
@@ -15344,6 +15390,8 @@ static const GenTypeKey apricot_typing[] = {
 static const GenJoy apricot_joys[] = {
     {"Cursor keys + Space", {{1, {93, 0, 0}}, {1, {91, 0, 0}}, {1, {92, 0, 0}}, {1, {82, 0, 0}}, {1, {89, 0, 0}}}},
     {nullptr, {}}};
+static const char* const apricot_pad[] = {"key:89", "key:64", "key:87", "key:9", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName apricot_keynames[] = {{-1, nullptr}};
 
 static const char* const plexus_roms[] = {"plexus-u17.rom", "plexus-u15.rom", "cga-font.rom", nullptr};
 static const char* const plexus_types[] = {"gz", "img", nullptr};
@@ -15523,6 +15571,8 @@ static const GenTypeKey plexus_typing[] = {
 static const GenJoy plexus_joys[] = {
     {"Cursor keys + Space", {{1, {274, 0, 0}}, {1, {275, 0, 0}}, {1, {273, 0, 0}}, {1, {272, 0, 0}}, {1, {13, 0, 0}}}},
     {nullptr, {}}};
+static const char* const plexus_pad[] = {"key:13", "key:8", "key:27", "key:3", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName plexus_keynames[] = {{-1, nullptr}};
 
 static const char* const archimedes_roms[] = {"riscos311.rom", "archimedes-cmos.bin", nullptr};
 static const char* const archimedes_types[] = {"adf", "adl", "hdf", nullptr};
@@ -15735,6 +15785,8 @@ static const GenTypeKey archimedes_typing[] = {
 static const GenJoy archimedes_joys[] = {
     {"Cursor keys + Space", {{1, {100, 0, 0}}, {1, {98, 0, 0}}, {1, {99, 0, 0}}, {1, {89, 0, 0}}, {1, {95, 0, 0}}}},
     {nullptr, {}}};
+static const char* const archimedes_pad[] = {"mouseL", "mouseR", "mouseM", "key:71", "save", "load", "mouse", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName archimedes_keynames[] = {{-1, nullptr}};
 
 static const char* const apple2gs_roms[] = {"apple2gs.rom", "apple2gs.chr", nullptr};
 static const char* const apple2gs_types[] = {"2img", "2mg", "do", "dsk", "hdv", "nib", "po", "woz", nullptr};
@@ -15932,6 +15984,8 @@ static const GenTypeKey apple2gs_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy apple2gs_joys[] = {
     {nullptr, {}}};
+static const char* const apple2gs_pad[] = {"mouseL", "key:36", "key:49", "key:53", "save", "load", "mouse", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName apple2gs_keynames[] = {{-1, nullptr}};
 
 static const char* const lisa_roms[] = {"lisa.rom", nullptr};
 static const char* const lisa_types[] = {"dc", "dc4", "dc42", "diskcopy", "image", nullptr};
@@ -16126,6 +16180,8 @@ static const GenTypeKey lisa_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy lisa_joys[] = {
     {nullptr, {}}};
+static const char* const lisa_pad[] = {"mouseL", "key:72", "key:92", "key:127", "save", "load", "mouse", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName lisa_keynames[] = {{-1, nullptr}};
 
 static const char* const ti99_roms[] = {"ti99.rom", "ti99-rs232.rom", nullptr};
 static const char* const ti99_types[] = {"bin", "dsk", "rpk", nullptr};
@@ -16435,6 +16491,8 @@ static const GenTypeKey ti99_typing[] = {
     {0, -1, 0, 0, {0}}};
 static const GenJoy ti99_joys[] = {
     {nullptr, {}}};
+static const char* const ti99_pad[] = {"fire", "key:65", "key:66", "key:67", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName ti99_keynames[] = {{65, "ENTER"}, {66, "SPACE"}, {67, "1"}, {-1, nullptr}};
 
 static const char* const pet_roms[] = {"pet.rom", nullptr};
 static const char* const pet_types[] = {"d64", "d80", "d82", "p00", "prg", "t64", "tap", nullptr};
@@ -17558,6 +17616,8 @@ static const GenJoy pet_joys[] = {
     {"Keypad 8 4 6 2 + Space", {{1, {111, 0, 0}}, {1, {110, 0, 0}}, {1, {109, 0, 0}}, {1, {108, 0, 0}}, {1, {101, 0, 0}}}},
     {"User port joystick", {{0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}}},
     {nullptr, {}}};
+static const char* const pet_pad[] = {"fire", "key:100", "key:101", "key:102", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName pet_keynames[] = {{100, "RETURN"}, {101, "SPACE"}, {102, "RUN/STOP"}, {103, "SHIFT"}, {104, "CRSR ▼"}, {105, "CRSR ▶"}, {106, "INST/DEL"}, {107, "CLR/HOME"}, {108, "8 (keypad)"}, {109, "2 (keypad)"}, {110, "4 (keypad)"}, {111, "6 (keypad)"}, {112, "5 (keypad)"}, {113, "RVS"}, {-1, nullptr}};
 
 static const char* const rainbow_roms[] = {"rainbow.rom", nullptr};
 static const char* const rainbow_types[] = {"imd", "img", "td0", nullptr};
@@ -17921,6 +17981,8 @@ static const GenTypeKey rainbow_typing[] = {
 static const GenJoy rainbow_joys[] = {
     {"Arrow keys + Space", {{1, {168, 0, 0}}, {1, {167, 0, 0}}, {1, {169, 0, 0}}, {1, {170, 0, 0}}, {1, {212, 0, 0}}}},
     {nullptr, {}}};
+static const char* const rainbow_pad[] = {"fire", "key:189", "key:212", "key:113", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName rainbow_keynames[] = {{-1, nullptr}};
 
 static const char* const ql_roms[] = {"ql-js.rom", "ql-minerva.rom", "ql-tk2.rom", "ql-ipc.rom", nullptr};
 static const char* const ql_types[] = {"mdv", nullptr};
@@ -18436,6 +18498,8 @@ static const GenJoy ql_joys[] = {
     {"CTL2: cursor keys + Space", {{1, {12, 0, 0}}, {1, {9, 0, 0}}, {1, {15, 0, 0}}, {1, {10, 0, 0}}, {1, {14, 0, 0}}}},
     {"CTL1: F1-F5", {{1, {4, 0, 0}}, {1, {1, 0, 0}}, {1, {3, 0, 0}}, {1, {0, 0, 0}}, {1, {5, 0, 0}}}},
     {nullptr, {}}};
+static const char* const ql_pad[] = {"fire", "key:14", "key:8", "key:11", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName ql_keynames[] = {{-1, nullptr}};
 
 static const char* const pc486_roms[] = {"seabios.bin", "vgabios-stdvga.bin", nullptr};
 static const char* const pc486_types[] = {"cue", "flp", "hdd", "hdf", "ima", "img", "iso", "vfd", "vhd", nullptr};
@@ -19056,42 +19120,44 @@ static const GenJoy pc486_joys[] = {
     {"Cursor keys + Space", {{1, {333, 0, 0}}, {1, {331, 0, 0}}, {1, {336, 0, 0}}, {1, {328, 0, 0}}, {1, {29, 0, 0}}}},
     {"Analogue joystick", {{0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}}},
     {nullptr, {}}};
+static const char* const pc486_pad[] = {"fire", "key:28", "key:1", "key:56", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
+static const GenKeyName pc486_keynames[] = {{-1, nullptr}};
 
 static const GenProfile GEN_PROFILES[] = {
-    {"spectrum", 0, "ZX Spectrum", spectrum_roms, spectrum_models, spectrum_types, spectrum_keys, spectrum_joys, spectrum_layouts, spectrum_typing, true, false, false},
-    {"cpc", 1, "Amstrad CPC", cpc_roms, cpc_models, cpc_types, cpc_keys, cpc_joys, cpc_layouts, cpc_typing, false, false, false},
-    {"c64", 2, "Commodore 64", c64_roms, c64_models, c64_types, c64_keys, c64_joys, c64_layouts, c64_typing, false, false, true},
-    {"vic20", 3, "VIC-20", vic20_roms, vic20_models, vic20_types, vic20_keys, vic20_joys, vic20_layouts, vic20_typing, false, false, true},
-    {"bbc", 4, "BBC Micro", bbc_roms, bbc_models, bbc_types, bbc_keys, bbc_joys, bbc_layouts, bbc_typing, false, false, false},
-    {"apple2", 5, "Apple II", apple2_roms, apple2_models, apple2_types, apple2_keys, apple2_joys, apple2_layouts, apple2_typing, false, false, false},
-    {"zx81", 6, "ZX81", zx81_roms, zx81_models, zx81_types, zx81_keys, zx81_joys, zx81_layouts, zx81_typing, false, false, false},
-    {"atari800", 7, "Atari 800XL", atari800_roms, atari800_models, atari800_types, atari800_keys, atari800_joys, atari800_layouts, atari800_typing, false, false, false},
-    {"electron", 8, "Acorn Electron", electron_roms, electron_models, electron_types, electron_keys, electron_joys, electron_layouts, electron_typing, false, false, false},
-    {"oric", 9, "Oric", oric_roms, oric_models, oric_types, oric_keys, oric_joys, oric_layouts, oric_typing, false, false, false},
-    {"dragon", 10, "Dragon", dragon_roms, dragon_models, dragon_types, dragon_keys, dragon_joys, dragon_layouts, dragon_typing, false, false, false},
-    {"coco", 12, "CoCo", coco_roms, coco_models, coco_types, coco_keys, coco_joys, coco_layouts, coco_typing, false, false, false},
-    {"trs80", 11, "TRS-80", trs80_roms, trs80_models, trs80_types, trs80_keys, trs80_joys, trs80_layouts, trs80_typing, false, false, false},
-    {"pc", 13, "PC", pc_roms, pc_models, pc_types, pc_keys, pc_joys, pc_layouts, pc_typing, true, false, false},
-    {"atarist", 14, "Atari ST", atarist_roms, atarist_models, atarist_types, atarist_keys, atarist_joys, atarist_layouts, atarist_typing, true, false, false},
-    {"mac", 15, "Macintosh", mac_roms, mac_models, mac_types, mac_keys, mac_joys, mac_layouts, mac_typing, true, true, false},
-    {"amiga", 16, "Amiga", amiga_roms, amiga_models, amiga_types, amiga_keys, amiga_joys, amiga_layouts, amiga_typing, true, false, false},
-    {"msx", 17, "MSX", msx_roms, msx_models, msx_types, msx_keys, msx_joys, msx_layouts, msx_typing, false, false, false},
-    {"atom", 18, "Acorn Atom", atom_roms, atom_models, atom_types, atom_keys, atom_joys, atom_layouts, atom_typing, false, false, false},
-    {"plus4", 19, "Commodore 16 / Plus/4", plus4_roms, plus4_models, plus4_types, plus4_keys, plus4_joys, plus4_layouts, plus4_typing, false, false, false},
-    {"c128", 20, "Commodore 128", c128_roms, c128_models, c128_types, c128_keys, c128_joys, c128_layouts, c128_typing, false, false, false},
-    {"victor9k", 21, "Victor 9000", victor9k_roms, victor9k_models, victor9k_types, victor9k_keys, victor9k_joys, victor9k_layouts, victor9k_typing, false, false, false},
-    {"max80", 22, "LOBO MAX-80", max80_roms, max80_models, max80_types, max80_keys, max80_joys, max80_layouts, max80_typing, false, false, false},
-    {"apricot", 23, "Apricot PC", apricot_roms, apricot_models, apricot_types, apricot_keys, apricot_joys, apricot_layouts, apricot_typing, false, false, false},
-    {"plexus", 24, "Plexus P/20", plexus_roms, plexus_models, plexus_types, plexus_keys, plexus_joys, plexus_layouts, plexus_typing, false, false, false},
-    {"archimedes", 25, "Acorn Archimedes", archimedes_roms, archimedes_models, archimedes_types, archimedes_keys, archimedes_joys, archimedes_layouts, archimedes_typing, true, true, false},
-    {"apple2gs", 26, "Apple IIGS", apple2gs_roms, apple2gs_models, apple2gs_types, apple2gs_keys, apple2gs_joys, apple2gs_layouts, apple2gs_typing, true, true, false},
-    {"lisa", 27, "Lisa", lisa_roms, lisa_models, lisa_types, lisa_keys, lisa_joys, lisa_layouts, lisa_typing, true, true, false},
-    {"ti99", 28, "TI-99", ti99_roms, ti99_models, ti99_types, ti99_keys, ti99_joys, ti99_layouts, ti99_typing, false, false, false},
-    {"pet", 29, "PET", pet_roms, pet_models, pet_types, pet_keys, pet_joys, pet_layouts, pet_typing, false, false, false},
-    {"rainbow", 30, "Rainbow 100", rainbow_roms, rainbow_models, rainbow_types, rainbow_keys, rainbow_joys, rainbow_layouts, rainbow_typing, false, false, false},
-    {"ql", 31, "Sinclair QL", ql_roms, ql_models, ql_types, ql_keys, ql_joys, ql_layouts, ql_typing, false, false, false},
-    {"pc486", 32, "486 PC", pc486_roms, pc486_models, pc486_types, pc486_keys, pc486_joys, pc486_layouts, pc486_typing, true, false, false},
-    {nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, false, false}};
+    {"spectrum", 0, "ZX Spectrum", spectrum_roms, spectrum_models, spectrum_types, spectrum_keys, spectrum_joys, spectrum_layouts, spectrum_typing, true, false, false, spectrum_pad, spectrum_keynames},
+    {"cpc", 1, "Amstrad CPC", cpc_roms, cpc_models, cpc_types, cpc_keys, cpc_joys, cpc_layouts, cpc_typing, false, false, false, cpc_pad, cpc_keynames},
+    {"c64", 2, "Commodore 64", c64_roms, c64_models, c64_types, c64_keys, c64_joys, c64_layouts, c64_typing, false, false, true, c64_pad, c64_keynames},
+    {"vic20", 3, "VIC-20", vic20_roms, vic20_models, vic20_types, vic20_keys, vic20_joys, vic20_layouts, vic20_typing, false, false, true, vic20_pad, vic20_keynames},
+    {"bbc", 4, "BBC Micro", bbc_roms, bbc_models, bbc_types, bbc_keys, bbc_joys, bbc_layouts, bbc_typing, false, false, false, bbc_pad, bbc_keynames},
+    {"apple2", 5, "Apple II", apple2_roms, apple2_models, apple2_types, apple2_keys, apple2_joys, apple2_layouts, apple2_typing, false, false, false, apple2_pad, apple2_keynames},
+    {"zx81", 6, "ZX81", zx81_roms, zx81_models, zx81_types, zx81_keys, zx81_joys, zx81_layouts, zx81_typing, false, false, false, zx81_pad, zx81_keynames},
+    {"atari800", 7, "Atari 800XL", atari800_roms, atari800_models, atari800_types, atari800_keys, atari800_joys, atari800_layouts, atari800_typing, false, false, false, atari800_pad, atari800_keynames},
+    {"electron", 8, "Acorn Electron", electron_roms, electron_models, electron_types, electron_keys, electron_joys, electron_layouts, electron_typing, false, false, false, electron_pad, electron_keynames},
+    {"oric", 9, "Oric", oric_roms, oric_models, oric_types, oric_keys, oric_joys, oric_layouts, oric_typing, false, false, false, oric_pad, oric_keynames},
+    {"dragon", 10, "Dragon", dragon_roms, dragon_models, dragon_types, dragon_keys, dragon_joys, dragon_layouts, dragon_typing, false, false, false, dragon_pad, dragon_keynames},
+    {"coco", 12, "CoCo", coco_roms, coco_models, coco_types, coco_keys, coco_joys, coco_layouts, coco_typing, false, false, false, coco_pad, coco_keynames},
+    {"trs80", 11, "TRS-80", trs80_roms, trs80_models, trs80_types, trs80_keys, trs80_joys, trs80_layouts, trs80_typing, false, false, false, trs80_pad, trs80_keynames},
+    {"pc", 13, "PC", pc_roms, pc_models, pc_types, pc_keys, pc_joys, pc_layouts, pc_typing, true, false, false, pc_pad, pc_keynames},
+    {"atarist", 14, "Atari ST", atarist_roms, atarist_models, atarist_types, atarist_keys, atarist_joys, atarist_layouts, atarist_typing, true, false, false, atarist_pad, atarist_keynames},
+    {"mac", 15, "Macintosh", mac_roms, mac_models, mac_types, mac_keys, mac_joys, mac_layouts, mac_typing, true, true, false, mac_pad, mac_keynames},
+    {"amiga", 16, "Amiga", amiga_roms, amiga_models, amiga_types, amiga_keys, amiga_joys, amiga_layouts, amiga_typing, true, false, false, amiga_pad, amiga_keynames},
+    {"msx", 17, "MSX", msx_roms, msx_models, msx_types, msx_keys, msx_joys, msx_layouts, msx_typing, false, false, false, msx_pad, msx_keynames},
+    {"atom", 18, "Acorn Atom", atom_roms, atom_models, atom_types, atom_keys, atom_joys, atom_layouts, atom_typing, false, false, false, atom_pad, atom_keynames},
+    {"plus4", 19, "Commodore 16 / Plus/4", plus4_roms, plus4_models, plus4_types, plus4_keys, plus4_joys, plus4_layouts, plus4_typing, false, false, false, plus4_pad, plus4_keynames},
+    {"c128", 20, "Commodore 128", c128_roms, c128_models, c128_types, c128_keys, c128_joys, c128_layouts, c128_typing, false, false, false, c128_pad, c128_keynames},
+    {"victor9k", 21, "Victor 9000", victor9k_roms, victor9k_models, victor9k_types, victor9k_keys, victor9k_joys, victor9k_layouts, victor9k_typing, false, false, false, victor9k_pad, victor9k_keynames},
+    {"max80", 22, "LOBO MAX-80", max80_roms, max80_models, max80_types, max80_keys, max80_joys, max80_layouts, max80_typing, false, false, false, max80_pad, max80_keynames},
+    {"apricot", 23, "Apricot PC", apricot_roms, apricot_models, apricot_types, apricot_keys, apricot_joys, apricot_layouts, apricot_typing, false, false, false, apricot_pad, apricot_keynames},
+    {"plexus", 24, "Plexus P/20", plexus_roms, plexus_models, plexus_types, plexus_keys, plexus_joys, plexus_layouts, plexus_typing, false, false, false, plexus_pad, plexus_keynames},
+    {"archimedes", 25, "Acorn Archimedes", archimedes_roms, archimedes_models, archimedes_types, archimedes_keys, archimedes_joys, archimedes_layouts, archimedes_typing, true, true, false, archimedes_pad, archimedes_keynames},
+    {"apple2gs", 26, "Apple IIGS", apple2gs_roms, apple2gs_models, apple2gs_types, apple2gs_keys, apple2gs_joys, apple2gs_layouts, apple2gs_typing, true, true, false, apple2gs_pad, apple2gs_keynames},
+    {"lisa", 27, "Lisa", lisa_roms, lisa_models, lisa_types, lisa_keys, lisa_joys, lisa_layouts, lisa_typing, true, true, false, lisa_pad, lisa_keynames},
+    {"ti99", 28, "TI-99", ti99_roms, ti99_models, ti99_types, ti99_keys, ti99_joys, ti99_layouts, ti99_typing, false, false, false, ti99_pad, ti99_keynames},
+    {"pet", 29, "PET", pet_roms, pet_models, pet_types, pet_keys, pet_joys, pet_layouts, pet_typing, false, false, false, pet_pad, pet_keynames},
+    {"rainbow", 30, "Rainbow 100", rainbow_roms, rainbow_models, rainbow_types, rainbow_keys, rainbow_joys, rainbow_layouts, rainbow_typing, false, false, false, rainbow_pad, rainbow_keynames},
+    {"ql", 31, "Sinclair QL", ql_roms, ql_models, ql_types, ql_keys, ql_joys, ql_layouts, ql_typing, false, false, false, ql_pad, ql_keynames},
+    {"pc486", 32, "486 PC", pc486_roms, pc486_models, pc486_types, pc486_keys, pc486_joys, pc486_layouts, pc486_typing, true, false, false, pc486_pad, pc486_keynames},
+    {nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, false, false, nullptr, nullptr}};
 static const GenMakerEntry maker0_machines[] = {{"apricot", 1}, {nullptr, 0}};
 static const GenMakerEntry maker1_machines[] = {{"archimedes", 3000}, {"atom", 1}, {"bbc", 1}, {"bbc", 128}, {"electron", 1}, {"archimedes", 3000}, {nullptr, 0}};
 static const GenMakerEntry maker2_machines[] = {{"cpc", 6128}, {"cpc", 464}, {nullptr, 0}};

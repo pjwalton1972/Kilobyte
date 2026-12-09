@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-struct ZipEntry { std::string name; std::vector<uint8_t> data; };
+struct ZipEntry { std::string name; std::vector<uint8_t> data; std::vector<uint8_t> extra; };   // extra: the central directory's extra field
 
 // The files in a ZIP archive (stored or deflated; folders skipped).
 // Returns false if it isn't a ZIP the reader understands.

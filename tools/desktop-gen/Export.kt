@@ -87,11 +87,14 @@ fun main(args: Array<String>) {
             out.append(bits.joinToString(", ") { ks -> "{${ks.size}, {${(ks + listOf(0, 0, 0)).take(3).joinToString(", ")}}}" })
             out.append("}},\n")
         }
-        out.append("    {nullptr, {}}};\n\n")
+        out.append("    {nullptr, {}}};\n")
+        // The controller buttons' default actions (PadButton order), and names for keys not on a layout.
+        out.append("static const char* const ${f}_pad[] = {${PadButton.entries.joinToString(", ") { q(p.defaultAction(it)) }}};\n")
+        out.append("static const GenKeyName ${f}_keynames[] = {" + p.keyNames.entries.joinToString("") { (c, n) -> "{$c, ${q(n)}}, " } + "{-1, nullptr}};\n\n")
         profs += "    {${q(p.family)}, ${p.nativeId}, ${q(p.familyName)}, ${f}_roms, ${f}_models, ${f}_types, ${f}_keys, ${f}_joys, ${f}_layouts, ${f}_typing, " +
-            "${p.hasMouse}, ${p.stickMouseByDefault}, ${p.hasTvStandard}}"
+            "${p.hasMouse}, ${p.stickMouseByDefault}, ${p.hasTvStandard}, ${f}_pad, ${f}_keynames}"
     }
-    out.append("static const GenProfile GEN_PROFILES[] = {\n${profs.joinToString(",\n")},\n    {nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, false, false}};\n")
+    out.append("static const GenProfile GEN_PROFILES[] = {\n${profs.joinToString(",\n")},\n    {nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, false, false, nullptr, nullptr}};\n")
     Machines.makers.forEachIndexed { i, mk ->
         out.append("static const GenMakerEntry maker${i}_machines[] = {" +
             mk.machines.joinToString(", ") { (p, m) -> "{${q(p.family)}, ${m.id}}" } + ", {nullptr, 0}};\n")
