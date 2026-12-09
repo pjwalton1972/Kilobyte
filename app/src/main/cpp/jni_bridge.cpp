@@ -9,14 +9,13 @@
 #include <string>
 #include <vector>
 #include "core/machine.h"
+#include "core/factory.h"
+#include "core/netservices.h"
 #include "machines/spectrum/spectrum.h"
 #include "machines/cpc/cpc.h"
 #include "machines/c64/c64.h"
 #include "machines/vic20/vic20.h"
 #include "machines/bbc/bbc.h"
-#include "core/econetfs.h"
-#include "core/econetaun.h"
-#include "machines/mdfs/mdfs.h"
 #include "machines/apple2/apple2.h"
 #include "machines/zx81/zx81.h"
 #include "machines/atari/atari.h"
@@ -56,43 +55,7 @@ Java_uk_kilobyteduo_NativeMachine_nCreate(JNIEnv* env, jclass, jint id, jbyteArr
     jsize n = env->GetArrayLength(rom);
     std::vector<uint8_t> r(n);
     env->GetByteArrayRegion(rom, 0, n, reinterpret_cast<jbyte*>(r.data()));
-    Machine* m = nullptr;
-    switch (id) {
-        case MACHINE_SPECTRUM: m = new Spectrum(r.data(), r.size(), Spectrum::MODEL_128K); break;
-        case MACHINE_CPC: m = new Cpc(r.data(), r.size(), Cpc::MODEL_6128); break;
-        case MACHINE_C64: m = new C64(r.data(), r.size()); break;
-        case MACHINE_VIC20: m = new Vic20(r.data(), r.size()); break;
-        case MACHINE_BBC: m = new Bbc(r.data(), r.size()); break;
-        case MACHINE_APPLE2: m = new Apple2(r.data(), r.size()); break;
-        case MACHINE_ZX81: m = new Zx81(r.data(), r.size()); break;
-        case MACHINE_ATARI: m = new Atari(r.data(), r.size()); break;
-        case MACHINE_ELECTRON: m = new Electron(r.data(), r.size()); break;
-        case MACHINE_ORIC: m = new Oric(r.data(), r.size()); break;
-        case MACHINE_DRAGON: m = new Dragon(r.data(), r.size()); break;
-        case MACHINE_COCO: m = new Dragon(r.data(), r.size(), true); break;
-        case MACHINE_TRS80: m = new Trs80(r.data(), r.size()); break;
-        case MACHINE_PC: m = new Pc(r.data(), r.size()); break;
-        case MACHINE_ATARIST: m = new AtariST(r.data(), r.size()); break;
-        case MACHINE_MAC: m = new Mac(r.data(), r.size()); break;
-        case MACHINE_AMIGA: m = new Amiga(r.data(), r.size()); break;
-        case MACHINE_MSX: m = new Msx(r.data(), r.size()); break;
-        case MACHINE_ATOM: m = new Atom(r.data(), r.size()); break;
-        case MACHINE_PLUS4: m = new Plus4(r.data(), r.size()); break;
-        case MACHINE_C128: m = new C128(r.data(), r.size()); break;
-        case MACHINE_VICTOR9K: m = new Victor9k(r.data(), r.size()); break;
-        case MACHINE_MAX80: m = new Max80(r.data(), r.size()); break;
-        case MACHINE_APRICOT: m = new Apricot(r.data(), r.size()); break;
-        case MACHINE_PLEXUS: m = new Plexus(r.data(), r.size()); break;
-        case MACHINE_ARCHIMEDES: m = new Archimedes(r.data(), r.size()); break;
-        case MACHINE_APPLE2GS: m = new AppleIIgs(r.data(), r.size()); break;
-        case MACHINE_LISA: m = new Lisa(r.data(), r.size()); break;
-        case MACHINE_TI99: m = new Ti99(r.data(), r.size()); break;
-        case MACHINE_PET: m = new Pet(r.data(), r.size()); break;
-        case MACHINE_RAINBOW: m = new Rainbow(r.data(), r.size()); break;
-        case MACHINE_QL: m = new Ql(r.data(), r.size()); break;
-        case MACHINE_PC486: m = new Pc486(r.data(), r.size()); break;
-        default: break;
-    }
+    Machine* m = createMachine(id, r);
     return reinterpret_cast<jlong>(m);
 }
 
@@ -111,61 +74,11 @@ Java_uk_kilobyteduo_NativeMachine_nFrameRate(JNIEnv*, jclass, jlong h) { return 
 JNIEXPORT void JNICALL
 Java_uk_kilobyteduo_NativeMachine_nReset(JNIEnv*, jclass, jlong h) { M(h)->reset(); }
 
-// Amcom's E-Net file server: a second BBC Micro running WFS from its own
-// Winchester, on the same virtual Econet, run frame by frame alongside the
-// computer on the screen. Its screen and keyboard can be swapped in (the
-// server's console, where *REPORT shows the network).
-static std::mutex enetLock;
-static std::unique_ptr<Bbc> enetServer;
-static bool enetConsole = false;
-static std::vector<uint32_t> enetPixels(Bbc::W * Bbc::H);
-static std::vector<int16_t> enetAudio(4096);
-
-// SJ Research's MDFS file server: the Z80 box itself, running SJ's own
-// software from its system floppy, on the same virtual Econet (it keeps
-// time with the computer on the screen).
-static std::unique_ptr<Mdfs> mdfsServer;
-static std::string mdfsDisc, mdfsHd, mdfsSettings, mdfsSerialOut;
-static FILE* mdfsPrinter = nullptr;
-static uint8_t mdfsSaved[Mdfs::NV_SIZE];
-
-static void mdfsFlush() {
-    if (!mdfsServer) return;
-    if (!mdfsHd.empty()) mdfsServer->hd.flushFile(mdfsHd);
-    uint8_t nv[Mdfs::NV_SIZE];
-    mdfsServer->getSettings(nv);
-    if (!mdfsSettings.empty() && memcmp(nv, mdfsSaved, sizeof nv) != 0) {
-        FILE* f = fopen(mdfsSettings.c_str(), "wb");
-        if (f) { if (fwrite(nv, 1, sizeof nv, f) == sizeof nv) memcpy(mdfsSaved, nv, sizeof nv); fclose(f); }
-    }
-    if (!mdfsServer->floppy[0].dirty) return;
-    std::string tmp = mdfsDisc + ".writing";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    auto& d = mdfsServer->floppy[0].data;
-    bool ok = fwrite(d.data(), 1, d.size(), f) == d.size();
-    ok = fclose(f) == 0 && ok;
-    if (ok && rename(tmp.c_str(), mdfsDisc.c_str()) == 0) mdfsServer->floppy[0].dirty = false;
-    else remove(tmp.c_str());
-}
-
 JNIEXPORT jint JNICALL
 Java_uk_kilobyteduo_NativeMachine_nRunFrame(JNIEnv* env, jclass, jlong h, jintArray pixels, jshortArray audio) {
     jint* px = env->GetIntArrayElements(pixels, nullptr);
     jshort* au = env->GetShortArrayElements(audio, nullptr);
-    int n = M(h)->runFrame(reinterpret_cast<uint32_t*>(px), au, env->GetArrayLength(audio));
-    {
-        std::lock_guard<std::mutex> g(enetLock);
-        if (mdfsServer) {
-            double fps = M(h)->frameRate();
-            mdfsServer->runSlice(long(Mdfs::HZ / (fps > 1 ? fps : 50)));
-        }
-        if (enetServer) {
-            enetServer->runFrame(enetPixels.data(), enetAudio.data(), int(enetAudio.size()));
-            if (enetConsole && dynamic_cast<Bbc*>(M(h)) && env->GetArrayLength(pixels) >= jsize(enetPixels.size()))
-                memcpy(px, enetPixels.data(), enetPixels.size() * sizeof(uint32_t));
-        }
-    }
+    int n = netsvc::runFrame(M(h), reinterpret_cast<uint32_t*>(px), size_t(env->GetArrayLength(pixels)), au, env->GetArrayLength(audio));
     env->ReleaseShortArrayElements(audio, au, 0);
     env->ReleaseIntArrayElements(pixels, px, 0);
     return n;
@@ -173,11 +86,7 @@ Java_uk_kilobyteduo_NativeMachine_nRunFrame(JNIEnv* env, jclass, jlong h, jintAr
 
 JNIEXPORT void JNICALL
 Java_uk_kilobyteduo_NativeMachine_nSetKey(JNIEnv*, jclass, jlong h, jint key, jboolean down) {
-    {
-        std::lock_guard<std::mutex> g(enetLock);
-        if (enetServer && enetConsole && dynamic_cast<Bbc*>(M(h))) { enetServer->setKey(key, down); return; }
-    }
-    M(h)->setKey(key, down);
+    netsvc::setKey(M(h), key, down);
 }
 
 JNIEXPORT void JNICALL
@@ -418,31 +327,15 @@ Java_uk_kilobyteduo_NativeMachine_nPcMakeHardDiskFile(JNIEnv* env, jclass, jstri
 // The built-in Econet file server (station 254), serving a folder; null switches it off.
 JNIEXPORT void JNICALL
 Java_uk_kilobyteduo_NativeMachine_nEconetServe(JNIEnv* env, jclass, jstring path) {
-    static EconetFileServer fs;
-    std::string p = path ? fromJavaString(env, path) : "";
-    if (p != fs.folder()) fs.serve(p);
+    netsvc::econetServe(path ? fromJavaString(env, path) : "");
 }
 
 // Start the E-Net server (roms: the BBC's ROM set; wfs: the WFS ROM; hd: its
 // Winchester), or stop it (roms null). Returns 0, or 1 if the disc can't be opened.
 JNIEXPORT jint JNICALL
 Java_uk_kilobyteduo_NativeMachine_nEnetServer(JNIEnv* env, jclass, jbyteArray roms, jbyteArray wfs, jstring hd, jint station) {
-    std::lock_guard<std::mutex> g(enetLock);
-    if (enetServer) { enetServer->flushHardDiskFile(""); enetServer.reset(); }
-    enetConsole = false;
-    if (!roms) return 0;
-    std::vector<uint8_t> r(size_t(env->GetArrayLength(roms))), w(size_t(env->GetArrayLength(wfs)));
-    env->GetByteArrayRegion(roms, 0, jsize(r.size()), reinterpret_cast<jbyte*>(r.data()));
-    env->GetByteArrayRegion(wfs, 0, jsize(w.size()), reinterpret_cast<jbyte*>(w.data()));
-    std::unique_ptr<Bbc> b(new Bbc(r.data(), r.size()));
-    b->setOption(OPT_ECONET, station);
-    if (b->attachHardDiskFile(fromJavaString(env, hd)) != 0) return 1;
-    std::string err;
-    b->load(w.data(), w.size(), "rom", true, err);
-    // Select WFS, open the network to the stations, and show the network log.
-    b->typeLater("*WFS\r*NETON\r*REPORT\r", 100);
-    enetServer = std::move(b);
-    return 0;
+    if (!roms) { netsvc::enetStop(); return 0; }
+    return netsvc::enetStart(fromJava(env, roms), fromJava(env, wfs), fromJavaString(env, hd), station);
 }
 
 // Start the SJ MDFS server (rom: its 8K boot ROM; disc: its 800K system
@@ -456,103 +349,33 @@ Java_uk_kilobyteduo_NativeMachine_nEnetServer(JNIEnv* env, jclass, jbyteArray ro
 JNIEXPORT jint JNICALL
 Java_uk_kilobyteduo_NativeMachine_nMdfsServer(JNIEnv* env, jclass, jbyteArray rom, jstring disc, jstring printer,
                                               jstring hd, jstring settings, jboolean utility) {
-    std::lock_guard<std::mutex> g(enetLock);
-    if (mdfsServer) { mdfsFlush(); mdfsServer.reset(); }
-    if (mdfsPrinter) { fclose(mdfsPrinter); mdfsPrinter = nullptr; }
-    mdfsSerialOut.clear();
-    if (!rom) return 0;
-    std::vector<uint8_t> r(size_t(env->GetArrayLength(rom)));
-    env->GetByteArrayRegion(rom, 0, jsize(r.size()), reinterpret_cast<jbyte*>(r.data()));
-    std::unique_ptr<Mdfs> m(new Mdfs());
-    if (!m->loadRom(r.data(), r.size())) return 2;
-    mdfsDisc = fromJavaString(env, disc);
-    FILE* f = fopen(mdfsDisc.c_str(), "rb");
-    if (!f) return 1;
-    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
-    if (n <= 0 || n > 4 * 1024 * 1024) { fclose(f); return 1; }
-    m->floppy[0].data.resize(size_t(n));
-    bool ok = fread(m->floppy[0].data.data(), 1, size_t(n), f) == size_t(n);
-    fclose(f);
-    if (!ok) return 1;
-    mdfsHd = hd ? fromJavaString(env, hd) : std::string();
-    if (!mdfsHd.empty() && m->hd.attachFile(mdfsHd) != 0) return 3;
-    mdfsSettings = settings ? fromJavaString(env, settings) : std::string();
-    bool keep = false;
-    if (!mdfsSettings.empty()) {
-        FILE* s = fopen(mdfsSettings.c_str(), "rb");
-        if (s) { keep = fread(mdfsSaved, 1, sizeof mdfsSaved, s) == sizeof mdfsSaved; fclose(s); }
-        if (keep) m->setSettings(mdfsSaved);
-    }
-    if (printer) {
-        mdfsPrinter = fopen(fromJavaString(env, printer).c_str(), "ab");
-        m->parallel = [](uint8_t v) {
-            if (!mdfsPrinter) return;
-            fputc(v == 0x0D ? '\n' : v, mdfsPrinter);
-            if (v == 0x0D) fflush(mdfsPrinter);
-        };
-    }
-    m->sio.txByte = [](int ch, uint8_t v) {
-        v &= 0x7F;
-        if (ch == 1 && mdfsSerialOut.size() < 65536 && (v >= 0x20 || v == 0x08 || v == 0x0A || v == 0x0C || v == 0x0D)) mdfsSerialOut.push_back(char(v));
-    };
-    m->powerOn(utility, keep);
-    m->attachNet(true);
-    mdfsServer = std::move(m);
-    return 0;
+    if (!rom) { netsvc::mdfsStop(); return 0; }
+    return netsvc::mdfsStart(fromJava(env, rom), fromJavaString(env, disc), printer ? fromJavaString(env, printer) : "",
+        hd ? fromJavaString(env, hd) : "", settings ? fromJavaString(env, settings) : "", utility);
 }
 
 // The MDFS box's serial port: type text into it, and get back what it has
 // sent since the last call (null if the box isn't running).
 JNIEXPORT jstring JNICALL
 Java_uk_kilobyteduo_NativeMachine_nMdfsTerminal(JNIEnv* env, jclass, jstring typed) {
-    std::lock_guard<std::mutex> g(enetLock);
-    if (!mdfsServer) return nullptr;
-    if (typed) for (char c : fromJavaString(env, typed)) mdfsServer->sio.rxQueue[1].push_back(uint8_t(c == '\n' ? '\r' : c));
     std::string out;
-    out.swap(mdfsSerialOut);
+    if (!netsvc::mdfsTerminal(typed ? fromJavaString(env, typed) : "", out)) return nullptr;
     return env->NewStringUTF(out.c_str());
 }
 
 JNIEXPORT void JNICALL
-Java_uk_kilobyteduo_NativeMachine_nMdfsFlush(JNIEnv*, jclass) {
-    std::lock_guard<std::mutex> g(enetLock);
-    mdfsFlush();
-}
+Java_uk_kilobyteduo_NativeMachine_nMdfsFlush(JNIEnv*, jclass) { netsvc::mdfsFlush(); }
 
 JNIEXPORT void JNICALL
-Java_uk_kilobyteduo_NativeMachine_nEnetConsole(JNIEnv*, jclass, jboolean on) {
-    std::lock_guard<std::mutex> g(enetLock);
-    enetConsole = on && enetServer;
-}
+Java_uk_kilobyteduo_NativeMachine_nEnetConsole(JNIEnv*, jclass, jboolean on) { netsvc::enetSetConsole(on); }
 
 JNIEXPORT void JNICALL
-Java_uk_kilobyteduo_NativeMachine_nEnetFlush(JNIEnv*, jclass) {
-    std::lock_guard<std::mutex> g(enetLock);
-    if (enetServer) enetServer->flushHardDiskFile("");
-}
+Java_uk_kilobyteduo_NativeMachine_nEnetFlush(JNIEnv*, jclass) { netsvc::enetFlush(); }
 
 // The AUN (Econet over UDP) link: port 0 stops it. hosts: lines of "station host[:port]".
 JNIEXPORT jboolean JNICALL
 Java_uk_kilobyteduo_NativeMachine_nEconetAun(JNIEnv* env, jclass, jint port, jint local, jint fs, jstring hosts) {
-    static EconetAun aun;
-    if (port <= 0) { aun.stop(); return JNI_TRUE; }
-    std::vector<EconetAun::Host> list;
-    std::string text = hosts ? fromJavaString(env, hosts) : "";
-    size_t p = 0;
-    while (p < text.size()) {
-        size_t e = text.find_first_of("\n;", p);
-        if (e == std::string::npos) e = text.size();
-        std::string line = text.substr(p, e - p);
-        p = e + 1;
-        for (auto& c : line) if (c == '=' || c == '\t' || c == ',') c = ' ';
-        int st = 0, hp = 32768; char h[128] = {0};
-        if (sscanf(line.c_str(), "%d %127s", &st, h) != 2 || st < 1 || st > 254) continue;
-        std::string host = h;
-        size_t c = host.rfind(':');
-        if (c != std::string::npos) { hp = atoi(host.c_str() + c + 1); host.resize(c); }
-        list.push_back({uint8_t(st), host, uint16_t(hp)});
-    }
-    return aun.start(uint16_t(port), uint8_t(local), uint8_t(fs), list) ? JNI_TRUE : JNI_FALSE;
+    return netsvc::aun(port, local, fs, hosts ? fromJavaString(env, hosts) : "") ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL

@@ -37,7 +37,16 @@ class MotionEvent {
 class KeyEvent(val action: Int, val keyCode: Int) {
     fun getUnicodeChar(meta: Int = 0): Int = 0
     val unicodeChar: Int get() = 0
-    val displayLabel: Char get() = ' '
+    // The US-keyboard label, as Android gives it for a hardware keyboard.
+    val displayLabel: Char get() = when (keyCode) {
+        in KEYCODE_0..KEYCODE_9 -> '0' + (keyCode - KEYCODE_0)
+        in KEYCODE_A..KEYCODE_Z -> 'A' + (keyCode - KEYCODE_A)
+        KEYCODE_COMMA -> ','; KEYCODE_PERIOD -> '.'; KEYCODE_MINUS -> '-'; KEYCODE_EQUALS -> '='
+        KEYCODE_LEFT_BRACKET -> '['; KEYCODE_RIGHT_BRACKET -> ']'; KEYCODE_BACKSLASH -> '\\'
+        KEYCODE_SEMICOLON -> ';'; KEYCODE_APOSTROPHE -> '\''; KEYCODE_SLASH -> '/'; KEYCODE_GRAVE -> '`'
+        KEYCODE_SPACE -> ' '
+        else -> 0.toChar()
+    }
     val metaState: Int get() = 0
     val repeatCount: Int get() = 0
     fun isShiftPressed() = false

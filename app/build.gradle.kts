@@ -13,8 +13,8 @@ android {
         applicationId = "uk.kilobyteduo"
         minSdk = 30
         targetSdk = 35
-        versionCode = 166
-        versionName = "0.98.7"
+        versionCode = 169
+        versionName = "0.99.2"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }

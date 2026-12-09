@@ -444,6 +444,24 @@ release key the APK is unsigned; sign it with your own key to install it.
 
 With Android Studio, open the folder and press Run.
 
+## Desktop version (macOS first)
+
+The same emulated computers run on desktop computers in an SDL3 window with a Dear ImGui menu bar (`desktop/`). It's at an early stage:
+
+- **File → Open** (or drag a file onto the window, or pass it on the command line): tapes, disks, cartridges, snapshots and ZIPs, picked for the right computer as on Android. Disks are written back to their files as they're used. Hard disk images and CDs are used in place.
+- **Computer:** every computer and model, grouped by maker. Also reset, pause, fast forward, the joystick interface, fast loading and **ROM files** (your own copies go in the app's preferences folder).
+- **Keyboard:** the Mac's keyboard, mapped as on Android. **Gamepads:** the d-pad or left stick and A/B as the joystick. **Mouse:** click in the picture to capture it.
+- **Menus:** on a Mac they're in the menu bar at the top of the screen (with the usual Kilobyte and Window menus); elsewhere they're in the window. Both come from one description (`buildMenus` in desktop/src/main.cpp; desktop/src/macmenu.mm draws the Mac's).
+- **Shortcuts:** Cmd+O open, Cmd+R reset, Cmd+P pause, Ctrl+Cmd+F full screen, Cmd+S/L save/load state, Cmd+Q quit (Ctrl+Shift instead of Cmd elsewhere). While the mouse is captured, Cmd combinations go to the emulated computer (Apple-key games), and Ctrl+Option (Ctrl+Alt elsewhere) releases the mouse.
+
+The computers, models, ROM lists, file types and keyboard mappings come from the Android app's Kotlin. `tools/desktop-gen/gen.sh` (needs a Kotlin compiler) regenerates `desktop/src/gen/` after changes to Machines.kt or KeyboardLayout.kt. Which computer a file is for is worked out by `desktop/src/detect.cpp`, the same rules as `Machines.forFile`.
+
+- **Also:** Edit → Paste and Type Text (typed into the computer as on Android), the hard disk menus under File (new disks, images, the 486's CD-ROM drive), the floppy and tape menus under File (new blank disks for every computer that has them, the PET, Rainbow, QL and Spectrum Microdrive blanks, a new blank tape, what's SAVEd written back into the disk or tape file, What's on the Disk with a click to load and run, swapping between the disks and tapes in a ZIP), the C64 and VIC-20 drive choice (real 1541 or fast virtual), the on-screen keyboards (automatic: shown when no keyboard is connected, for touch screens), the WiFi modem, and Econet (the module and station number, the built-in file server in Documents/Kilobyte/Econet, AUN, the Amcom E-Net server with its console, SJ's MDFS box with its serial terminal). The Econet servers are shared C++ (`app/src/main/cpp/core/netservices.cpp`), used by Android and desktop alike.
+
+Build: `cmake -S desktop -B build && cmake --build build` (CMake 3.22 or later; it fetches SDL3 and Dear ImGui). On a Mac this gives `build/Kilobyte.app`. Not yet on the desktop: installing a ZIP of Acorn files into the file server, button mapping, BBC sideways ROMs.
+
+The blank disks and disk directories are shared C++ (`app/src/main/cpp/core/media.cpp`), a port of the Android app's BlankDisks.kt and DiskCatalog.kt; `tools/mediaparity/run.sh` checks it against the Kotlin byte for byte.
+
 ## Project layout
 
 ```
