@@ -189,6 +189,11 @@ private:
     std::string drivePath[4];           // drives B, C... (index 1 up): their files, written back as they change
     Bytes driveLast[4];
     void insertInDrive(int d, const std::string& path);
+    void putInDrive(int d, const std::string& name, const Bytes& data, const std::string& path);
+    // choosing one of several disks in a ZIP: for opening (drive -1) or for drive B / DF1:
+    struct ZipChoice { std::string title, zipPath; int drive = -1; std::vector<std::pair<std::string, Bytes>> files; };
+    ZipChoice zipChoice;
+    bool showZipChoice = false;
     void newDiskInDrive(int d);
     std::string driveName(int d);
     void ejectDrive(int d);
@@ -583,12 +588,30 @@ void App::addSidewaysRom(const std::string& path) {
 void App::insertInDrive(int d, const std::string& path) {
     Bytes data;
     if (!readFile(path, data)) { toast("Couldn't read " + baseName(path)); return; }
+    if (extOf(path) != "zip") { putInDrive(d, baseName(path), data, path); return; }
+    std::vector<ZipEntry> files;
+    if (!readZip(data, files)) { toast(baseName(path) + " isn't a ZIP this can read"); return; }
+    std::vector<std::pair<std::string, Bytes>> disks;      // this computer's disks in it
+    for (auto& e : files) {
+        std::string x = extOf(e.name);
+        const char* fam = MEDIA.count(x) && !TAPE_TYPES.count(x) ? detectFamily(x, e.data, prof->family) : nullptr;
+        if (fam && std::string(fam) == prof->family) disks.push_back({baseName(e.name), e.data});
+    }
+    std::sort(disks.begin(), disks.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    if (disks.empty()) { toast("No " + std::string(prof->familyName) + " disk in " + baseName(path)); return; }
+    if (disks.size() == 1) { putInDrive(d, disks[0].first, disks[0].second, ""); return; }
+    zipChoice = {"Put in " + driveName(d) + " from " + baseName(path) + ":", path, d, std::move(disks)};
+    showZipChoice = true;
+}
+
+// path: the file it's written back to ("" for a disk from a ZIP)
+void App::putInDrive(int d, const std::string& name, const Bytes& data, const std::string& path) {
     writeBackDisk(true);
-    std::string err;
-    if (!m->driveLoad(d, data.data(), data.size(), extOf(path), err)) { toast(err.empty() ? "Couldn't use " + baseName(path) : err); return; }
-    drivePath[d] = WRITABLE_DISKS.count(extOf(path)) ? path : "";
-    driveLast[d] = std::move(data);
-    toast(baseName(path) + " is in " + driveName(d));
+    std::string err, ext = extOf(name);
+    if (!m->driveLoad(d, data.data(), data.size(), ext, err)) { toast(err.empty() ? "Couldn't use " + name : err); return; }
+    drivePath[d] = !path.empty() && WRITABLE_DISKS.count(ext) ? path : "";
+    driveLast[d] = data;
+    toast(name + " is in " + driveName(d));
 }
 
 std::string App::driveName(int d) {
@@ -801,6 +824,15 @@ void App::openPath(const std::string& path) {
             for (auto& ch : y) ch = char(tolower(uint8_t(ch)));
             return x < y;
         });
+        // several disks or tapes: ask which to start with, as on Android
+        std::vector<std::pair<std::string, Bytes>> usable;
+        for (auto& [n, d] : set) if (detectFamily(extOf(n), d, prof ? prof->family : "")) usable.push_back({n, d});
+        if (usable.size() > 1) {
+            mediaSet = std::move(set);
+            zipChoice = {baseName(path) + " has " + std::to_string(usable.size()) + " disks and tapes. Start with:", path, -1, std::move(usable)};
+            showZipChoice = true;
+            return;
+        }
         for (auto& e : files) {
             std::string x = extOf(e.name);
             if (x.empty() || x == "txt" || x == "nfo" || x == "diz") continue;
@@ -1496,6 +1528,15 @@ std::vector<MenuNode> App::buildMenus() {
                 }, &driveDialog[d], win, nullptr, 0, dir.empty() ? nullptr : dir.c_str(), false);
             }));
             if (fam == "max80" || fam == "amiga") dm.push_back(N::item("New Blank Disk", [this, d] { newDiskInDrive(d); }));
+            bool zipSep = false;
+            for (size_t i = 0; i < mediaSet.size(); i++) {
+                std::string x = extOf(mediaSet[i].first);
+                if (TAPE_TYPES.count(x)) continue;
+                const char* f = detectFamily(x, mediaSet[i].second, prof->family);
+                if (!f || std::string(f) != fam) continue;
+                if (!zipSep) { dm.push_back(N::sep()); zipSep = true; }
+                dm.push_back(N::item(mediaSet[i].first, [this, d, i] { if (i < mediaSet.size()) putInDrive(d, mediaSet[i].first, mediaSet[i].second, ""); }));
+            }
             dm.push_back(N::item("Eject", [this, d] { ejectDrive(d); }, 0, false, in));
             std::string label = driveName(d);
             label[0] = char(toupper(uint8_t(label[0])));
@@ -1837,6 +1878,30 @@ void App::drawWindows() {
         if (ImGui::Button("ROM files...")) { showRoms = true; ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
         if (ImGui::Button("Later")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    if (showZipChoice) { ImGui::OpenPopup("Choose a disk###zipchoice"); showZipChoice = false; }
+    ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Choose a disk###zipchoice", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(zipChoice.title.c_str());
+        ImGui::Separator();
+        int picked = -1;
+        for (size_t i = 0; i < zipChoice.files.size(); i++)
+            if (ImGui::Selectable(zipChoice.files[i].first.c_str())) picked = int(i);
+        ImGui::Separator();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        if (picked >= 0) {
+            auto& [n, data] = zipChoice.files[size_t(picked)];
+            if (zipChoice.drive < 0) {
+                auto keep = mediaSet;
+                openData(n, data, "");
+                mediaSet = std::move(keep);
+                gamePath = zipChoice.zipPath;
+                addRecent(zipChoice.zipPath);
+            } else if (m) putInDrive(zipChoice.drive, n, data, "");
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::EndPopup();
     }
 
@@ -2582,6 +2647,7 @@ void App::run() {
                 }
                 if (found && found->action) found->action(); else SDL_Log("test: no menu item %s", test.menu.c_str());
             }
+            if (test.frame == 40 && SDL_getenv("KILOBYTE_DRIVE1") && m) insertInDrive(1, SDL_getenv("KILOBYTE_DRIVE1"));   // a file in drive B / DF1:
             if (test.frame == t0 && !test.text.empty() && test.text[0] == '@') {   // "@text": typed by the typist
                 std::string t = test.text.substr(1);
                 for (auto& c : t) if (c == '|') c = '\n';

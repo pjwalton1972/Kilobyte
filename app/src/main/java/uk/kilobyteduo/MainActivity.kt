@@ -2170,21 +2170,43 @@ class MainActivity : Activity() {
 
     private fun insertDrive1(f: File) {
         try {
-            saveModifiedDisk()
-            val err = emu.driveLoad(1, f.readBytes(), f.extension.lowercase())
-            if (err != null) { error(err); return }
-            prefs.setDrive1Path(profile, if (f.extension.lowercase() in WRITABLE_DISKS) f.absolutePath else "")
-            lastWrittenDrive1 = null
-            toast("${f.name} is in ${driveName()}")
+            if (f.extension.lowercase() != "zip") { putInDrive1(f.name, f.readBytes(), f.absolutePath); return }
+            // this computer's disks in the ZIP: ask which, as opening one does
+            val disks = drive1Disks(unzipAllSupported(f.readBytes()))
+            when {
+                disks.isEmpty() -> error("No ${profile.familyName} disk in ${f.name}")
+                disks.size == 1 -> putInDrive1(disks[0].first, disks[0].second, "")
+                else -> show(dialog().setTitle("Put in ${driveName()} from ${f.name}:")
+                    .setItems(disks.map { it.first }.toTypedArray()) { _, which -> putInDrive1(disks[which].first, disks[which].second, "") }
+                    .setNegativeButton("Cancel", null))
+            }
         } catch (e: Exception) {
             error(e.message ?: e.toString())
         }
+    }
+
+    private fun drive1Disks(files: List<Pair<String, ByteArray>>) = files.filter { (n, d) ->
+        val ext = n.substringAfterLast('.', "").lowercase()
+        ext in MEDIA && ext !in TAPE_TYPES && Machines.forFile(ext, d, profile) === profile
+    }
+
+    /** path: the file it's written back to ("" for a disk from a ZIP). */
+    private fun putInDrive1(name: String, data: ByteArray, path: String) {
+        saveModifiedDisk()
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val err = emu.driveLoad(1, data, ext)
+        if (err != null) { error(err); return }
+        prefs.setDrive1Path(profile, if (path.isNotEmpty() && ext in WRITABLE_DISKS) path else "")
+        lastWrittenDrive1 = null
+        toast("$name is in ${driveName()}")
     }
 
     private fun drive1Items(): List<MenuItem> {
         val items = ArrayList<MenuItem>()
         items += MenuItem("Insert a disk…") { browseFiles("Disk for ${driveName()}") { files -> files.firstOrNull()?.let { insertDrive1(it) } } }
         items += MenuItem("New blank disk") { newDrive1Disk() }
+        // the disks of the ZIP that's open
+        for ((n, d) in drive1Disks(mediaSet)) items += MenuItem(n) { putInDrive1(n, d, "") }
         if (emu.driveLoaded(1)) items += MenuItem("Eject") {
             saveModifiedDisk()
             emu.driveEject(1)
