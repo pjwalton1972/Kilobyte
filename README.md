@@ -625,7 +625,7 @@ Keep NOTICES.txt up to date when adding code or libraries from elsewhere.
 
 ### Programs shipped beside the app
 
-These are separate programs that run inside the emulated computers. They're in both editions.
+These are separate programs that run inside the emulated computers.
 
 | Program | Used by | Licence | Source |
 |---|---|---|---|
@@ -642,7 +642,7 @@ NOTICES.txt has the exact links. The licences screen shows the full GNU GPL v2, 
 - **The "v2 or later" programs** are passed on under GPL v3, which allows linking to the source instead.
 - **When you update one of these programs,** update its version and source link in NOTICES.txt, and replace the Minerva zip if that ROM changes. Keep the sources of old releases available for three years.
 
-### ROMs in the public edition
+### ROMs included
 
 | ROMs | Rights | Why they can be included |
 |---|---|---|
@@ -656,4 +656,4 @@ Other computers' ROMs aren't included. When a computer needs ROMs it doesn't hav
 
 The Android app leaves out the Apple Lisa, ACT Apricot, Victor 9000, DEC Rainbow, Plexus P/20 and LOBO MAX-80, which are only of interest with their original software (HIDDEN_MACHINES in app/build.gradle.kts).
 
-SJ Research's MDFS boot ROM and system floppy aren't included in either edition: the user supplies them (**Econet → SJ Research MDFS file server**).
+SJ Research's MDFS boot ROM and system floppy aren't included: you supply them (**Econet → SJ Research MDFS file server**).
