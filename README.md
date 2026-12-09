@@ -150,7 +150,7 @@ Free replacements so far: the C64's BASIC, KERNAL and character set can be the M
 | Files | `.PRG`, `.T64`, `.D64`, `.NIB` and `.G64` (raw GCR disks decoded to sectors; instant loads through a virtual drive, including `LOAD"$",8`), `.TAP` (real tape loading, fast-forwarded) |
 | Autostart | PRG/T64 are injected and RUN; D64 types `LOAD"*",8,1` then `RUN`; TAP types `LOAD"",1`, stops the deck when loaded and RUNs, re-pressing PLAY for turbo loaders |
 | 1541 drive | Full emulation of the real drive (default; Menu → Disk drive switches to the fast virtual drive): its own 6502, two VIA 6522s, stepper-motor head with half tracks, raw GCR read/write with sync detection and byte-ready on the CPU's SO pin, IEC serial bus with ATN auto-acknowledge, clocked at 1 MHz beside the C64. Loads copy-protected `.NIB`/`.G64` disks and fast loaders. The fast virtual drive loads ordinary disks instantly |
-| ROMs | Original Commodore BASIC, KERNAL, character and 1541 DOS ROMs are built into the personal edition (the public edition uses the Open ROMs until you add your own); other ROMs (e.g. JiffyDOS) can be installed from the menu |
+| ROMs | The original Commodore BASIC, KERNAL, character and 1541 DOS ROMs when you add them (ROM files), otherwise the free Open ROMs; other ROMs (e.g. JiffyDOS) can be installed from the menu |
 
 Not yet: cartridges; NTSC; writing changed disks back to files.
 
@@ -435,15 +435,12 @@ gives Extended mode.
 
 ## Building
 
-You don't need a PC. The repository builds itself on GitHub:
+Every push to `main` is built by GitHub Actions, and the **latest** release on the
+**Releases** page has the signed `Kilobyte.apk`: download it on an Android device and
+install it (allow installs from your browser or file manager when asked).
 
-1. Push this project to a GitHub repository (private is fine).
-2. **Actions** runs `Build APK` on every push to `main` (about 5 minutes).
-3. On the handheld, open the repo's **Releases** page, download `Kilobyte.apk` from the
-   **latest** release, and install it (allow installs from your browser or file manager when asked).
-
-Each build is signed with the same key (`keystore/kilobyteduo.jks`, a throwaway
-personal key), so new versions install over old ones and keep your saves.
+To build it yourself: `./gradlew assemblePublicRelease`. Without the project's
+release key the APK is unsigned; sign it with your own key to install it.
 
 With Android Studio, open the folder and press Run.
 
@@ -645,29 +642,6 @@ NOTICES.txt has the exact links. The licences screen shows the full GNU GPL v2, 
 - **The "v2 or later" programs** are passed on under GPL v3, which allows linking to the source instead.
 - **When you update one of these programs,** update its version and source link in NOTICES.txt, and replace the Minerva zip if that ROM changes. Keep the sources of old releases available for three years.
 
-### Two editions
-
-The app builds as two product flavours from the same code.
-
-- **Public** (Kilobyte-public.apk, app id `uk.kilobyteduo.public`):
-  - It carries only what can be given away: the programs above and the Sinclair and Amstrad ROMs.
-  - It leaves out the Lisa, Apricot, Victor 9000, Rainbow, Plexus P/20 and LOBO MAX-80 (HIDDEN_MACHINES in app/build.gradle.kts). They're only of interest with their original commercial software, and would suit a desktop version better.
-  - When a computer's ROMs aren't included, it says which files it needs and where to add them (its settings → **ROM files**). The C64 falls back to the Open ROMs and the Atari ST to EmuTOS.
-- **Personal** (Kilobyte.apk, app id `uk.kilobyteduo`, so it installs over earlier builds):
-  - It adds everything in `app/src/personal/assets`: the commercial ROMs and disks listed below.
-
-CI builds both. `tools/checkpublic.sh` fails the build if the public APK holds any personal file, matched by name or by content. New commercial ROMs go in `app/src/personal/assets/roms`. The test programs read ROMs through `tests/roms`, which links to both folders.
-
-### Two repositories
-
-- **Development** happens in a private repository, which has `app/src/personal` and the throwaway personal signing key.
-- **The public repository**, https://github.com/pjwalton1972/Kilobyte, gets everything else. `tools/export-public.sh`:
-  - copies the tree without `app/src/personal`, the keystore, compiled test programs and links to personal ROMs
-  - refuses to export any file whose contents match a personal ROM
-  - swaps in `tools/public/build.yml` as the CI, which builds the public edition only and signs it with the key in that repository's secrets
-  - commits the result there as one commit per release
-- **Never push the private repository's history to the public one:** it contains the commercial ROMs.
-
 ### ROMs in the public edition
 
 | ROMs | Rights | Why they can be included |
@@ -676,47 +650,10 @@ CI builds both. `tools/checkpublic.sh` fails the build if the public APK holds a
 | Amstrad CPC 464 and 6128, AMSDOS, the RS232C interface ROM (v1.01) | © Amstrad (CPC BASIC © Locomotive Software) | The same permission from Amstrad |
 | Open ROMs, EmuTOS, Minerva, SeaBIOS, FreeDOS | Free software | See *Programs shipped beside the app* |
 
-### ROMs in the personal edition
+### ROMs for other computers
 
-These are only in the personal edition (`app/src/personal`, not in the public repository). Users of the public edition supply their own through **ROM files**.
+Other computers' ROMs aren't included. When a computer needs ROMs it doesn't have, it says which files and where to add them: that computer's settings → **ROM files**. Free replacements are built in for the Commodore 64 (Open ROMs), the Atari ST (EmuTOS) and the Sinclair QL (Minerva).
 
-| Computer | ROMs and disks | Rights holder | Source |
-|---|---|---|---|
-| Commodore 64 | BASIC, KERNAL, character ROM, 1541 drive | Commodore (now Cloanto) | Not recorded |
-| Commodore 128 | BASIC 7.0, KERNAL, character ROMs | Commodore (now Cloanto) | VICE set, via retrobios |
-| Commodore 16, Plus/4 | BASIC 3.5, KERNAL, 3-plus-1 | Commodore (now Cloanto) | VICE set, via retrobios |
-| VIC-20 | BASIC, KERNAL (PAL and NTSC), character ROM | Commodore (now Cloanto) | Not recorded |
-| PET / CBM | BASIC 1, 2 and 4, editor, KERNAL, character ROMs; SuperPET Waterloo ROMs | Commodore, Waterloo | retrobios (VICE PET set) |
-| Amiga | Kickstart 1.3, 2.04, 3.1 (A1200, 40.68) | Commodore-Amiga (now Cloanto) | retrobios |
-| BBC Micro | MOS 1.20, BASIC II, DFS 2.26, SAA5050 teletext font | Acorn / BBC | B-em |
-| BBC Micro, Master | ADFS 1.30, DNFS 3.60, ANFS 4.25 | Acorn | BeebEm repository |
-| BBC Master 128 | MOS 3.20 and its default CMOS | Acorn | MAME bbcm set, via retrobios |
-| Econet | Amcom E-Net 6.14B and 6.23M, WFS 6.34B | Amcom | Supplied by the user |
-| Electron | OS 1.00 | Acorn | ElectronFpga |
-| Electron Plus 3 | ADFS, ACP 1770 DFS | Acorn, ACP | retrobios |
-| Acorn Atom | Kernel, BASIC, floating point, DOS | Acorn | MAME atom set, via retrobios |
-| Archimedes | RISC OS 3.11 and default CMOS | Acorn (now RISC OS Developments) | MAME aa310 set and Arculator, via retrobios |
-| Apple II | II, II plus, //e, enhanced //e, video ROMs, Disk II | Apple | AppleWin (the //c ROM is supplied by the user) |
-| Apple II | Super Serial Card (341-0065-A) | Apple | retrobios |
-| Apple IIGS | ROM 3, character generator | Apple | retrobios |
-| Macintosh | Plus ROM; System 6.0.8 and System 3.0 disks | Apple | retrobios |
-| Macintosh | SCSI driver (Apple HD SC Setup 7.3.5) | Apple | sfuller/pimpmyplus |
-| Lisa | Boot ROM (Rev H), video state PROM; ProFile with the Office System 3.1 | Apple | MAME lisa sets; LisaOnline |
-| Atari 800XL | OS and BASIC | Atari | Xformer (distributed with Atari's permission) |
-| Atari ST | TOS 1.00, 1.02, 1.04 UK | Atari | th-otto/tos1x, retrobios |
-| IBM PC/XT, Tandy 1000 | PC/XT BIOS and BASIC; Tandy 1000 SX BIOS; CGA character set | IBM; Tandy / Phoenix | 86Box ROM collection |
-| MSX | MSX1 and MSX2 BIOS/BASIC, MSX2 sub-ROM, Disk BASIC, RS-232C cartridge | Microsoft / ASCII | retrobios |
-| Dragon 32, 64 | BASIC ROMs; DragonDOS 1.0 | Dragon Data / Microsoft | MiSTer core; retrobios |
-| CoCo 2 | Color BASIC 1.3, Extended Color BASIC 1.1; Disk BASIC 1.0 | Tandy / Microsoft | MiSTer core; retrobios |
-| TRS-80 Model I, III | Level II and Model III ROMs | Tandy / Microsoft | lkesteloot/trs80 |
-| Oric | BASIC 1.0 and 1.1; Microdisc EPROM; blank Sedoric 4 disk | Tangerine, Oric International; Sedoric authors | Oric MiSTer core; retrobios; oric-software/sedoric |
-| TI-99/4A, 4 | Console ROMs and GROMs, disk controller DSR, RS232 card DSR | Texas Instruments | retrobios (MAME sets) |
-| Spectrum (Pentagon) | Pentagon 128 ROMs, TR-DOS 5.03 | Technology Research | retrobios |
-| Sinclair QL | Toolkit II | Tony Tebby | Freely distributed |
-| DEC Rainbow 100 | Boot ROM V5.03, language and character ROMs | Digital Equipment Corporation | MAME rainbow set |
-| Apricot PC / Xi | Boot ROM (BIOS Ve009); Winchester disk labels | ACT | MAME apricot set |
-| Victor 9000 | BIOS, floppy controller, keyboard ROMs | Victor Business Products | MAME victor9k sets |
-| Plexus P/20 | U15 and U17 boot ROMs | Plexus Computers | misterblack1/plexus-p20 |
-| LOBO MAX-80 | Boot ROM | Lobo Systems | lobo_max80 |
+The Android app leaves out the Apple Lisa, ACT Apricot, Victor 9000, DEC Rainbow, Plexus P/20 and LOBO MAX-80, which are only of interest with their original software (HIDDEN_MACHINES in app/build.gradle.kts).
 
 SJ Research's MDFS boot ROM and system floppy aren't included in either edition: the user supplies them (**Econet → SJ Research MDFS file server**).

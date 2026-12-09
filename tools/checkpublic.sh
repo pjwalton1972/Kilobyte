@@ -1,9 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Fails if the public APK carries any file from the personal edition's assets
-# (matched by name or by content), so a commercial ROM can't slip into a
-# public release. Usage: tools/checkpublic.sh app-public-release.apk
+# Fails if the public APK carries any file from the developer build's own
+# assets (matched by name or by content). Usage: tools/checkpublic.sh app-public-release.apk
 set -e
 apk="$1"
 tmp=$(mktemp -d)

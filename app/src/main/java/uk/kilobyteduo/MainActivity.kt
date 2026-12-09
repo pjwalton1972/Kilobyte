@@ -980,8 +980,7 @@ class MainActivity : Activity() {
         try { assets.open("roms/$name").use { it.readBytes() } } catch (e: java.io.IOException) { null }
     private val missingRoms = LinkedHashSet<String>()
 
-    // Files only the personal build carries (the public build leaves out
-    // anything that can't be given away): an asset if present, else a clear error.
+    // Files that may not be in this build: an asset if present, else a clear error.
     private fun hasAsset(path: String) =
         runCatching { assets.open(path).close(); true }.getOrDefault(false)
     private fun bundled(path: String): ByteArray =

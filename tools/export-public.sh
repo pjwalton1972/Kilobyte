@@ -1,8 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Copies this (private) repository's current files into a clone of the public
-# repository, leaving out everything that must stay private, and commits them.
+# Copies this repository's current files into a clone of the public one,
+# leaving out the developer-only files, and commits them. README.md loses its
+# <!-- personal --> ... <!-- /personal --> parts and gains its
+# <!-- public-only ... public-only --> parts.
 # Usage: tools/export-public.sh /path/to/Kilobyte-clone "commit message"
 # Review with git show there, then push.
 set -e
@@ -31,6 +33,13 @@ bad=$(tr '\n' '\0' < "$list" | xargs -0 sha1sum 2>/dev/null | sort | join - "$li
 # Replace the destination's files (keeping its .git) with the export.
 ( cd "$dest" && git ls-files -z | xargs -0 rm -f )
 tr '\n' '\0' < "$list" | xargs -0 tar cf - | ( cd "$dest" && tar xf - )
+python3 - "$dest/README.md" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+s = re.sub(r'<!-- personal -->.*?<!-- /personal -->\n', '', s, flags=re.S)
+s = re.sub(r'<!-- public-only\n(.*?)public-only -->\n', r'\1', s, flags=re.S)
+open(p, 'w').write(s)
+PY
 mkdir -p "$dest/.github/workflows"
 cp tools/public/build.yml "$dest/.github/workflows/build.yml"
 rm -f "$list" "$list.personal"

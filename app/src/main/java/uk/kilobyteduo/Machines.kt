@@ -1807,7 +1807,7 @@ object LisaProfile : MachineProfile() {
 object Machines {
     /**
      * Computers this build leaves out (the public phone build drops the ones
-     * that are only interesting with their original, commercial software).
+     * that are only interesting with their original software).
      */
     private val hidden: Set<String> = BuildConfig.HIDDEN_MACHINES.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     fun isAvailable(p: MachineProfile) = p.family !in hidden

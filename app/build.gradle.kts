@@ -20,9 +20,8 @@ android {
         }
     }
 
-    // One fixed key so every build installs over the previous one
-    // (keeping your save states). It's a throwaway key for personal builds,
-    // only in the private repository.
+    // Developer builds: one fixed key, when present, so every build installs
+    // over the previous one (keeping save states).
     signingConfigs {
         if (rootProject.file("keystore/kilobyteduo.jks").exists()) create("shared") {
             storeFile = rootProject.file("keystore/kilobyteduo.jks")
@@ -52,11 +51,10 @@ android {
         }
     }
 
-    // Two editions of the same app. "public" carries only files that may be
-    // given away (free replacements, and the Sinclair/Amstrad ROMs Amstrad
-    // allows emulators to include); "personal" adds the commercial ROMs and
-    // disks in app/src/personal/assets. Personal keeps the usual app id so it
-    // installs over earlier builds; public installs beside it.
+    // Two editions. "public" is the released app: the free replacement ROMs and
+    // the Sinclair/Amstrad ROMs that Amstrad lets emulators include.
+    // "personal" is a developer build that can carry extra test files in
+    // app/src/personal/assets.
     flavorDimensions += "edition"
     productFlavors {
         create("personal") {
@@ -71,9 +69,9 @@ android {
             versionNameSuffix = "-public"
             manifestPlaceholders["appLabel"] = "Kilobyte (public)"
             signingConfig = signingConfigs.findByName("public") ?: signingConfigs.findByName("shared")
-            // Left out of the public phone build: computers that need their
-            // original commercial software to be of interest (better suited to
-            // a desktop version). Family names from Machines.kt.
+            // Left out of the released Android app: computers that are only of
+            // interest with their original software (better suited to a
+            // desktop version). Family names from Machines.kt.
             buildConfigField("String", "HIDDEN_MACHINES", "\"lisa,apricot,victor9k,rainbow,plexus,max80\"")
         }
     }
