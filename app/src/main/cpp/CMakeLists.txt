@@ -15,3 +15,6 @@ add_library(kilobyteduo SHARED
 target_include_directories(kilobyteduo PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 target_compile_options(kilobyteduo PRIVATE -O2 -Wall)
 target_link_libraries(kilobyteduo z)
+# 16 KB memory pages (Android 15 devices onward; Google Play requires it):
+# the library's segments aligned to 16 KB, whichever NDK builds it
+target_link_options(kilobyteduo PRIVATE "-Wl,-z,max-page-size=16384")
