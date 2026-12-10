@@ -54,10 +54,8 @@
     if (row) {
         var link = row.querySelector("td.file a");
         main.href = link.href;
-        main.querySelector("span").textContent = "Download for " + row.dataset.label;
+        main.querySelector("span").textContent = os === "ios" ? "Get it on the App Store" : "Download for " + row.dataset.label;
         row.classList.add("mine");
-    } else if (os === "ios") {
-        document.querySelector(".get .other").textContent = "There isn't a version for iPhone and iPad yet. Kilobyte runs on Android, Windows, macOS and Linux.";
     }
 
     // ------------------------------------------------------------ the version

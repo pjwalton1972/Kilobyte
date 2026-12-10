@@ -31,7 +31,8 @@ MAKERS = [
 ]
 HERO = ["spectrum", "amiga", "c64", "bbc", "ti99", "mac", "cpc", "atarist", "archimedes", "pc", "lisa", "vic20"]
 
-FILES = [  # (os, label, file, how to start it)
+APP_STORE = "https://apps.apple.com/us/app/kilobyte/id6845287064"
+FILES = [  # (os, label, file or full address, how to start it)
     ("windows", "Windows", "Windows 10 and 11, 64-bit", "Kilobyte-Windows-x64.zip",
      "Unzip it and run Kilobyte.exe from the folder. The first time, Windows may say it protected your PC: choose More info, then Run anyway."),
     ("macos", "Mac", "macOS 11 or later, Apple Silicon and Intel", "Kilobyte-macOS.zip",
@@ -40,6 +41,8 @@ FILES = [  # (os, label, file, how to start it)
      'Make it executable (<code>chmod +x</code>) and run it. Or take the <a href="' + LATEST + 'Kilobyte-Linux-x86_64.tar.gz">.tar.gz</a>, unpack it and run Kilobyte.'),
     ("android", "Android", "Android 11 or later", "Kilobyte-Android.apk",
      "Open it on your phone or tablet to install it; allow installs from your browser when it asks."),
+    ("ios", "iPhone and iPad", "iPhone and iPad, iOS 15 or later", APP_STORE,
+     "Free on the App Store. It has the same computers as the Android version."),
 ]
 
 def e(s): return html.escape(s, quote=True)
@@ -62,8 +65,9 @@ gallery = ['    <div class="machines">\n%s\n    </div>' % "\n".join(tiles)]
 
 rows = []
 for os_, label, system, f, how in FILES:
-    rows.append('        <tr data-os="%s" data-label="%s"><th scope="row">%s</th><td class="file"><a href="%s%s">%s</a></td><td class="how">%s</td></tr>'
-                % (os_, label, system, LATEST, f, f, how))
+    url, text = (f, "App Store") if f.startswith("https://") else (LATEST + f, f)
+    rows.append('        <tr data-os="%s" data-label="%s"><th scope="row">%s</th><td class="file"><a href="%s">%s</a></td><td class="how">%s</td></tr>'
+                % (os_, label, system, url, text, how))
 
 first = shows[0]
 page = open(os.path.join(HERE, "template.html")).read()
