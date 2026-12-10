@@ -30,6 +30,7 @@ import java.util.zip.ZipInputStream
 class MainActivity : Activity() {
 
     companion object {
+        private const val REQUEST_IMPORT = 4711
         private val SUPPORTED get() = Machines.allFileTypes
         private val MEDIA = setOf("adl", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t", "atd", "do", "po", "woz", "atr", "cas", "img", "ima", "vfd", "flp", "st", "msa", "image", "dc42", "diskcopy", "dc", "adf", "adz", "dms", "imd", "dmk", "2mg", "2img", "hdv", "d80", "d82", "td0", "imd", "pzx", "csw", "trd", "scl", "mdv", "mdr")
         private val WRITABLE_DISKS = setOf("adl", "dsk", "vdk", "d64", "d80", "d82", "40t", "atd", "ssd", "dsd", "do", "po", "woz", "atr", "img", "ima", "vfd", "flp", "st", "image", "dc42", "diskcopy", "dc", "adf", "imd", "2mg", "2img", "trd", "mdv", "mdr")
@@ -67,12 +68,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = Prefs(this)
+        Storage.init(this)
         AppLook.current = prefs.appLook
         displayManager = getSystemService(DisplayManager::class.java)
 
         profile = Machines.forFamily(prefs.family)
         emu = Emulator(romsFor(profile), profile.nativeId)
-        reportMissingRoms(profile)
+        reportMissingRoms(profile, prefs.model(profile))
         applyModem()
         emu.model = prefs.model(profile)
         applyFastLoad()
@@ -236,7 +238,7 @@ class MainActivity : Activity() {
         // Back from granting storage access: carry on to the browser.
         afterStorageAccess?.let { next ->
             afterStorageAccess = null
-            if (Environment.isExternalStorageManager()) ui.post { next() }
+            if (Storage.ready()) ui.post { next() }
         }
     }
 
@@ -1017,10 +1019,12 @@ class MainActivity : Activity() {
     }
 
     /** After a machine starts: say which ROM files it still needs. */
-    private fun reportMissingRoms(p: MachineProfile) {
-        if (missingRoms.isEmpty()) return
-        val names = missingRoms.joinToString("\n") { "• $it" }
+    private fun reportMissingRoms(p: MachineProfile, model: Int) {
+        // ROMs only some models use (the Pentagon's) matter only on those models
+        val needed = missingRoms.filter { p !== SpectrumProfile || model == 5 || it !in setOf("spectrum-pentagon.rom", "spectrum-trdos.rom") }
         missingRoms.clear()
+        if (needed.isEmpty()) return
+        val names = needed.joinToString("\n") { "• $it" }
         window.decorView.post {
             show(dialog().setTitle("${p.familyName}: ROM files needed")
                 .setMessage("This computer needs these ROM files, which aren't included:\n\n$names\n\n" +
@@ -1103,8 +1107,8 @@ class MainActivity : Activity() {
 
     /** Where the built-in Econet file server's files live: KilobyteDuo/Econet. */
     private fun econetDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Econet")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "Econet")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "econet").apply { mkdirs() }
     }
 
@@ -1596,7 +1600,7 @@ class MainActivity : Activity() {
         attachPcHardDisk()
         prefs.gameName = ""
         screen.invalidate()
-        reportMissingRoms(profile)
+        reportMissingRoms(profile, prefs.model(profile))
     }
 
     private fun romsFor(p: MachineProfile): ByteArray {
@@ -1816,7 +1820,7 @@ class MainActivity : Activity() {
         if (p !== profile) {
             if (hasHardDisks(profile)) saveHardDisk(sync = true)
             emu.switchMachine(p.nativeId, romsFor(p))
-            reportMissingRoms(p)
+            reportMissingRoms(p, model)
             profile = p
             prefs.family = p.family
             input.profile = p
@@ -2122,7 +2126,7 @@ class MainActivity : Activity() {
     // Copies the source code shipped inside the app (for the GPL v2 programs)
     // to KilobyteDuo/Sources.
     private fun saveSources() {
-        val dir = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Sources")
+        val dir = File(Storage.root, "Sources")
         val saved = runCatching {
             dir.mkdirs()
             val zips = assets.list("licenses").orEmpty().filter { it.endsWith(".zip") }
@@ -2221,8 +2225,8 @@ class MainActivity : Activity() {
         withStorageAccess {
             try {
                 val folder = profile.familyName.replace(Regex("[^A-Za-z0-9+ -]"), "").trim()
-                val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/$folder")
-                val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                val ext0 = File(Storage.root, "$folder")
+                val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                     else File(filesDir, "blank").apply { mkdirs() }
                 val amiga = profile === AmigaProfile
                 val ext = if (amiga) "adf" else "imd"
@@ -2256,8 +2260,56 @@ class MainActivity : Activity() {
     /** The browsers read the device's storage directly, which needs "All files access". */
     private var afterStorageAccess: (() -> Unit)? = null
 
+    // ------------------------------------------------------------ import (Play edition)
+
+    private var importInto: File? = null
+    private var importDone: ((Int) -> Unit)? = null
+
+    /** The system's picker; the files chosen are copied into `dir`, then done(count). */
+    fun importFiles(dir: File, done: (Int) -> Unit) {
+        importInto = dir
+        importDone = done
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        try { startActivityForResult(i, REQUEST_IMPORT) } catch (e: Exception) { toast("No file picker on this device") }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_IMPORT) return
+        val dir = importInto ?: return
+        val done = importDone
+        importInto = null; importDone = null
+        if (resultCode != RESULT_OK || data == null) return
+        val uris = ArrayList<Uri>()
+        data.clipData?.let { c -> for (i in 0 until c.itemCount) uris += c.getItemAt(i).uri }
+        if (uris.isEmpty()) data.data?.let { uris += it }
+        toast("Importing ${uris.size} file" + if (uris.size == 1) "…" else "s…")
+        Thread {
+            var n = 0
+            dir.mkdirs()
+            for (u in uris) try {
+                var name = "imported"
+                contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0)?.let { name = it.replace('/', '_') }
+                }
+                var dest = File(dir, name)
+                var k = 2
+                while (dest.exists()) { dest = File(dir, name.substringBeforeLast('.') + " ($k)" + name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }); k++ }
+                contentResolver.openInputStream(u)?.use { inp -> dest.outputStream().use { inp.copyTo(it) } }
+                n++
+            } catch (e: Exception) {
+            }
+            ui.post { toast("Imported $n file" + if (n == 1) "" else "s"); done?.invoke(n) }
+        }.start()
+    }
+
     private fun withStorageAccess(then: () -> Unit) {
-        if (Environment.isExternalStorageManager()) { then(); return }
+        if (Storage.ready()) { then(); return }
         show(dialog().setTitle("Allow access to your games")
             .setMessage(
                 "Kilobyte reads games and ROMs straight from your storage and SD card.\n\n" +
@@ -2600,8 +2652,8 @@ class MainActivity : Activity() {
 
     /** Where PC hard disk images live: KilobyteDuo/PC in the user's storage (or app storage). */
     private fun pcDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/PC")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "PC")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "pc").apply { mkdirs() }
     }
 
@@ -2632,36 +2684,36 @@ class MainActivity : Activity() {
 
     /** Where Amiga hard files live: KilobyteDuo/Amiga. */
     private fun amigaDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Amiga")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "Amiga")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "amiga").apply { mkdirs() }
     }
 
     /** Where Apple II hard disk volumes live: KilobyteDuo/AppleII. */
     private fun apple2Dir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/AppleII")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "AppleII")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "apple2").apply { mkdirs() }
     }
 
     /** Where Atari ST hard disk images live: KilobyteDuo/AtariST. */
     private fun stDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/AtariST")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "AtariST")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "atarist").apply { mkdirs() }
     }
 
     /** Where Mac SCSI hard disk images live: KilobyteDuo/Mac. */
     private fun macDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Mac")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "Mac")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "mac").apply { mkdirs() }
     }
 
     /** Where Lisa ProFile images live: KilobyteDuo/Lisa. */
     private fun lisaDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Lisa")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "Lisa")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "lisa").apply { mkdirs() }
     }
 
@@ -2677,29 +2729,29 @@ class MainActivity : Activity() {
 
     /** Where Apple IIGS hard disk images live: KilobyteDuo/AppleIIGS. */
     private fun apple2gsDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/AppleIIGS")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "AppleIIGS")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "apple2gs").apply { mkdirs() }
     }
 
     /** Where Archimedes hard disc images live: KilobyteDuo/Archimedes. */
     private fun archimedesDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Archimedes")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "Archimedes")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "archimedes").apply { mkdirs() }
     }
 
     /** Where Plexus hard disk images live: KilobyteDuo/Plexus. */
     private fun plexusDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Plexus")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "Plexus")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "plexus").apply { mkdirs() }
     }
 
     /** Where Apricot hard disk images live: KilobyteDuo/Apricot. */
     private fun apricotDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Apricot")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "Apricot")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "apricot").apply { mkdirs() }
     }
 
@@ -2922,8 +2974,8 @@ class MainActivity : Activity() {
 
     /** Where BBC hard disc images live: KilobyteDuo/BBC. */
     private fun bbcDir(): File {
-        val ext = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/BBC")
-        return if (Environment.isExternalStorageManager() && (ext.isDirectory || ext.mkdirs())) ext
+        val ext = File(Storage.root, "BBC")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "bbc").apply { mkdirs() }
     }
 
@@ -3062,8 +3114,8 @@ class MainActivity : Activity() {
                 withStorageAccess {
                     try {
                         val folder = profile.familyName.replace(Regex("[^A-Za-z0-9+ -]"), "").trim()
-                        val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/$folder")
-                        val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                        val ext0 = File(Storage.root, "$folder")
+                        val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                             else File(filesDir, "blank").apply { mkdirs() }
                         var n = 1
                         while (File(dir, "Blank$n.${k.ext}").exists()) n++
@@ -3095,8 +3147,8 @@ class MainActivity : Activity() {
                     try {
                         val kind = intArrayOf(1, 2, 0)[which]
                         val ext = arrayOf("d64", "d80", "d82")[kind]
-                        val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/PET")
-                        val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                        val ext0 = File(Storage.root, "PET")
+                        val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                             else File(filesDir, "pet").apply { mkdirs() }
                         var n = 1
                         while (File(dir, "Blank$n.$ext").exists()) n++
@@ -3123,8 +3175,8 @@ class MainActivity : Activity() {
     private fun newQlCartridge() {
         withStorageAccess {
             try {
-                val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/QL")
-                val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                val ext0 = File(Storage.root, "QL")
+                val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                     else File(filesDir, "ql").apply { mkdirs() }
                 var n = 1
                 while (File(dir, "Blank$n.mdv").exists()) n++
@@ -3149,8 +3201,8 @@ class MainActivity : Activity() {
     private fun newSpectrumCartridge() {
         withStorageAccess {
             try {
-                val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Spectrum")
-                val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                val ext0 = File(Storage.root, "Spectrum")
+                val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                     else File(filesDir, "spectrum").apply { mkdirs() }
                 var n = 1
                 while (File(dir, "Blank$n.mdr").exists()) n++
@@ -3177,8 +3229,8 @@ class MainActivity : Activity() {
     private fun newRainbowDisk() {
         withStorageAccess {
             try {
-                val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/Rainbow")
-                val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                val ext0 = File(Storage.root, "Rainbow")
+                val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                     else File(filesDir, "rainbow").apply { mkdirs() }
                 var n = 1
                 while (File(dir, "Blank$n.img").exists()) n++
@@ -3530,8 +3582,8 @@ class MainActivity : Activity() {
             var target = prefs.tapeSourcePath.takeIf { it.isNotEmpty() && it.lowercase().endsWith(".$ext") }?.let { File(it) }
             if (target == null) {
                 val folder = profile.familyName.replace(Regex("[^A-Za-z0-9+ -]"), "").trim()
-                val ext0 = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/$folder")
-                val dir = if (Environment.isExternalStorageManager() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                val ext0 = File(Storage.root, "$folder")
+                val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                     else File(filesDir, "tapes").apply { mkdirs() }
                 var n = 1
                 while (File(dir, "Saved tape $n.$ext").exists()) n++

@@ -13,6 +13,7 @@
         android:largeHeap="true"
         android:allowBackup="true"
         android:appCategory="game"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
         android:isGame="true"
         android:label="${appLabel}"

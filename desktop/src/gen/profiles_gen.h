@@ -19159,7 +19159,7 @@ static const GenProfile GEN_PROFILES[] = {
     {"pc486", 32, "486 PC", pc486_roms, pc486_models, pc486_types, pc486_keys, pc486_joys, pc486_layouts, pc486_typing, true, false, false, pc486_pad, pc486_keynames},
     {nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false, false, false, nullptr, nullptr}};
 static const GenMakerEntry maker0_machines[] = {{"apricot", 1}, {nullptr, 0}};
-static const GenMakerEntry maker1_machines[] = {{"archimedes", 3000}, {"atom", 1}, {"bbc", 1}, {"bbc", 128}, {"electron", 1}, {"archimedes", 3000}, {nullptr, 0}};
+static const GenMakerEntry maker1_machines[] = {{"archimedes", 3000}, {"atom", 1}, {"bbc", 1}, {"bbc", 128}, {"electron", 1}, {nullptr, 0}};
 static const GenMakerEntry maker2_machines[] = {{"cpc", 6128}, {"cpc", 464}, {nullptr, 0}};
 static const GenMakerEntry maker3_machines[] = {{"apple2", 6}, {"apple2", 5}, {"apple2", 3}, {"apple2", 2}, {"apple2", 7}, {"apple2gs", 3}, {"lisa", 2}, {"mac", 1}, {"mac", 2}, {nullptr, 0}};
 static const GenMakerEntry maker4_machines[] = {{"atari800", 64}, {"atarist", 104}, {"atarist", 102}, {"atarist", 100}, {"atarist", 200}, {nullptr, 0}};

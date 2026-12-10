@@ -1867,7 +1867,7 @@ object Machines {
     // Within a maker: families in this order, then each family's own model order.
     private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, AtariProfile, AtariStProfile,
         C64Profile, C128Profile, Vic20Profile, Plus4Profile, PetProfile, AmigaProfile, DragonProfile, PcProfile, Pc486Profile, MsxProfile, OricProfile, SpectrumProfile, Zx81Profile, QlProfile,
-        Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, ArchimedesProfile)
+        Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile)
 
     /** Every computer grouped by manufacturer, alphabetically. */
     val makers: List<Maker> by lazy {

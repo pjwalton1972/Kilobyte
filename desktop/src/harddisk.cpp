@@ -33,7 +33,7 @@ bool writeSparse(const std::string& path, uint64_t size, const std::vector<std::
     return fclose(f) == 0 && ok;
 }
 
-const char* PC_AUTOEXEC = "@ECHO OFF\r\nPROMPT $P$G\r\nPATH C:\;A:\\\r\nCTMOUSE >NUL\r\n";
+const char* PC_AUTOEXEC = "@ECHO OFF\r\nPROMPT $P$G\r\nPATH C:\\;A:\\\r\nCTMOUSE >NUL\r\n";
 
 // DOS from the app's FreeDOS floppy, plus CONFIG.SYS and AUTOEXEC.BAT.
 std::vector<pcdisk::File> freedosFiles(const Bytes& floppy, const char* config, const std::string& autoexec) {

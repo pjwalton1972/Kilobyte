@@ -3,11 +3,13 @@
 # Copyright (C) 2026 Pete Walton
 # Fails if the public APK carries any file from the developer build's own
 # assets (matched by name or by content). Usage: tools/checkpublic.sh app-public-release.apk
+# (or an App Bundle, .aab, whose assets are under base/)
 set -e
 apk="$1"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-unzip -q "$apk" 'assets/*' -d "$tmp"
+unzip -q "$apk" 'assets/*' 'base/assets/*' -d "$tmp" || true
+[ -d "$tmp/base/assets" ] && mv "$tmp/base/assets" "$tmp/assets"
 if [ ! -d app/src/personal/assets ]; then echo "No personal assets here: nothing to check."; exit 0; fi
 ( cd app/src/personal/assets && find . -type f -exec sha1sum {} + ) > "$tmp/personal.sha1"
 bad=0

@@ -4,11 +4,12 @@
 #pragma once
 #include "gen/profiles_gen.h"
 #include "gen/roms_gen.h"
+#include "platform.h"
 #include <cstring>
 #include <string>
 
 inline const GenProfile* findProfile(const std::string& family) {
-    for (const GenProfile* p = GEN_PROFILES; p->family; p++) if (family == p->family) return p;
+    for (const GenProfile* p = GEN_PROFILES; p->family; p++) if (family == p->family) return hiddenFamily(p->family) ? nullptr : p;
     return nullptr;
 }
 inline const GenModel* findModel(const GenProfile* p, int id) {

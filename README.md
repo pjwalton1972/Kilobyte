@@ -2,7 +2,8 @@
 
 Kilobyte emulates more than 30 classic home and personal computers, from the ZX81 and the ZX Spectrum to the
 Amiga, the Archimedes and a 486 PC, in one app for **Android, Windows, macOS and Linux**. Every system runs the
-same emulation code, so the computers behave the same everywhere.
+same emulation code, so the computers behave the same everywhere. A version for iPad and iPhone is on its way to
+the App Store, and one for Google Play is in preparation.
 
 On Android it fits any screen: phones, tablets, foldables, an external monitor, and **dual-screen handhelds such
 as the Retroid Pocket Duo**, with the computer on one screen and its keyboard on the other. On a computer it's an
@@ -49,12 +50,13 @@ with their original business software and suit a computer better; the desktop ve
 
 ## What it does
 
+- **Games library:** each computer's games shown as their box art, fetched for a whole collection at once (or a drawn tape, disk or cartridge for anything without a cover), in folders, sorted by name or by when you last played them.
 - **Files:** tapes, disks, cartridges, snapshots and hard disk images in the usual formats, also inside ZIPs. Open a file and the right computer starts with it; a ZIP with several disks asks which to start with.
 - **Saving:** what a program saves goes back into its disk or tape file. New blank disks and tapes for every computer that uses them; second drives (the Amiga's DF1:, the MAX-80's drive B); hard disks for the 486, PC/XT, Mac, Atari ST, Apple II, BBC and more.
 - **Keyboards:** on-screen keyboards laid out like each real machine (several drawn from photos), a real keyboard mapped key by key, and text pasted in and typed for you.
 - **Controllers and mice:** any game controller, with each computer's buttons set up for it and remappable; a mouse for the mouse-driven computers.
 - **Save states:** save and load at any moment, and Resume puts you back where you left off.
-- **Look:** sharp whole-number scaling or fit to the screen; scanlines, shadow mask, glow and a curved CRT; green, amber and white monitors; flicker reduction.
+- **Look:** six app looks (dark, light, midnight blue, home computer beige, green and amber screen) and keyboard colours; sharp whole-number scaling or fit to the screen; scanlines, shadow mask, glow and a curved CRT; green, amber and white monitors; flicker reduction.
 - **What's on the disk:** a disk's directory, where picking a program types the command that loads and runs it.
 - **Online:** a WiFi modem for telnet BBSes on more than 20 of the computers; Econet for the BBC, Master, Archimedes and Atom, with a built-in file server, AUN over the internet, Amcom's E-Net and SJ Research's MDFS server; Ethernet for the 486 PC.
 

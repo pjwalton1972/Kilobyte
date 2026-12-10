@@ -50,4 +50,13 @@ with open(os.path.join(HERE, "..", "src", "gen", "icon_gen.h"), "w") as f:
     for i in range(0, len(small), 32):
         f.write("    " + ", ".join(str(b) for b in small[i:i + 32]) + ",\n")
     f.write("};\n")
+
+
+# iPad and iPhone: one opaque 1024 square, full bleed (iOS rounds the corners)
+ios = Image.new("RGBA", (N, N), "#1B2030")
+inner = img.crop((m, m, N - m, N - m)).resize((N, N), Image.LANCZOS)
+ios.alpha_composite(inner)
+iosdir = os.path.join(HERE, "..", "ios", "Assets.xcassets", "AppIcon.appiconset")
+os.makedirs(iosdir, exist_ok=True)
+ios.convert("RGB").resize((1024, 1024), Image.LANCZOS).save(os.path.join(iosdir, "icon-1024.png"))
 print("done")

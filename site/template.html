@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilobyte: classic home computers on Android, Windows, Mac and Linux</title>
+<meta name="description" content="Kilobyte is a free emulator of more than 30 classic computers, from the ZX81 and ZX Spectrum to the Amiga, BBC Micro and a 486 PC, for Android, Windows, macOS and Linux.">
+<meta property="og:title" content="Kilobyte">
+<meta property="og:description" content="More than 30 classic computers in one free app, for Android, Windows, macOS and Linux.">
+<meta property="og:image" content="https://kilobyte-emu.com/icon-512.png">
+<meta property="og:url" content="https://kilobyte-emu.com/">
+<meta name="theme-color" content="#1B2030">
+<link rel="icon" href="icon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preload" href="fonts/chakra-petch-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="icon-180.png" alt="" width="36" height="36">Kilobyte</a>
+    <nav aria-label="Main">
+      <a href="#computers">Computers</a>
+      <a href="#download">Download</a>
+      <a href="{{REPO}}">Source code</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Over thirty classic computers in one app.</h1>
+      <p class="lead">From the ZX81 and the Spectrum to the Amiga, the BBC Micro and a 486 PC. Kilobyte runs them on Android, Windows, macOS and Linux, free.</p>
+      <div class="get">
+        <a class="button" href="#download"><span>Download Kilobyte</span></a>
+        <p class="other"><span class="version"></span><a href="#download">Other systems</a></p>
+      </div>
+    </div>
+    <div class="monitor">
+      <div class="screen" role="button" tabindex="0" aria-label="Show the next computer">
+        <img src="{{FIRST_SRC}}" alt="{{FIRST_NAME}} starting up">
+      </div>
+      <div class="badge" aria-live="polite"><span><span class="name">{{FIRST_NAME}}</span> <span class="year">{{FIRST_YEAR}}</span></span><span class="led" aria-hidden="true"></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="computers">
+  <div class="wrap">
+    <h2>The computers</h2>
+    <p class="intro">Each one starts up just as the real machine did. These are Kilobyte's own pictures of them, seconds after switching on, oldest first.</p>
+{{GALLERY}}
+    <p class="also">Most come in several models, from the Spectrum 16K to the +3, the PET 2001 to the SuperPET and the Amiga 500 to the 1200. The Plexus P/20 runs too.</p>
+  </div>
+</section>
+
+<section class="screens">
+  <div class="wrap">
+    <div class="duo">
+      <div class="half upper"><div class="glass"><img src="shots/spectrum48.png" alt="The ZX Spectrum 48K starting up"></div></div>
+      <div class="half lower"><div class="glass"><img src="shots/keyboard-spectrum.png" alt="Kilobyte's on-screen Spectrum keyboard, with its keywords and symbols"></div></div>
+      <p>On a dual-screen handheld: the computer above, its keyboard below.</p>
+    </div>
+    <div>
+      <h2>Made for the screens you have</h2>
+      <p>Every computer comes with an on-screen keyboard laid out like the real one, BASIC keywords and all. Kilobyte puts it where it fits.</p>
+      <ul class="points">
+        <li>On a dual-screen handheld such as the Retroid Pocket Duo, the computer gets one screen and its keyboard the other.</li>
+        <li>On a phone or tablet, the keys sit under the picture in portrait and over it in landscape. A foldable half open works like a little laptop.</li>
+        <li>On a computer, it's a window with a menu bar, and your own keyboard types straight in. The on-screen keys appear by themselves on touch screens.</li>
+        <li>Game controllers work everywhere, with each computer's buttons set up for it.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <dl class="does">
+      <div><dt>Opens what you have</dt><dd>Tapes, disks, cartridges, snapshots and hard disk images, also inside ZIPs. Open a file and the right computer starts with it.</dd></div>
+      <div><dt>Keeps what you save</dt><dd>Programs save back into their disk and tape files. Make blank disks and tapes, add a second drive or a hard disk.</dd></div>
+      <div><dt>Types for you</dt><dd>Paste a BASIC listing and Kilobyte types it in, key by key. Pick a program from a disk's directory and it types the command that runs it.</dd></div>
+      <div><dt>Picks up where you left off</dt><dd>Save the whole computer at any moment and carry on later, or resume the last game when you come back.</dd></div>
+      <div><dt>Looks the part</dt><dd>Sharp pixels, or scanlines, glow and a curved tube. Green, amber and white monitors, as so many of these computers had.</dd></div>
+      <div><dt>Goes online</dt><dd>A WiFi modem for dialling telnet BBSes, Econet networking for the BBC Micro with a file server built in, and an Ethernet card for the 486.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <h2>Download</h2>
+    <p class="release">The latest version, for every system.</p>
+    <table class="files">
+      <tbody>
+{{FILES}}
+      </tbody>
+    </table>
+    <div class="roms">
+      <p>The Sinclair and Amstrad computers come with their ROMs, and the Commodore 64, Atari ST and QL have free replacements built in. For the other computers, add your own copies of their ROMs under ROM files: each one says which files it needs.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <p>Kilobyte is free software under the <a href="{{REPO}}/blob/main/LICENSE">GNU General Public License, version 3</a>.</p>
+      <p>&copy; 2026 Pete Walton. <a href="{{REPO}}">Source code and documentation on GitHub</a>.</p>
+    </div>
+    <div>
+      <p>Set in Chakra Petch and IBM Plex Sans (<a href="fonts/OFL-ChakraPetch.txt">licence</a>, <a href="fonts/OFL-IBMPlexSans.txt">licence</a>).</p>
+      <p>Product names belong to their owners. <a href="privacy.html">Privacy policy</a>.</p>
+    </div>
+  </div>
+</footer>
+
+<script type="application/json" id="shows">{{SHOWS}}</script>
+<script src="site.js"></script>
+</body>
+</html>

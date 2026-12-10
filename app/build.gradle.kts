@@ -7,14 +7,14 @@ plugins {
 
 android {
     namespace = "uk.kilobyteduo"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "uk.kilobyteduo"
         minSdk = 30
-        targetSdk = 35
-        versionCode = 175
-        versionName = "0.99.8"
+        targetSdk = 36
+        versionCode = 176
+        versionName = "0.99.9"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
@@ -60,6 +60,7 @@ android {
         create("personal") {
             dimension = "edition"
             buildConfigField("String", "HIDDEN_MACHINES", "\"\"")
+            buildConfigField("boolean", "PLAY", "false")
             signingConfig = signingConfigs.findByName("shared")
             manifestPlaceholders["appLabel"] = "Kilobyte"
         }
@@ -73,6 +74,20 @@ android {
             // interest with their original software (better suited to a
             // desktop version). Family names from Machines.kt.
             buildConfigField("String", "HIDDEN_MACHINES", "\"lisa,apricot,victor9k,rainbow,plexus,max80\"")
+            buildConfigField("boolean", "PLAY", "false")
+        }
+        // The Google Play edition: the public edition's computers and ROMs,
+        // its own package name, and no All files access (Google allows that
+        // only for file managers and the like): games live in Kilobyte's own
+        // media folder, with Import to copy them in (Storage.kt). Uploaded as
+        // an App Bundle, signed with the public key as Play's upload key.
+        create("play") {
+            dimension = "edition"
+            applicationId = "uk.kilobyte"
+            manifestPlaceholders["appLabel"] = "Kilobyte"
+            signingConfig = signingConfigs.findByName("public") ?: signingConfigs.findByName("shared")
+            buildConfigField("String", "HIDDEN_MACHINES", "\"lisa,apricot,victor9k,rainbow,plexus,max80\"")
+            buildConfigField("boolean", "PLAY", "true")
         }
     }
 

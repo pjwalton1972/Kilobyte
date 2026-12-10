@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Kilobyte for desktop computers: macOS, Windows and Linux.
+# Kilobyte for desktop computers: macOS, Windows and Linux; and iPad and iPhone.
 #   cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
+#   cmake -S desktop -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS   (then xcodebuild)
 # -DKILOBYTE_DEV_ROMS=ON also bundles app/src/personal/assets/roms (developer
 # builds only).
 cmake_minimum_required(VERSION 3.22)
@@ -19,6 +20,15 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 option(KILOBYTE_DEV_ROMS "Bundle the developer build's extra ROMs" OFF)
+set(KILOBYTE_IOS_BUNDLE_ID "uk.kilobyte.ios" CACHE STRING "The iPad and iPhone app's bundle identifier")
+set(KILOBYTE_IOS_TEAM "" CACHE STRING "The Apple developer team that signs the iPad and iPhone app")
+set(KILOBYTE_BUILD_NUMBER "" CACHE STRING "The iPad and iPhone build number (CFBundleVersion); the version if empty")
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(KILOBYTE_IOS ON)
+    # an archive holds only the app (libraries left in make it a "generic" archive, which can't be uploaded)
+    set(CMAKE_XCODE_ATTRIBUTE_SKIP_INSTALL YES)
+    set(SDL_CAMERA OFF CACHE BOOL "" FORCE)      # no camera code (Apple asks why an app has it)
+endif()
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 file(STRINGS ${ROOT}/app/build.gradle.kts VERSION_LINE REGEX "versionName = ")
@@ -33,7 +43,14 @@ set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.22 GIT_SHALLOW TRUE)
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.93.1 GIT_SHALLOW TRUE)
+# stb_image: the JPEG and PNG covers in the games library
+FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(SDL3 imgui)
+FetchContent_GetProperties(stb)
+if(NOT stb_POPULATED)
+    FetchContent_Populate(stb)
+endif()
+find_package(Threads REQUIRED)
 if(WIN32)
     # no system zlib to find on Windows: build it in
     set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -42,6 +59,10 @@ if(WIN32)
     target_include_directories(zlibstatic PUBLIC ${zlib_SOURCE_DIR} ${zlib_BINARY_DIR})
     add_library(ZLIB::ZLIB ALIAS zlibstatic)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
+elseif(KILOBYTE_IOS)
+    # the SDK's libz, by name, so the simulator build doesn't take the device's
+    add_library(ZLIB::ZLIB INTERFACE IMPORTED)
+    set_target_properties(ZLIB::ZLIB PROPERTIES INTERFACE_LINK_LIBRARIES z)
 else()
     find_package(ZLIB REQUIRED)
 endif()
@@ -73,6 +94,13 @@ foreach(d ${ROM_DIRS})
     file(GLOB f ${d}/*)
     list(APPEND ROM_FILES ${f})
 endforeach()
+if(KILOBYTE_IOS)
+    # The App Store's terms don't sit with the GPL and LGPL, so the iPad and
+    # iPhone app leaves out the free ROMs under those licences (EmuTOS,
+    # Minerva, Open ROMs, SeaBIOS, the VGA BIOS, FreeDOS); people fetch them
+    # into the app from the public repository instead.
+    list(FILTER ROM_FILES EXCLUDE REGEX "/(emutos-[^/]*|ql-minerva\\.rom|openroms-[^/]*|seabios\\.bin|vgabios-[^/]*|pc-freedos\\.img)$")
+endif()
 # Disks the app makes new ones from (the Oric's Sedoric system disk).
 file(GLOB DISK_FILES ${ROOT}/app/src/main/assets/disks/*)
 if(KILOBYTE_DEV_ROMS)
@@ -80,13 +108,31 @@ if(KILOBYTE_DEV_ROMS)
     list(APPEND DISK_FILES ${f})
 endif()
 file(GLOB LICENCE_FILES ${ROOT}/app/src/main/assets/licenses/*)
+if(KILOBYTE_IOS)
+    list(FILTER LICENCE_FILES EXCLUDE REGEX "/(emutos\\.txt|minerva-[^/]*|open-roms-[^/]*|seabios[^/]*)$")
+endif()
 set(FONT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/DejaVuSans.ttf ${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/DejaVu-LICENSE.txt)
 list(APPEND LICENCE_FILES ${ROOT}/LICENSE)
 
+if(KILOBYTE_IOS)
+    set(APP_ICON ios/Assets.xcassets)
+else()
+    set(APP_ICON macos/Kilobyte.icns)
+endif()
 add_executable(Kilobyte MACOSX_BUNDLE
-    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp
-    ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${LICENCE_FILES} ${FONT_FILES} macos/Kilobyte.icns)
-target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/platform.cpp src/boxart.cpp src/library.cpp
+    ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${LICENCE_FILES} ${FONT_FILES} ${APP_ICON})
+target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${stb_SOURCE_DIR})
+target_link_libraries(Kilobyte PRIVATE Threads::Threads)
+if(WIN32)
+    target_link_libraries(Kilobyte PRIVATE urlmon)
+endif()
+if(APPLE)
+    # downloads with the system's URL session, on the Mac and on iOS
+    target_sources(Kilobyte PRIVATE src/applenet.mm)
+    set_source_files_properties(src/applenet.mm PROPERTIES COMPILE_FLAGS -fobjc-arc)
+    target_link_libraries(Kilobyte PRIVATE "-framework Foundation")
+endif()
 target_compile_definitions(Kilobyte PRIVATE KILOBYTE_VERSION="${KILOBYTE_VERSION}")
 target_link_libraries(Kilobyte PRIVATE kilobyte_core SDL3::SDL3-static)
 
@@ -99,7 +145,45 @@ if(WIN32)
     endif()
 endif()
 
-if(APPLE)
+if(KILOBYTE_IOS)
+    # The business computers stay out, as on Android phones.
+    target_compile_definitions(Kilobyte PRIVATE KILOBYTE_HIDDEN="lisa,apricot,victor9k,rainbow,plexus,max80")
+    target_sources(Kilobyte PRIVATE src/iosplatform.mm)
+    set_source_files_properties(src/iosplatform.mm PROPERTIES COMPILE_FLAGS -fobjc-arc)
+    target_link_libraries(Kilobyte PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")
+    # resources sit at the top of an iOS app bundle
+    set_source_files_properties(${ROM_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION roms)
+    set_source_files_properties(${LICENCE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION licenses)
+    set_source_files_properties(${FONT_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION fonts)
+    if(DISK_FILES)
+        set_source_files_properties(${DISK_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION disks)
+    endif()
+    # Apple's privacy manifest, at the top of the bundle
+    target_sources(Kilobyte PRIVATE ios/PrivacyInfo.xcprivacy)
+    set_property(TARGET Kilobyte APPEND PROPERTY RESOURCE ios/PrivacyInfo.xcprivacy)
+    set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    if(KILOBYTE_BUILD_NUMBER)
+        set(IOS_BUILD ${KILOBYTE_BUILD_NUMBER})
+    else()
+        set(IOS_BUILD ${KILOBYTE_VERSION})
+    endif()
+    set_target_properties(Kilobyte PROPERTIES
+        MACOSX_BUNDLE_GUI_IDENTIFIER ${KILOBYTE_IOS_BUNDLE_ID}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${IOS_BUILD}
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${KILOBYTE_VERSION}
+        MACOSX_BUNDLE_COPYRIGHT "(c) 2026 Pete Walton. GNU GPL v3 or later."
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER ${KILOBYTE_IOS_BUNDLE_ID}
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+        XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET 15.0
+        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
+        XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${KILOBYTE_IOS_TEAM}"
+        XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
+        XCODE_ATTRIBUTE_ENABLE_BITCODE NO
+        XCODE_ATTRIBUTE_SKIP_INSTALL NO
+        XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT dwarf-with-dsym   # crash reports in App Store Connect
+        XCODE_ATTRIBUTE_INSTALL_PATH "$(LOCAL_APPS_DIR)")
+elseif(APPLE)
     target_sources(Kilobyte PRIVATE src/macmenu.mm)
     set_source_files_properties(src/macmenu.mm PROPERTIES COMPILE_FLAGS -fobjc-arc)
     target_link_libraries(Kilobyte PRIVATE "-framework Cocoa")

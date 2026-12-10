@@ -110,6 +110,7 @@ class FileBrowser(
     private lateinit var viewButton: Button
     private lateinit var sortButton: Button
     private lateinit var artButton: Button
+    private lateinit var importButton: Button
     private var loadToken = 0
     private var gridMode = prefs.browserGrid
     private var byRecent = prefs.browserRecent
@@ -119,6 +120,8 @@ class FileBrowser(
 
     /** Storage volumes (internal storage, SD cards, USB) with their names. */
     private fun volumes(): List<Pair<String, File>> {
+        // Play edition: only Kilobyte's own folder
+        if (BuildConfig.PLAY) return listOf("Kilobyte" to Storage.root)
         val out = ArrayList<Pair<String, File>>()
         try {
             val sm = activity.getSystemService(StorageManager::class.java)
@@ -163,7 +166,15 @@ class FileBrowser(
         viewButton = Button(ctx).apply { isAllCaps = false; isFocusable = false; setOnClickListener { toggleView() } }
         sortButton = Button(ctx).apply { isAllCaps = false; isFocusable = false; setOnClickListener { toggleSort() } }
         artButton = Button(ctx).apply { text = "🖼 Box art"; isAllCaps = false; isFocusable = false; setOnClickListener { downloadBoxArt() } }
-        if (gamesMode) { head.addView(artButton); head.addView(sortButton); head.addView(viewButton) }
+        importButton = Button(ctx).apply {
+            text = "📥 Import"; isAllCaps = false; isFocusable = false
+            setOnClickListener {
+                val into = dir ?: Storage.root
+                (activity as? MainActivity)?.importFiles(into) { n -> if (n > 0) openDir(dir, null) }
+            }
+        }
+        if (gamesMode) { if (BuildConfig.PLAY) head.addView(importButton); head.addView(artButton); head.addView(sortButton); head.addView(viewButton) }
+        else if (BuildConfig.PLAY) head.addView(importButton)
         root.addView(head)
 
         grid = GridView(ctx).apply {
@@ -213,6 +224,7 @@ class FileBrowser(
             title.text = pickTitle
             val start = startDir?.takeIf { it.isDirectory }
                 ?: prefs.romFolder.takeIf { it.isNotEmpty() && romPicker }?.let { File(it) }?.takeIf { it.isDirectory }
+                ?: if (BuildConfig.PLAY) File(Storage.root, "ROMs").apply { mkdirs() } else null
             openDir(start, null)
         }
     }
@@ -644,8 +656,9 @@ class FileBrowser(
             .map { android.os.Environment.getExternalStoragePublicDirectory(it) }
             .firstOrNull { d -> d.listFiles()?.any { it.isFile && it.name.substringAfterLast('.', "").lowercase() in IMAGE_EXT } == true }
             ?: android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        val startAt = if (BuildConfig.PLAY) (game.parentFile ?: Storage.root) else start
         FileBrowser(activity, prefs, family, present, pickTitle = "Picture for ${game.name}",
-            pickTypes = IMAGE_EXT, startDir = start, romPicker = false,
+            pickTypes = IMAGE_EXT, startDir = startAt, romPicker = false,
             onPick = pick@{ files ->
                 val pic = files.firstOrNull() ?: return@pick
                 setCover(game) { out ->
@@ -824,7 +837,7 @@ class FileBrowser(
                 }
                 // A list of the games with no cover, to see why they were missed.
                 try {
-                    val log = File(android.os.Environment.getExternalStorageDirectory(), "KilobyteDuo/boxart-missed-$system.txt")
+                    val log = File(Storage.root, "boxart-missed-$system.txt")
                     log.parentFile?.mkdirs()
                     if (unmatched.isEmpty()) log.delete()
                     else log.writeText(unmatched.joinToString("\n") { it.name } + "\n")
@@ -834,7 +847,7 @@ class FileBrowser(
                 error = "can't download the box art pack: $e"
                 // The whole story, for working out what went wrong.
                 try {
-                    val log = File(android.os.Environment.getExternalStorageDirectory(), "KilobyteDuo/boxart-error.txt")
+                    val log = File(Storage.root, "boxart-error.txt")
                     log.parentFile?.mkdirs()
                     log.writeText("${java.util.Date()}\n${android.util.Log.getStackTraceString(e)}")
                     error += " (details in KilobyteDuo/boxart-error.txt)"
@@ -867,7 +880,12 @@ class FileBrowser(
 
     private fun switchFamily(p: MachineProfile) {
         family = p
-        val home = prefs.folder(p)
+        var home = prefs.folder(p)
+        if (BuildConfig.PLAY && (home.isEmpty() || !File(home).isDirectory)) {
+            // Play edition: each computer has its folder in Kilobyte's own
+            home = Storage.gamesFolder(p.familyName).absolutePath
+            prefs.setFolder(p, home)
+        }
         title.text = if (home.isEmpty()) "${p.familyName} games – find your games folder and press X"
                      else "${p.familyName} games"
         // Back where we were last time, else the games folder, else the storage list.

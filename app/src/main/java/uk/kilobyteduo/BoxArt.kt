@@ -9,7 +9,7 @@ import java.net.URL
 
 /**
  * Box art packs: one zip of covers per computer, hosted at
- * desertislandfruits.com/kilobyte_packs/<pack>-boxart.zip (made with
+ * kilobyte-emu.com/kilobyte_packs/<pack>-boxart.zip (made with
  * tools/boxart_pack.py from collected archives and the libretro collection).
  *
  * The first time a computer's art is looked up its pack is downloaded and
@@ -18,7 +18,7 @@ import java.net.URL
  * (at most once a day) whether the pack has been updated.
  */
 object BoxArt {
-    private const val BASE = "https://www.desertislandfruits.com/kilobyte_packs/"
+    private const val BASE = "https://www.kilobyte-emu.com/kilobyte_packs/"
     private const val REFRESH_MS = 24L * 3600 * 1000
 
     /** The pack for each computer. */
@@ -43,7 +43,7 @@ object BoxArt {
         else -> null
     }
 
-    fun libraryDir(pack: String) = File(Environment.getExternalStorageDirectory(), "KilobyteDuo/BoxArt/$pack")
+    fun libraryDir(pack: String) = File(Storage.root, "BoxArt/$pack")
     private fun marker(pack: String) = File(libraryDir(pack), ".pack")
     fun libraryComplete(pack: String) = marker(pack).exists()
 
@@ -86,8 +86,8 @@ object BoxArt {
         val root = Environment.getExternalStorageDirectory()
         return listOf(
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "$pack-boxart.zip"),
-            File(root, "KilobyteDuo/$pack-boxart.zip"),
-            File(root, "KilobyteDuo/BoxArt/$pack-boxart.zip"),
+            File(Storage.root, "$pack-boxart.zip"),
+            File(Storage.root, "BoxArt/$pack-boxart.zip"),
         ).firstOrNull { it.isFile && it.length() > 0 }
     }
 

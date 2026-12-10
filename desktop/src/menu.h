@@ -3,6 +3,7 @@
 // The app's menus, described once: drawn by Dear ImGui as a menu bar in the
 // window, or (macOS) as the native menu bar at the top of the screen.
 #pragma once
+#include "platform.h"
 #include <functional>
 #include <string>
 #include <vector>
@@ -27,7 +28,7 @@ struct MenuNode {
     }
 };
 
-#ifdef __APPLE__
+#ifdef KB_MACOS
 // Puts the menus in the Mac's menu bar. `provider` is asked again whenever a
 // menu opens (and for shortcuts), so ticks and lists stay current. The
 // application menu (About, licences, Hide, Quit) and the Window menu are added.
