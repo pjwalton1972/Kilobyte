@@ -98,7 +98,7 @@ jobs:
       - name: Start it
         shell: bash
         run: |
-          unzip -q Kilobyte-Windows-x64.zip
+          python -m zipfile -e Kilobyte-Windows-x64.zip .   # (the runners no longer have unzip)
           python tools/public/smoketest.py Kilobyte/Kilobyte.exe windows.bmp
       - uses: actions/upload-artifact@v4
         if: always()
