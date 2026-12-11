@@ -108,8 +108,16 @@ jobs:
 
   # Linux: built on an older Ubuntu so it runs on most distributions; an
   # AppImage (one file) and a plain archive.
+  # Linux on PCs (x86-64) and on 64-bit ARM: the Raspberry Pi 4 and 5 with
+  # 64-bit Raspberry Pi OS, and other ARM boards. Each built on its own kind
+  # of machine (GitHub's ARM runners), as an AppImage, a .tar.gz and a .deb.
   linux:
-    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, deb: amd64, runner: ubuntu-22.04 }
+          - { arch: arm64, deb: arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - name: Libraries
@@ -118,7 +126,7 @@ jobs:
           sudo apt-get install -y -q cmake ninja-build zlib1g-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxss-dev libxfixes-dev libxtst-dev libxinerama-dev libxrender-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev \
             libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev libasound2-dev \
-            libpulse-dev libpipewire-0.3-dev libdecor-0-dev
+            libpulse-dev libpipewire-0.3-dev libdecor-0-dev dpkg-dev python3-pil
       - name: Build
         run: |
           cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -127,31 +135,41 @@ jobs:
           mkdir -p out/Kilobyte
           cp -R build/Kilobyte build/roms build/fonts build/licenses out/Kilobyte/
           [ -d build/disks ] && cp -R build/disks out/Kilobyte/ || true
-          tar -C out -czf Kilobyte-Linux-x86_64.tar.gz Kilobyte
+          tar -C out -czf Kilobyte-Linux-${{ matrix.arch }}.tar.gz Kilobyte
       - name: Start it
-        run: python3 tools/public/smoketest.py out/Kilobyte/Kilobyte linux.bmp
+        run: python3 tools/public/smoketest.py out/Kilobyte/Kilobyte linux-${{ matrix.arch }}.bmp
+      - name: Debian package
+        run: |
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          tools/public/make-deb.sh out/Kilobyte "$VER" ${{ matrix.deb }} Kilobyte-Linux-${{ matrix.arch }}.deb
+          dpkg-deb -I Kilobyte-Linux-${{ matrix.arch }}.deb
+          # installed, it starts from the "kilobyte" command
+          sudo apt-get install -y -q ./Kilobyte-Linux-${{ matrix.arch }}.deb
+          python3 tools/public/smoketest.py /usr/bin/kilobyte deb.bmp
       - name: AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
-          curl -sSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          A=${{ matrix.arch }}; [ "$A" = arm64 ] && A=aarch64
+          curl -sSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$A.AppImage
           chmod +x linuxdeploy
           mkdir -p AppDir/usr/bin
           cp -R out/Kilobyte/* AppDir/usr/bin/
           ./linuxdeploy --appdir AppDir --executable AppDir/usr/bin/Kilobyte \
             --desktop-file desktop/linux/kilobyte.desktop --icon-file desktop/linux/kilobyte.png --output appimage
-          mv Kilobyte*.AppImage Kilobyte-Linux-x86_64.AppImage
+          mv Kilobyte*.AppImage Kilobyte-Linux-${{ matrix.arch }}.AppImage
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: |
-            Kilobyte-Linux-x86_64.tar.gz
-            Kilobyte-Linux-x86_64.AppImage
+            Kilobyte-Linux-${{ matrix.arch }}.tar.gz
+            Kilobyte-Linux-${{ matrix.arch }}.AppImage
+            Kilobyte-Linux-${{ matrix.arch }}.deb
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshot-linux
-          path: linux.bmp
+          name: screenshot-linux-${{ matrix.arch }}
+          path: linux-${{ matrix.arch }}.bmp
 
   # macOS: one app for Apple Silicon and Intel Macs. Signed ad hoc (there's no
   # Apple Developer ID), so the first time it's opened with right-click > Open.
@@ -194,7 +212,8 @@ jobs:
         run: |
           VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           TAG="v$VER"
-          FILES="dl/android/Kilobyte-Android.apk dl/windows/Kilobyte-Windows-x64.zip dl/linux/Kilobyte-Linux-x86_64.AppImage dl/linux/Kilobyte-Linux-x86_64.tar.gz dl/macos/Kilobyte-macOS.zip"
+          FILES="dl/android/Kilobyte-Android.apk dl/windows/Kilobyte-Windows-x64.zip dl/macos/Kilobyte-macOS.zip"
+          for a in x86_64 arm64; do FILES="$FILES dl/linux-$a/Kilobyte-Linux-$a.AppImage dl/linux-$a/Kilobyte-Linux-$a.tar.gz dl/linux-$a/Kilobyte-Linux-$a.deb"; done
           cat > notes.md <<EOF
           Kilobyte $VER, built from $(git rev-parse --short HEAD).
 
@@ -203,7 +222,8 @@ jobs:
           | Android | Kilobyte-Android.apk | Open it on the device to install (allow installs from your browser or files app when asked). |
           | Windows 10 and 11 (64-bit) | Kilobyte-Windows-x64.zip | Unzip it and run Kilobyte.exe. The first time, Windows may say it protected your PC: choose More info, then Run anyway. |
           | macOS 11 or later (Apple Silicon and Intel) | Kilobyte-macOS.zip | Unzip it and move Kilobyte to Applications. The first time, right-click it and choose Open (on macOS 15: try to open it, then System Settings, Privacy & Security, Open Anyway). |
-          | Linux (x86-64) | Kilobyte-Linux-x86_64.AppImage | Make it executable (chmod +x) and run it. Or unpack the .tar.gz and run Kilobyte. |
+          | Linux (x86-64) | Kilobyte-Linux-x86_64.deb | On Debian, Ubuntu, Mint and the like: sudo apt install ./Kilobyte-Linux-x86_64.deb, then start it from the menu or with kilobyte. Elsewhere, the .AppImage (make it executable and run it) or the .tar.gz. |
+          | Raspberry Pi 4 and 5, and other 64-bit ARM (arm64) | Kilobyte-Linux-arm64.deb | On 64-bit Raspberry Pi OS: sudo apt install ./Kilobyte-Linux-arm64.deb, then start it from the menu or with kilobyte. Or the arm64 .AppImage or .tar.gz. |
 
           ROMs for most computers aren't included: add your own under Computer, ROM Files (on Android: each computer's settings, ROM files).
           EOF

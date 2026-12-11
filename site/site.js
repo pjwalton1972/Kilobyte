@@ -48,7 +48,7 @@
         : /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1) ? "ios"
         : /Win/i.test(platform) ? "windows"
         : /Mac/i.test(platform) ? "macos"
-        : /Linux|X11|CrOS/i.test(platform + ua) ? "linux" : "";
+        : /Linux|X11|CrOS/i.test(platform + ua) ? (/aarch64|arm/i.test(platform + ua) ? "pi" : "linux") : "";
     var main = document.querySelector(".get .button");
     var row = os && document.querySelector('.files tr[data-os="' + os + '"]');
     if (row) {
