@@ -134,9 +134,15 @@ class ControlPanel(
         addView(switchRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
         // The switch sits at the right-hand edge, where gesture navigation watches
         // for a swipe meaning Back and would swallow taps: it asks for that edge back.
+        // Android lets an app take back only 200dp of each edge, which the keys can
+        // use up, so the switch also sits in clear of the strip the gesture uses.
         switchRow.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
-            if (android.os.Build.VERSION.SDK_INT >= 29)
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
                 v.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, r - l, b - t))
+                val inset = v.rootWindowInsets?.systemGestureInsets?.right ?: 0
+                val want = maxOf(dp(20), inset + dp(10))
+                if (v.paddingRight != want) v.post { v.setPadding(dp(8), dp(4), want, dp(4)) }
+            }
         }
         addView(keyboard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(trackpad, LayoutParams(LayoutParams.MATCH_PARENT, dp(260)))
@@ -254,8 +260,13 @@ class ControlPanel(
         mouseMachine = available
         mouseBtn.visibility = if (available) View.VISIBLE else View.GONE
         val showPad = available && pad
-        if (showPad && keyboard.height > 0) {
-            trackpad.layoutParams = trackpad.layoutParams.apply { height = keyboard.height }
+        if (showPad) {
+            // As much room as the keys are allowed, not just what the (often
+            // shorter, classic) keyboard happened to take.
+            val screenH = resources.displayMetrics.heightPixels
+            val room = if (keyboard.maxHeightPx < Int.MAX_VALUE) keyboard.maxHeightPx else (screenH * 0.42f).toInt()
+            val h = maxOf(keyboard.height, room, dp(220))
+            trackpad.layoutParams = trackpad.layoutParams.apply { height = h }
         }
         keyboard.visibility = if (showPad) View.GONE else View.VISIBLE
         trackpad.visibility = if (showPad) View.VISIBLE else View.GONE

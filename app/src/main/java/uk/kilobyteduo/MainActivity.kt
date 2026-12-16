@@ -818,12 +818,21 @@ class MainActivity : Activity() {
     private var edgeSwipe = false
     private var edgeStartX = 0f
 
+    private fun overPanel(e: MotionEvent): Boolean {
+        if (panel.visibility != View.VISIBLE || !panel.isShown) return false
+        val r = android.graphics.Rect()
+        if (!panel.getGlobalVisibleRect(r)) return false
+        return r.contains(e.rawX.toInt(), e.rawY.toInt())
+    }
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         run {
             val w = resources.displayMetrics.widthPixels
             val edge = 24 * resources.displayMetrics.density
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { edgeSwipe = e.x > w - edge; edgeStartX = e.x; if (edgeSwipe) return true }
+                // Only over the computer's screen: on the keys (and the switch above
+                // them) a touch by the edge is a key press, not the start of a swipe.
+                MotionEvent.ACTION_DOWN -> { edgeSwipe = e.x > w - edge && !overPanel(e); edgeStartX = e.x; if (edgeSwipe) return true }
                 MotionEvent.ACTION_MOVE -> if (edgeSwipe) {
                     if (edgeStartX - e.x > 60 * resources.displayMetrics.density) { edgeSwipe = false; showSettingsPanel() }
                     return true
