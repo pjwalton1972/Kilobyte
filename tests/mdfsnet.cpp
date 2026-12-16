@@ -6,6 +6,7 @@
 #include "../app/src/main/cpp/machines/bbc/bbc.h"
 #include "../app/src/main/cpp/machines/mdfs/mdfs.h"
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 static std::vector<uint8_t> rd(const std::string& p) { std::vector<uint8_t> v; FILE* f = fopen(p.c_str(), "rb"); if (!f) { printf("can't open %s\n", p.c_str()); exit(1);} fseek(f,0,SEEK_END); v.resize(ftell(f)); fseek(f,0,SEEK_SET); if (fread(v.data(),1,v.size(),f)) {} fclose(f); return v; }
@@ -18,7 +19,7 @@ static void screen(Bbc& m, const char* tag) {
 int main(int argc, char** argv) {
     std::string R = "roms/";
     std::vector<uint8_t> r;
-    for (const char* n : {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbc-teletext.rom", "bbcmaster-mos320.rom", "bbcmaster-mos320.cmos", "bbc-adfs130.rom", "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom"}) { auto x = rd(R + n); r.insert(r.end(), x.begin(), x.end()); }
+    for (const char* n : {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbc-teletext.rom", "bbcmaster-mos320.rom", "bbcmaster-mos320.cmos", "bbc-adfs130.rom", "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom", "bbc-tube6502.rom", "bbcbplus-mos200.rom", "bbcmc-mos510.rom"}) { if (strstr(n, "tube") || strstr(n, "bplus") || strstr(n, "bbcmc")) { FILE* t = fopen((R + n).c_str(), "rb"); if (!t) continue; fclose(t); } auto x = rd(R + n); r.insert(r.end(), x.begin(), x.end()); }
     Bbc c(r.data(), r.size());
     for (int i = 3; i < argc; i++) if (std::string(argv[i]) == "master") c.setOption(OPT_MODEL, 128);
     c.setOption(OPT_ECONET, 1);

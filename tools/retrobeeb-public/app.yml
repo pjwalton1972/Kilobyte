@@ -1,0 +1,291 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
+# RetroBeeb, the app: Android, Windows, Linux (PCs and the Raspberry Pi) and
+# macOS. Each
+# desktop build is started once to check it shows a screen; then they're all
+# published as the release for RetroBeeb's version (app/build.gradle.kts:
+# retrobeebVersion), tag app-v<version>. This is the public repository
+# (copied here by tools/export-retrobeeb-public.sh): no BBC ROMs are
+# included, and macOS is built on every push (GitHub's Macs are free for
+# public repositories). The Android APK is signed with the release key in the
+# secrets KILOBYTE_KEYSTORE_B64 and KILOBYTE_KEYSTORE_PASSWORD; without them
+# it's built but left off the release.
+name: App
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["server/**", ".github/workflows/server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Runners: GitHub's, unless these repository variables say otherwise:
+#   LINUX_RUNNER  ["self-hosted","Linux","X64"]   the x86-64 Linux jobs (in containers: the machine needs Docker)
+#   APK_RUNNER    ["self-hosted","macOS","ARM64"] the Android build (else LINUX_RUNNER)
+#   ARM_RUNNER    a 64-bit ARM runner for the arm64 Linux build; ARM64 = off leaves that build out
+#   WINDOWS_TEST  off: no Windows runner to start the Windows build on
+#   MAC_RUNNER    ["self-hosted","macOS","ARM64"]: the macOS build on the Mac (when asked for)
+
+jobs:
+  android:
+    # GitHub's runner, or the Mac's own: set the repository variable APK_RUNNER
+    # to ["self-hosted","macOS","ARM64"] (Android Studio's SDK is found where it keeps it).
+    runs-on: ${{ fromJSON(vars.APK_RUNNER || vars.LINUX_RUNNER || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android SDK
+        run: |
+          if [ -z "$ANDROID_HOME" ] && [ -d "$HOME/Library/Android/sdk" ]; then
+            echo "ANDROID_HOME=$HOME/Library/Android/sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$HOME/Library/Android/sdk" >> "$GITHUB_ENV"
+          fi
+      - uses: android-actions/setup-android@v3
+        if: env.ANDROID_HOME == ''
+        with:
+          packages: platform-tools
+      # The release key, from this repository's secrets (none in a fork: the APK
+      # is then built unsigned and not released)
+      - name: Release key
+        env:
+          KEYSTORE_B64: ${{ secrets.KILOBYTE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KILOBYTE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        env:
+          KILOBYTE_KEYSTORE_PASSWORD: ${{ secrets.KILOBYTE_KEYSTORE_PASSWORD }}
+          KILOBYTE_KEY_ALIAS: kilobyte
+        run: ./gradlew -Pproduct=retrobeeb assemblePublicRelease --no-daemon
+      - name: Name the APK
+        run: cp app/build/outputs/apk/public/release/app-public-release*.apk RetroBeeb-Android.apk
+      - name: Onto the release
+        if: env.KILOBYTE_KEYSTORE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/retrobeeb/release-upload.py "app-v$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)" RetroBeeb-Android.apk
+
+  windows:
+    runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '"ubuntu-24.04"') }}
+    container: ubuntu:24.04
+    steps:
+      - name: Tools
+        run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mingw-w64 cmake make zip git ca-certificates python3
+      - name: Checkout
+        # (git itself: actions/checkout can't start git inside a container on some Docker setups)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .git && git init -q .      # (afresh: no settings left by an earlier job)
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$TOKEN"; }; f' \
+            fetch -q --depth 1 "https://github.com/${{ github.repository }}" "$GITHUB_SHA"
+          git checkout -q -f FETCH_HEAD
+          git clean -ffdxq
+      - name: Build
+        run: |
+          cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release -DKILOBYTE_PRODUCT=retrobeeb \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/desktop/cmake/mingw-w64.cmake
+          cmake --build build -j "$(nproc)"
+          x86_64-w64-mingw32-strip build/RetroBeeb.exe
+          mkdir -p out/RetroBeeb
+          cp -R build/RetroBeeb.exe build/roms build/fonts build/licenses $([ -d build/discs ] && echo build/discs) out/RetroBeeb/
+          (cd out && zip -qr ../RetroBeeb-Windows-x64.zip RetroBeeb)
+      - name: Onto the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/retrobeeb/release-upload.py "app-v$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)" RetroBeeb-Windows-x64.zip
+      - name: Give the workspace back
+        # (the container works as root: the runner's own user must be able to clear it for the next job)
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
+
+  windows-test:
+    needs: windows
+    if: vars.WINDOWS_TEST != 'off'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "app-v$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)" -p RetroBeeb-Windows-x64.zip --clobber
+          python -m zipfile -e RetroBeeb-Windows-x64.zip .
+          python tools/smoketest.py RetroBeeb/RetroBeeb.exe windows.bmp
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: screenshot-windows
+          path: windows.bmp
+
+  # Linux on PCs (x86-64) and 64-bit ARM (the Raspberry Pi 4 and 5 with
+  # 64-bit Raspberry Pi OS): a .deb, an AppImage and a .tar.gz each.
+  linux:
+    strategy:
+      matrix:
+        include: ${{ fromJSON(vars.ARM64 == 'off' && format('[{{"arch":"x86_64","deb":"amd64","runner":{0}}}]', vars.LINUX_RUNNER || '"ubuntu-22.04"') || format('[{{"arch":"x86_64","deb":"amd64","runner":{0}}},{{"arch":"arm64","deb":"arm64","runner":{1}}}]', vars.LINUX_RUNNER || '"ubuntu-22.04"', vars.ARM_RUNNER || '"ubuntu-22.04-arm"')) }}
+    runs-on: ${{ matrix.runner }}
+    # Ubuntu 22.04's libraries, whatever the runner: the build then also runs on
+    # Debian 12 and Raspberry Pi OS.
+    container: ubuntu:22.04
+    steps:
+      - name: Libraries
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q git ca-certificates curl file g++ python3 cmake ninja-build zlib1g-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxss-dev libxfixes-dev libxtst-dev libxinerama-dev libxrender-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev \
+            libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev libasound2-dev \
+            libpulse-dev libpipewire-0.3-dev libdecor-0-dev dpkg-dev python3-pil
+      - name: Checkout
+        # (git itself: actions/checkout can't start git inside a container on some Docker setups)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .git && git init -q .      # (afresh: no settings left by an earlier job)
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$TOKEN"; }; f' \
+            fetch -q --depth 1 "https://github.com/${{ github.repository }}" "$GITHUB_SHA"
+          git checkout -q -f FETCH_HEAD
+          git clean -ffdxq
+      - name: Build
+        run: |
+          cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKILOBYTE_PRODUCT=retrobeeb
+          cmake --build build
+          strip build/RetroBeeb
+          mkdir -p out/RetroBeeb
+          cp -R build/RetroBeeb build/roms build/fonts build/licenses $([ -d build/discs ] && echo build/discs) out/RetroBeeb/
+          tar -C out -czf RetroBeeb-Linux-${{ matrix.arch }}.tar.gz RetroBeeb
+      - name: Start it
+        run: python3 tools/smoketest.py out/RetroBeeb/RetroBeeb linux-${{ matrix.arch }}.bmp
+      - name: Debian package
+        run: |
+          VER=$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          tools/retrobeeb/make-deb.sh out/RetroBeeb "$VER" ${{ matrix.deb }} RetroBeeb-Linux-${{ matrix.arch }}.deb
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q ./RetroBeeb-Linux-${{ matrix.arch }}.deb
+          python3 tools/smoketest.py /usr/bin/retrobeeb deb.bmp
+      - name: AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          A=${{ matrix.arch }}; [ "$A" = arm64 ] && A=aarch64
+          curl -sSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$A.AppImage
+          chmod +x linuxdeploy
+          mkdir -p AppDir/usr/bin
+          cp -R out/RetroBeeb/* AppDir/usr/bin/
+          cp desktop/products/retrobeeb/retrobeeb-256.png retrobeeb.png
+          ./linuxdeploy --appdir AppDir --executable AppDir/usr/bin/RetroBeeb \
+            --desktop-file desktop/products/retrobeeb/retrobeeb.desktop --icon-file retrobeeb.png --output appimage
+          mv RetroBeeb*.AppImage RetroBeeb-Linux-${{ matrix.arch }}.AppImage
+      - name: Onto the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/retrobeeb/release-upload.py "app-v$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)" RetroBeeb-Linux-${{ matrix.arch }}.tar.gz RetroBeeb-Linux-${{ matrix.arch }}.AppImage RetroBeeb-Linux-${{ matrix.arch }}.deb
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: screenshot-linux-${{ matrix.arch }}
+          path: linux-${{ matrix.arch }}.bmp
+      - name: Give the workspace back
+        # (the container works as root: the runner's own user must be able to clear it for the next job)
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
+
+  macos:
+    # GitHub's Macs: free for a public repository
+    runs-on: ${{ fromJSON(vars.MAC_RUNNER || '"macos-latest"') }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: CMake
+        # A runner started as a service doesn't get Homebrew's PATH; and a Mac without
+        # CMake gets one of its own, kept in the runner's tool cache.
+        run: |
+          for d in /opt/homebrew/bin /usr/local/bin; do [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"; done
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          command -v cmake && exit 0
+          V=3.31.6
+          C="${RUNNER_TOOL_CACHE:-$HOME/.cache}/cmake-$V"
+          if [ ! -x "$C/CMake.app/Contents/bin/cmake" ]; then
+            mkdir -p "$C"
+            curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$V/cmake-$V-macos-universal.tar.gz" \
+              | tar -xz -C "$C" --strip-components 1
+          fi
+          echo "$C/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release -DKILOBYTE_PRODUCT=retrobeeb \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build -j "$(sysctl -n hw.ncpu)"
+          mkdir -p out
+          cp -R build/RetroBeeb.app out/
+          codesign --force --deep --sign - out/RetroBeeb.app
+          ditto -c -k --keepParent out/RetroBeeb.app RetroBeeb-macOS.zip
+      - name: Start it
+        run: python3 tools/smoketest.py out/RetroBeeb.app/Contents/MacOS/RetroBeeb macos.bmp --window
+      - name: Onto the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/retrobeeb/release-upload.py "app-v$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)" RetroBeeb-macOS.zip
+
+  release:
+    needs: [android, windows, windows-test, linux, macos]
+    if: always() && needs.android.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.windows-test.result == 'success' || needs.windows-test.result == 'skipped')
+    runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '"ubuntu-latest"') }}
+    container: ubuntu:24.04
+    steps:
+      - name: Tools
+        run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q git ca-certificates python3
+      - name: Checkout
+        # (git itself: actions/checkout can't start git inside a container on some Docker setups)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .git && git init -q .      # (afresh: no settings left by an earlier job)
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$TOKEN"; }; f' \
+            fetch -q --depth 1 "https://github.com/${{ github.repository }}" "$GITHUB_SHA"
+          git checkout -q -f FETCH_HEAD
+          git clean -ffdxq
+      - name: Publish
+        # (each build put its files on the release itself; this writes its notes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}     # (the checkout has no remote for gh to go by)
+        run: |
+          VER=$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          TAG="app-v$VER"
+          git config --global --add safe.directory "$PWD"
+          cat > notes.md <<EOF
+          RetroBeeb $VER, built from $(git rev-parse --short HEAD).
+
+          | System | Download | To start it |
+          |---|---|---|
+          | Android | RetroBeeb-Android.apk | Open it on the device to install. |
+          | Windows 10 and 11 (64-bit) | RetroBeeb-Windows-x64.zip | Unzip it and run RetroBeeb.exe (More info, then Run anyway, the first time). |
+          | macOS 11 or later (Apple Silicon and Intel) | RetroBeeb-macOS.zip | Unzip it, move it to Applications, and right-click > Open the first time (on macOS 15: try to open it, then System Settings, Privacy & Security, Open Anyway). |
+          | Linux (x86-64) | RetroBeeb-Linux-x86_64.deb | sudo apt install ./RetroBeeb-Linux-x86_64.deb, then start it from the menu or with retrobeeb. Or the AppImage or .tar.gz. |
+          | Raspberry Pi 4 and 5 (64-bit) | RetroBeeb-Linux-arm64.deb | sudo apt install ./RetroBeeb-Linux-arm64.deb, then start it from the menu or with retrobeeb. |
+
+          The BBC's ROMs aren't included: add your own copies from RetroBeeb's ROM files settings.
+          EOF
+          python3 tools/retrobeeb/release-upload.py "$TAG" --title "RetroBeeb $VER" --notes-file notes.md --latest
+      - name: Give the workspace back
+        # (the container works as root: the runner's own user must be able to clear it for the next job)
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
+

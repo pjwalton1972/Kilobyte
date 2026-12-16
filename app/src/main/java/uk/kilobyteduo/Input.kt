@@ -117,7 +117,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("curvedScreen", false)
         set(v) = sp.edit().putBoolean("curvedScreen", v).apply()
     var appLook: AppLook
-        get() = runCatching { AppLook.valueOf(sp.getString("appLook", "DARK")!!) }.getOrDefault(AppLook.DARK)
+        get() = runCatching { AppLook.valueOf(sp.getString("appLook", BuildConfig.FIRST_LOOK)!!) }.getOrDefault(AppLook.DARK)
         set(v) = sp.edit().putString("appLook", v.name).apply()
     var keyStyle: KeyStyle
         get() = runCatching { KeyStyle.valueOf(sp.getString("keyStyle", "MACHINE")!!) }.getOrDefault(KeyStyle.MACHINE)
@@ -142,7 +142,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("fastLoad", v).apply()
     /** Computer family in use ("spectrum", "cpc"). */
     var family: String
-        get() = sp.getString("family", SpectrumProfile.family) ?: SpectrumProfile.family
+        get() = sp.getString("family", BuildConfig.FIRST_MACHINE) ?: BuildConfig.FIRST_MACHINE
         set(v) = sp.edit().putString("family", v).apply()
     var sessionFamily: String
         get() = sp.getString("sessionFamily", SpectrumProfile.family) ?: SpectrumProfile.family
@@ -171,6 +171,34 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("trueDrive", true)
         set(v) = sp.edit().putBoolean("trueDrive", v).apply()
     /** Amiga: the external DF1: drive plugged in. */
+    var bbcTube: Boolean
+        get() = sp.getBoolean("bbcTube", false)
+        set(v) = sp.edit().putBoolean("bbcTube", v).apply()
+    /** BBC: the second processor on the Tube: 0 none, 1 the 6502, 2 the 32016 (from the old on/off switch). */
+    /** BBC Model A, B and B+: a sideways RAM board, 64K in banks 4-7. */
+    /** The version whose included discs were last put in the games folder. */
+    var includedDiscs: String
+        get() = sp.getString("includedDiscs", "") ?: ""
+        set(v) = sp.edit().putString("includedDiscs", v).apply()
+    var bbcMusic5000: Boolean
+        get() = sp.getBoolean("bbcMusic5000", false)
+        set(v) = sp.edit().putBoolean("bbcMusic5000", v).apply()
+    var bbc8271: Boolean
+        get() = sp.getBoolean("bbc8271", false)
+        set(v) = sp.edit().putBoolean("bbc8271", v).apply()
+    var bbcSidewaysRam: Boolean
+        get() = sp.getBoolean("bbcSidewaysRam", false)
+        set(v) = sp.edit().putBoolean("bbcSidewaysRam", v).apply()
+    var bbcCopro: Int
+        get() = sp.getInt("bbcCopro", if (bbcTube) 1 else 0)
+        set(v) = sp.edit().putInt("bbcCopro", v).apply()
+    /** BBC: Acorn's Teletext Adapter, and the packet server it tunes to ("" = none; channel n on port+n). */
+    var bbcTeletext: Boolean
+        get() = sp.getBoolean("bbcTeletext", false)
+        set(v) = sp.edit().putBoolean("bbcTeletext", v).apply()
+    var teletextServer: String
+        get() = sp.getString("teletextServer", "") ?: ""
+        set(v) = sp.edit().putString("teletextServer", v).apply()
     var amigaDf1: Boolean
         get() = sp.getBoolean("amigaDf1", true)
         set(v) = sp.edit().putBoolean("amigaDf1", v).apply()
@@ -262,6 +290,12 @@ class Prefs(context: Context) {
     var pcHardDisk: String
         get() = sp.getString("pcHardDisk", "") ?: ""
         set(v) = sp.edit().putString("pcHardDisk", v).apply()
+    var pc1640HardDisk: String
+        get() = sp.getString("pc1640HardDisk", "") ?: ""
+        set(v) = sp.edit().putString("pc1640HardDisk", v).apply()
+    var pc1512HardDisk: String
+        get() = sp.getString("pc1512HardDisk", "") ?: ""
+        set(v) = sp.edit().putString("pc1512HardDisk", v).apply()
     var apricotHardDisk: String
         get() = sp.getString("apricotHardDisk", "") ?: ""
         set(v) = sp.edit().putString("apricotHardDisk", v).apply()
@@ -461,7 +495,7 @@ class InputRouter(
             for (k in joyKeys) if (k !in now) releaseKey(k)
             for (k in now) if (k !in joyKeys) pressKey(k)
             joyKeys = now
-        } else if (profile.joystickTypes.isEmpty() || type == JoystickType.KEMPSTON || type == JoystickType.BBC_ANALOGUE || type == JoystickType.PET_USERPORT) {
+        } else if (profile.joystickTypes.isEmpty() || type == JoystickType.KEMPSTON || type == JoystickType.BBC_ANALOGUE || type == JoystickType.PET_USERPORT || type == JoystickType.AMSTRAD_PC) {
             emu.setJoystick(bits)
         } else {
             emu.setJoystick(0)

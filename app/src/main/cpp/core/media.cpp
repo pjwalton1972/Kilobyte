@@ -43,6 +43,61 @@ Bytes d64(const std::string& name) {
     return d;
 }
 
+// An extended DSK of 512-byte sectors, every one E5 (an empty CP/M
+// directory); spec, if given, starts the first sector (a PCW disc specification).
+static Bytes edsk(int tracks, int sides, int perTrack, const std::vector<int>& ids, const std::vector<uint8_t>& spec = {}) {
+    const int trackSize = 256 + perTrack * 512;
+    Bytes d(size_t(256 + tracks * sides * trackSize));
+    const char* head = "EXTENDED CPC DSK File\r\nDisk-Info\r\n";
+    for (int i = 0; head[i]; i++) d[size_t(i)] = uint8_t(head[i]);
+    const char* by = "Kilobyte      ";
+    for (int i = 0; by[i]; i++) d[size_t(0x22 + i)] = uint8_t(by[i]);
+    d[0x30] = uint8_t(tracks); d[0x31] = uint8_t(sides);
+    for (int i = 0; i < tracks * sides; i++) d[size_t(0x34 + i)] = uint8_t(trackSize >> 8);
+    for (int t = 0; t < tracks; t++) for (int h = 0; h < sides; h++) {
+        size_t o = size_t(256 + (t * sides + h) * trackSize);
+        const char* ti = "Track-Info\r\n";
+        for (int i = 0; ti[i]; i++) d[o + size_t(i)] = uint8_t(ti[i]);
+        d[o + 0x10] = uint8_t(t); d[o + 0x11] = uint8_t(h);
+        d[o + 0x14] = 2; d[o + 0x15] = uint8_t(perTrack); d[o + 0x16] = 0x4E; d[o + 0x17] = 0xE5;
+        int first = 0;
+        for (size_t k = 0; k < ids.size(); k++) {
+            size_t e = o + 0x18 + k * 8;
+            d[e] = uint8_t(t); d[e + 1] = uint8_t(h); d[e + 2] = uint8_t(ids[k]); d[e + 3] = 2; d[e + 7] = 2;
+            if (ids[k] == 1) first = int(k);
+        }
+        std::fill(d.begin() + long(o + 256), d.begin() + long(o + size_t(trackSize)), uint8_t(0xE5));
+        if (!spec.empty() && t == 0 && h == 0) std::copy(spec.begin(), spec.end(), d.begin() + long(o + 256 + size_t(first) * 512));
+    }
+    return d;
+}
+
+// An ImageDisk file, every sector compressed to E5. Each track: cylinder,
+// head, mode (2: 250 kbps FM, single density; 5: 250 kbps MFM, double), its
+// sector numbers and size.
+struct ImdTrack { int c, h, mode; std::vector<int> ids; int size; };
+static Bytes imd(const std::vector<ImdTrack>& tracks) {
+    Bytes out;
+    const char* head = "IMD 1.18: 01/01/2026 00:00:00\r\nKilobyte blank disc";
+    for (int i = 0; head[i]; i++) out.push_back(uint8_t(head[i]));
+    out.push_back(0x1A);
+    for (const ImdTrack& t : tracks) {
+        out.push_back(uint8_t(t.mode)); out.push_back(uint8_t(t.c)); out.push_back(uint8_t(t.h | 0x40));
+        out.push_back(uint8_t(t.ids.size()));
+        out.push_back(uint8_t(t.size == 128 ? 0 : t.size == 256 ? 1 : t.size == 512 ? 2 : 3));
+        for (int id : t.ids) out.push_back(uint8_t(id));
+        for (size_t k = 0; k < t.ids.size(); k++) out.push_back(uint8_t(t.h));     // the head map
+        for (size_t k = 0; k < t.ids.size(); k++) { out.push_back(2); out.push_back(0xE5); }
+    }
+    return out;
+}
+static std::vector<int> range(int a, int b) { std::vector<int> v; for (int i = a; i <= b; i++) v.push_back(i); return v; }
+static Bytes imdPlain(int tracks, int sides, int mode, const std::vector<int>& ids, int size) {
+    std::vector<ImdTrack> t;
+    for (int c = 0; c < tracks; c++) for (int h = 0; h < sides; h++) t.push_back({c, h, mode, ids, size});
+    return imd(t);
+}
+
 // A CPCEMU .DSK: 40 tracks of nine 512-byte sectors, filled with E5.
 Bytes cpcDsk(int firstId) {
     const int tracks = 40, trackSize = 256 + 9 * 512;
@@ -155,7 +210,9 @@ Bytes ti99(const std::string& name) {
 
 enum Id {
     D64 = 1, PLUS3, CPC, DFS40, DFS80, ATOM, MSX720, MSX360, PC144, PC720, PC360, ST720, ST360, ATR, TI99, APPLE2, IIGS,
-    MAC800, MAC400, AMIGA, ARC, VICTOR, DRAGON1, DRAGON2, COCO, ADFS1, ADFS2, TRS1, TRS3, SEDORIC
+    MAC800, MAC400, AMIGA, ARC, VICTOR, DRAGON1, DRAGON2, COCO, ADFS1, ADFS2, TRS1, TRS3, SEDORIC, ADFS40,
+    PCW180, PCW720, NB800, NB400, NB200,
+    LYNXCPM, OSBSD, OSBDD, KAYPRO, RM380, RM480, NIMBUS
 };
 
 }  // namespace
@@ -182,11 +239,31 @@ std::vector<BlankKind> blankKinds(const std::string& f) {
     if (f == "c64" || f == "c128" || f == "vic20" || f == "plus4") return {K{"1541 disk (.D64, 170K)", "d64", "SAVE \"NAME\",8 writes to it", "", D64}};
     if (f == "spectrum") return {K{"+3 disk (.DSK, 180K)", "dsk", "Use it on the +3: SAVE \"NAME\"", "", PLUS3}};
     if (f == "cpc") return {K{"Data format disk (.DSK, 180K)", "dsk", "SAVE \"NAME\" writes to it", "", CPC}};
+    if (f == "pcw") return {K{"180K disc (.DSK, CF2)", "dsk", "Formatted: drive A, or B on the 8256", "", PCW180},
+                            K{"720K disc (.DSK, CF2DD)", "dsk", "Formatted: drive B on the 8512", "", PCW720}};
+    if (f == "lynx") return {K{"Lynx DOS disc (.LDF, 800K)", "ldf", "Formatted by Lynx DOS: XROM, then EXT SAVE writes to it", "disks/lynxdos.ldf", 0},
+                             K{"CP/M disc (.LDF, 200K)", "ldf", "Formatted for CP/M on the Lynx 128K", "", LYNXCPM}};
+    if (f == "osborne1") return {K{"Single density (.IMD, 100K)", "imd", "Formatted for CP/M: drive B", "", OSBSD},
+                                 K{"Double density (.IMD, 185K)", "imd", "Formatted for CP/M, with the double density upgrade", "", OSBDD}};
+    if (f == "osbexec") return {K{"Double density (.IMD, 185K)", "imd", "Formatted for CP/M: drive B", "", OSBDD},
+                                K{"Single density (.IMD, 100K)", "imd", "Formatted for CP/M, Osborne 1 style", "", OSBSD}};
+    if (f == "kaypro") return {K{"Single sided (.IMD, 191K)", "imd", "Formatted for CP/M: drive B", "", KAYPRO}};
+    if (f == "rm380z") return {K{"Single density (.IMD, 80K)", "imd", "Formatted for CP/M: drive B", "", RM380}};
+    if (f == "rm480z") return {K{"MQ2 disc (.IMD, 40 track double sided)", "imd", "Formatted for CP/M: drive B", "", RM480}};
+    if (f == "nimbus") return {K{"720K (.IMG)", "img", "Formatted for MS-DOS: ready to use", "", NIMBUS}};
+    if (f == "newbrain") {
+        const char* n = "Formatted for NewBrain CP/M: drive B with a two-drive system disc";
+        return {K{"800K disc (.DSK, 80 track double sided)", "dsk", n, "", NB800}, K{"400K disc (.DSK, 40 track double sided)", "dsk", n, "", NB400},
+                K{"200K disc (.DSK, 40 track single sided)", "dsk", n, "", NB200}};
+    }
     if (f == "bbc") return {K{"DFS 40 track (.SSD, 100K)", "ssd", "SAVE \"NAME\" writes to it", "", DFS40},
-                            K{"DFS 80 track (.SSD, 200K)", "ssd", "SAVE \"NAME\" writes to it", "", DFS80}};
+                            K{"DFS 80 track (.SSD, 200K)", "ssd", "SAVE \"NAME\" writes to it", "", DFS80},
+                            K{"ADFS S, 40 track (.ADF, 160K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"", "", ADFS40},
+                            K{"ADFS M, 80 track (.ADF, 320K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"", "", ADFS1},
+                            K{"ADFS L, double sided (.ADL, 640K)", "adl", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"", "", ADFS2}};
     if (f == "atom") return {K{"Atom DOS disk (.DSK, 100K)", "dsk", "*SAVE writes to it", "", ATOM}};
     if (f == "msx") return {K{"720K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it", "", MSX720}, K{"360K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it", "", MSX360}};
-    if (f == "pc") return {K{"1.44 MB (.IMG)", "img", "Formatted: ready to use", "", PC144}, K{"720K (.IMG)", "img", "Formatted: ready to use", "", PC720},
+    if (f == "pc" || f == "pc1512" || f == "pc1640") return {K{"1.44 MB (.IMG)", "img", "Formatted: ready to use", "", PC144}, K{"720K (.IMG)", "img", "Formatted: ready to use", "", PC720},
                            K{"360K (.IMG)", "img", "Formatted: ready to use", "", PC360}};
     if (f == "atarist") return {K{"Double sided (.ST, 720K)", "st", "Formatted: ready to use", "", ST720}, K{"Single sided (.ST, 360K)", "st", "Formatted: ready to use", "", ST360}};
     if (f == "atari800") return {K{"DOS 2 disk (.ATR, 90K)", "atr", "Formatted for DOS 2: SAVE \"D:NAME\"", "", ATR}};
@@ -238,8 +315,26 @@ Bytes makeBlank(int id, const std::string& name) {
         case COCO: return Bytes(161280);
         case ADFS1: return adfs(80, 1);
         case ADFS2: return adfs(80, 2);
+        case ADFS40: return adfs(40, 1);
         case TRS1: return Bytes(35 * 2560);
         case TRS3: return jv3(40, 18);
+        case PCW180: return edsk(40, 1, 9, {1, 2, 3, 4, 5, 6, 7, 8, 9});
+        case PCW720: return edsk(80, 2, 9, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {3, 0x81, 80, 9, 2, 1, 4, 4, 0x2A, 0x52, 0, 0, 0, 0, 0, 0});
+        case NB800: return edsk(80, 2, 10, {1, 6, 2, 7, 3, 8, 4, 9, 5, 10});
+        case NB400: return edsk(43, 2, 10, {1, 6, 2, 7, 3, 8, 4, 9, 5, 10});
+        case NB200: return edsk(43, 1, 10, {1, 6, 2, 7, 3, 8, 4, 9, 5, 10});
+        case LYNXCPM: return Bytes(204800, 0xE5);
+        case OSBSD: return imdPlain(40, 1, 2, range(1, 10), 256);
+        case OSBDD: return imdPlain(40, 1, 5, range(1, 5), 1024);
+        case KAYPRO: return imdPlain(40, 1, 5, range(0, 9), 512);
+        case RM380: return imdPlain(40, 1, 2, range(1, 16), 128);
+        case RM480: {
+            std::vector<ImdTrack> t;
+            for (int c = 0; c < 40; c++) for (int h = 0; h < 2; h++)
+                t.push_back(c == 0 ? ImdTrack{c, h, 2, range(1, 16), 128} : ImdTrack{c, h, 5, range(1, 9), 512});
+            return imd(t);
+        }
+        case NIMBUS: return fat12(1440, 2, 112, 3, 9, 2, 0xF9, false);
         default: return {};
     }
 }

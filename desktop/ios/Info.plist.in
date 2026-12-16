@@ -6,8 +6,8 @@
     <key>CFBundleExecutable</key><string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleIdentifier</key><string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>Kilobyte</string>
-    <key>CFBundleDisplayName</key><string>Kilobyte</string>
+    <key>CFBundleName</key><string>${PRODUCT_NAME}</string>
+    <key>CFBundleDisplayName</key><string>${PRODUCT_NAME}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
     <key>CFBundleVersion</key><string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
@@ -49,9 +49,9 @@
     <key>GCSupportedGameControllers</key>
     <array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>
     <!-- SDL holds code for these; Kilobyte never uses them, but Apple wants a reason for each -->
-    <key>NSMicrophoneUsageDescription</key><string>Kilobyte doesn't use the microphone.</string>
-    <key>NSCameraUsageDescription</key><string>Kilobyte doesn't use the camera.</string>
-    <key>NSBluetoothAlwaysUsageDescription</key><string>Bluetooth game controllers can control the computers in Kilobyte.</string>
+    <key>NSMicrophoneUsageDescription</key><string>${PRODUCT_NAME} doesn't use the microphone.</string>
+    <key>NSCameraUsageDescription</key><string>${PRODUCT_NAME} doesn't use the camera.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Bluetooth game controllers can control the computers in ${PRODUCT_NAME}.</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>NSLocalNetworkUsageDescription</key><string>The WiFi modem and Econet connect to computers on your network.</string>
 </dict>

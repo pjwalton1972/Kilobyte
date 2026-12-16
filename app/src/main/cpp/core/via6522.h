@@ -26,8 +26,12 @@ public:
     uint8_t t2LatchLow() const { return t2latchLo; }
     uint8_t outA() const { return ora & ddra; }
     uint8_t outB() const { return orb & ddrb; }
-    bool ca2High() const { return (pcr & 0x0E) != 0x0C; }    // 110 = low output
-    bool cb2High() const { return (pcr & 0xE0) != 0xC0; }
+    // CA2/CB2 as outputs: low or high by hand (110, 111), or the handshake
+    // (100: low from a port access until CA1/CB1 answers) and pulse (101:
+    // low for a cycle after it) that port A's reads and writes and port B's
+    // writes make. Read as high while they're inputs.
+    bool ca2High() const { int m = (pcr >> 1) & 7; return m == 6 ? false : (m == 4 || m == 5) ? ca2Out : true; }
+    bool cb2High() const { int m = (pcr >> 5) & 7; return m == 6 ? false : (m == 4 || m == 5) ? cb2Out : true; }
 
     void save(StateWriter& w) const;
     void load(StateReader& r);
@@ -40,4 +44,6 @@ private:
     uint16_t t1latch = 0xFFFF;
     uint8_t t2latchLo = 0xFF;
     bool t1armed = false, t2armed = false, ca1 = false, ca2 = false, cb1 = false, cb2 = false;
+    bool ca2Out = true, cb2Out = true;
+    void portAHandshake() { int m = (pcr >> 1) & 7; if (m == 4 || m == 5) ca2Out = false; }
 };

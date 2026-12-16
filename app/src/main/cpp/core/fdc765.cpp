@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
+#include <cstdlib>
 #include "fdc765.h"
 #include <cstring>
 #include <algorithm>
@@ -105,11 +106,14 @@ void Fdc765::reset() {
     phase = CMD;
     cmd.clear(); result.clear(); buf.clear();
     cmdLen = resPos = bufPos = 0;
-    intPending = false;
+    for (auto& p : intPending) p = false;
+    for (auto& w : seekWait) w = 0;
+    execResult = false;
     motor = false;
 }
 
 uint8_t Fdc765::readStatus() const {
+    if (execWait > 0 && phase != CMD) return MSR_CB;      // still finding the sector
     switch (phase) {
         case CMD: return MSR_RQM | (cmd.empty() ? 0 : MSR_CB);
         case EXEC_READ: return MSR_RQM | MSR_DIO | MSR_EXM | MSR_CB;
@@ -120,12 +124,15 @@ uint8_t Fdc765::readStatus() const {
 }
 
 uint8_t Fdc765::readData() {
+    if (execWait > 0 && phase != CMD) return 0xFF;
     if (phase == EXEC_READ) {
         uint8_t v = bufPos < buf.size() ? buf[bufPos++] : 0xFF;
-        if (bufPos >= buf.size()) phase = RESULT;
+        if (bufPos >= buf.size()) { phase = RESULT; tcLate = true; }
         return v;
     }
     if (phase == RESULT) {
+        execResult = false;
+        tcLate = false;
         uint8_t v = resPos < result.size() ? result[resPos++] : 0xFF;
         if (resPos >= result.size()) { phase = CMD; cmd.clear(); }
         return v;
@@ -143,7 +150,7 @@ void Fdc765::writeData(uint8_t v) {
     if (phase == EXEC_WRITE) {
         if (bufPos < buf.size()) buf[bufPos++] = v;
         if (bufPos >= buf.size()) {
-            if ((cmd[0] & 0x1F) == 0x0D) finishFormat(); else finishWrite();
+            if ((cmd[0] & 0x1F) == 0x0D) finishFormat(); else { finishWrite(); tcLate = true; }
         }
     }
 }
@@ -152,9 +159,44 @@ void Fdc765::finish(uint8_t st0, uint8_t st1, uint8_t st2, uint8_t c, uint8_t h,
     result = {st0, st1, st2, c, h, r, n};
     resPos = 0;
     phase = RESULT;
+    execResult = true;
+}
+
+void Fdc765::terminalCount() {
+    // Terminal count arriving just after the last byte (while the chip still
+    // reads the CRC) still ends the command normally.
+    if (phase == RESULT && execResult && resPos == 0 && tcLate && result.size() >= 2) {
+        result[0] &= 0x3F; result[1] &= uint8_t(~0x80);
+        tcLate = false;
+        return;
+    }
+    if (phase == EXEC_READ) {
+        // a normal end: the sector after the last one read
+        size_t secLen = opN ? (size_t(128) << std::min<int>(opN, 7)) : 128;
+        int done = int((bufPos + secLen - 1) / secLen);
+        if (result.size() >= 7) {
+            result[0] &= 0x3F; result[1] &= uint8_t(~0x80);
+            result[5] = uint8_t(cmd[4] + done);
+        }
+        phase = RESULT; execResult = true;
+    } else if (phase == EXEC_WRITE) {
+        if ((cmd[0] & 0x1F) == 0x0D) { finishFormat(); return; }
+        // only the sectors the CPU filled are written
+        size_t p = 0, keep = 0;
+        while (keep < writeTargets.size() && p < bufPos) p += writeTargets[keep++].len;
+        writeTargets.resize(keep);
+        if (keep) opR = writeTargets.back().s->r + 1;
+        finishWrite();
+        if (result.size() >= 2) { result[0] &= 0x3F; result[1] &= uint8_t(~0x80); }
+    }
 }
 
 void Fdc765::execute() {
+    // a read, write, format or read ID waits for its sector to come round
+    switch (cmd[0] & 0x1F) {
+        case 0x02: case 0x05: case 0x06: case 0x09: case 0x0A: case 0x0C: case 0x0D: case 0x11: case 0x19: case 0x1D:
+            execWait = stepT; break;
+    }
     uint8_t op = cmd[0] & 0x1F;
     int d = cmd.size() > 1 ? (cmd[1] & 1) : 0;
     int side = cmd.size() > 1 ? ((cmd[1] >> 2) & 1) : 0;
@@ -175,26 +217,28 @@ void Fdc765::execute() {
         break;
     }
     case 0x07:                                   // recalibrate
+        seekWait[d & 3] = stepT * std::max(1, pcn[d]);
         pcn[d] = 0;
-        intPending = true; intSt0 = 0x20 | d | (ready(d) ? 0 : 0x48); intPcn = 0;
+        intPending[d & 3] = true; intSt0[d & 3] = 0x20 | d | (ready(d) ? 0 : 0x48); intPcn[d & 3] = 0;
         phase = CMD; cmd.clear();
         break;
     case 0x0F: {                                 // seek
         int ncn = cmd[2];
-        if (ready(d)) ncn = std::min(ncn, std::max(0, disk[d]->tracks() - 1));
+        if (ready(d)) ncn = std::min(ncn, std::max(0, (driveTracks[d] ? driveTracks[d] : disk[d]->tracks()) - 1));
+        seekWait[d & 3] = stepT * std::max(1, std::abs(ncn - pcn[d]));
         pcn[d] = ncn;
-        intPending = true; intSt0 = 0x20 | d | (ready(d) ? 0 : 0x48); intPcn = ncn;
+        intPending[d & 3] = true; intSt0[d & 3] = 0x20 | d | (ready(d) ? 0 : 0x48); intPcn[d & 3] = uint8_t(ncn);
         phase = CMD; cmd.clear();
         break;
     }
     case 0x08:                                   // sense interrupt status
-        if (intPending) { result = {intSt0, intPcn}; intPending = false; }
+        if (int k = seekDone(); k >= 0) { result = {intSt0[k], intPcn[k]}; intPending[k] = false; }
         else result = {0x80};
         resPos = 0; phase = RESULT;
         break;
     case 0x0A: {                                 // read ID
         if (!ready(d)) { finish(0x48 | st0base, 0, 0, 0, 0, 0, 0); break; }
-        Disk::Track* t = disk[d]->track(pcn[d], side);
+        Disk::Track* t = disk[d]->track(discTrack(d), side);
         if (!t || t->sectors.empty()) { finish(0x40 | st0base, 0x01, 0, 0, 0, 0, 0); break; }
         Disk::Sector& s = t->sectors[idIndex[d]++ % t->sectors.size()];
         finish(st0base, 0, 0, s.c, s.h, s.r, s.n);
@@ -221,7 +265,7 @@ void Fdc765::readData(bool) {
     uint8_t c = cmd[2], h = cmd[3], r = cmd[4], n = cmd[5], eot = cmd[6];
     uint8_t st0base = opDrive | (opSide << 2);
     if (!ready(opDrive)) { finish(0x48 | st0base, 0, 0, c, h, r, n); return; }
-    Disk::Track* t = disk[opDrive]->track(pcn[opDrive], opSide);
+    Disk::Track* t = disk[opDrive]->track(discTrack(opDrive), opSide);
     buf.clear(); bufPos = 0;
     bool isTrackRead = (cmd[0] & 0x1F) == 0x02;
     uint8_t st1 = 0, st2 = 0;
@@ -252,7 +296,9 @@ void Fdc765::readData(bool) {
     // still ends with "end of cylinder" (ST0 = 0x40, ST1 = 0x80).
     result = {uint8_t(0x40 | st0base), uint8_t(st1 | 0x80), st2, c, h, r, n};
     resPos = 0;
+    opN = n;
     phase = buf.empty() ? RESULT : EXEC_READ;
+    execResult = true;
 }
 
 void Fdc765::writeDataCmd() {
@@ -260,7 +306,7 @@ void Fdc765::writeDataCmd() {
     uint8_t c = cmd[2], h = cmd[3], r = cmd[4], n = cmd[5], eot = cmd[6];
     uint8_t st0base = opDrive | (opSide << 2);
     if (!ready(opDrive)) { finish(0x48 | st0base, 0, 0, c, h, r, n); return; }
-    Disk::Track* t = disk[opDrive]->track(pcn[opDrive], opSide);
+    Disk::Track* t = disk[opDrive]->track(discTrack(opDrive), opSide);
     writeTargets.clear();
     if (t) {
         for (;;) {
@@ -294,6 +340,7 @@ void Fdc765::finishWrite() {
     result = {uint8_t(0x40 | st0base), 0x80, 0, uint8_t(opCyl), opH, opR, opN};
     resPos = 0;
     phase = RESULT;
+    execResult = true;
 }
 
 void Fdc765::formatTrack() {
@@ -301,7 +348,7 @@ void Fdc765::formatTrack() {
     opN = cmd[2];
     int sectors = cmd[3];
     uint8_t st0base = opDrive | (opSide << 2);
-    if (!ready(opDrive) || !disk[opDrive]->track(pcn[opDrive], opSide)) {
+    if (!ready(opDrive) || !disk[opDrive]->track(discTrack(opDrive), opSide)) {
         finish(0x48 | st0base, 0, 0, 0, 0, 0, opN);
         return;
     }
@@ -312,7 +359,7 @@ void Fdc765::formatTrack() {
 }
 
 void Fdc765::finishFormat() {
-    Disk::Track* t = disk[opDrive]->track(pcn[opDrive], opSide);
+    Disk::Track* t = disk[opDrive]->track(discTrack(opDrive), opSide);
     uint8_t filler = cmd[5];
     t->sectors.clear();
     t->filler = filler;

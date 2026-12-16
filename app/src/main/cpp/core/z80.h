@@ -15,6 +15,8 @@ public:
     // Opcode fetch (M1). The ZX81's video circuit uses it to read the
     // characters of the screen while feeding the processor a NOP.
     virtual uint8_t fetchOpcode(uint16_t addr) { return read(addr); }
+    // RETI (ED 4D) was executed: Z80 peripherals end their interrupt service.
+    virtual void reti() {}
 };
 
 class Z80 {

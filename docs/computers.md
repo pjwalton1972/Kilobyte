@@ -34,6 +34,71 @@ On the Spectrum 128's own menu and BASIC editor, the D-pad and stick work as the
 | Tapes | Real-time loading, fast-forwarded automatically; the CPC switches the tape motor itself |
 | Joystick | The built-in controls drive the CPC joystick port |
 
+## Amstrad PC1512
+
+| Feature | Status |
+|---|---|
+| Hardware | 8086 at 8 MHz with 512K; the 16K BIOS (V1); the MC146818 clock with its battery-backed NVR (the BIOS's settings, a 64K RAM disk as standard so GEM's start-up files find their C: drive); the 8259, 8253, 8237 and uPD765 shared with the IBM PC |
+| Video | The AMS40041: CGA's text and graphics modes, and 640 x 200 in 16 colours from four planes (plane write mask, read select, border) |
+| Keyboard and mouse | The Amstrad keyboard's codes, the joystick socket on the keyboard (Fire 77h-78h, directions 79h-7Ch) and the mouse buttons (7Dh, 7Eh); the mouse's counters at 78h and 7Ah |
+| Discs | Two 360K drives (`.IMG`); a hard disk (the HD10 or HD20 geometry, set up with FDISK and FORMAT C:/S) from Menu → Hard disk |
+| Tested | MS-DOS 3.2 (Amstrad's and Microsoft's), DOS Plus 1.2, GEM (the desktop, Calculator and the mouse) from Amstrad's discs, booting from a 20 MB hard disk |
+
+Hardware details follow MAME's BSD-licensed pc1512 and ams40041 drivers, read for reference; the code is new. ROM: `pc1512.rom` = 40044 and 40043 interleaved (16K) + the 40045 character ROM (8K), included with Amstrad's permission. Not yet: the 640K upgrade, the 8087, the serial and printer ports.
+
+## Amstrad PC1640
+
+| Feature | Status |
+|---|---|
+| Hardware | 8086 at 8 MHz with 640K; the 16K BIOS (V3.1, 1988); the same clock, NVR, keyboard, mouse, joystick and discs as the PC1512 |
+| Video | The IGA, Paradise's EGA chip, with its own BIOS at C0000h: EGA text and graphics in 640 x 350 from 64 colours, and the 200-line CGA-style modes; the switch settings read through 3C2h (an enhanced colour display) |
+| Option bits | The OPT bit and SW6-SW7 at 37Ah, which the BIOS uses to find its option switches |
+| Tested | MS-DOS 3.2 and GEM (the startup and desktop discs, in EGA colour) from Amstrad's PC1640 discs (47001-47004) |
+
+The IGA is the 486 PC's VGA in an EGA mode. Hardware details follow MAME's BSD-licensed pc1512 and pc1640_iga drivers, read for reference. ROM: `pc1640.rom` = 40044 and 40043 (the 88xx revision) interleaved (16K) + the IGA's 40100 BIOS (32K, © Paradise Systems and Amstrad). Not yet: the Hercules and CGA monitor switch settings, the 8087.
+
+## Amstrad PCW8256 and PCW8512
+
+| Feature | Status |
+|---|---|
+| Hardware | Z80 at about 3.4 MHz; 256K (8256) or 512K (8512) in 16K banks, in either paging mode; the 300 Hz timer; the beeper |
+| Video | 720 x 256 in green, each line found through the roller RAM, with scrolling, reverse video and the screen blanking |
+| Keyboard | The keyboard's state at 3FF0h-3FFFh of bank 3, sent every 10 ms with its ticker and the summary bytes games use; a Kempston joystick (port 9Fh) |
+| Discs | The uPD765 with its interrupt on INT or NMI, terminal count, and seeks and sector searches that take time; drive A 180K, and on the 8512 drive B (720K, 80 tracks, reading 180K discs by double-stepping); `.DSK`, `.TD0` and `.IMD` images |
+| Start-up | No ROM: the loader the printer controller feeds the Z80 (track 0 sector 1 to F000h, checked, run from F010h) is done by the emulator |
+| Tested | CP/M Plus 1.5 (its start-up script, DIR, PIP to M:, Mallard BASIC 1.29), LocoScript 1 (Disc Management, creating and editing a document), LocoScript 2 with its second disc in drive B, PAW, and 180K and CPC-format discs read from drive B |
+
+Hardware details follow MAME's BSD-licensed pcw driver, John Elliott's PCW hardware notes and his keyboard map, read for reference; the code is new. Not yet: the printer, the PCW9512, the serial and parallel interfaces.
+
+## Camputers Lynx 48K, 96K and 128K
+
+| Feature | Status |
+|---|---|
+| Hardware | Z80 at 4 MHz (6 MHz on the 128K); the banked RAM that writes go to several banks of at once; the 6845, its VSYNC the interrupt; the 6-bit DAC; ESC (BREAK) on the interrupt line |
+| Video | 256 x 248 in eight colours from the red, blue and green planes (and the alternate green), 512 x 248 on the 128K |
+| Tapes | `.TAP` (Pale and Jynx) turned back into the tape signal at the 48K's or the 128K's speed; LOAD or MLOAD typed for you |
+| Discs | The 96K and 128K: the FD1793 and the disc ROM (XROM, then EXT DIR, EXT LOAD or EXT BOOT); `.LDF` images of 200K or 800K |
+| Tested | BASIC on all three; Sketch Pad from tape; Lynx DOS 1.0 listing a disc on the 96K; CP/M 2.2 on the 128K (DIR) |
+
+Hardware details follow MAME's BSD-licensed camplynx driver and its tape and disc formats, read for reference; the code is new. ROM: `lynx.rom` = the 48K pair (lynx48-1, lynx48-2), the 96K's three (9646, 9645, 9644 padded), the 128K's three, and the disc ROM; Camputers no longer trades, so it is in personal builds only. Not yet: the printer, joysticks, writing tapes.
+
+## Grundy NewBrain
+
+| Feature | Status |
+|---|---|
+| Hardware | Z80 at 4 MHz with 32K; the three system ROMs (Issue 3, v1.91), seen only one at a time until the power-up circuit lets go; the 50 Hz clock interrupt |
+| COP420 | Its own processor, emulated (core/cop420.h): it scans the keyboard, drives the 16-character display and talks to the Z80 over its microbus with timed handshakes |
+| Video | The TV picture as the video circuit reads it from RAM: 40 or 80 columns of 8 x 10 or 8 x 8 characters, reverse video, graphics lines; the vacuum fluorescent display drawn above it as 16 fourteen-segment digits |
+| NewBrain A | The fourth model: no TV output, so the 16-character display (a window on the line the cursor is on) fills the screen |
+| Datapack and MicroPage | The fifth and sixth models, after the Despsoft NewBrain emulator's mapping: four sockets behind port 80h (bits 1-2 socket 0-2, bit 3 socket 3, 8K of RAM; bit 7 set an 8K chip at 8000h, clear a 16K chip with its second half at 6000h), socket 0 found by the ROM's start-up check at 8000h. MicroPage: its menu, HiSoft Devpac 3.2 (GENT runs), Typing Master, the terminal. Datapack: GFG's loader with Directory II and Chess 2; its devices work (device 13, the RAM, keeps data as the PI box's device 20 does) and OPEN#1,10 then LOAD#1 loads its menu program, which does not yet find the pack's catalogue |
+| PI box | The seventh model, from the NBUG PI box documentation: one EPROM socket (8K or 16K) and 8K of battery-backed RAM paged by the status register at ports 204-207 (D1-D0 00 EPROM, 11 RAM; D7 16K mode over 6000h-9FFFh); its PIO, CTC and ACIA answer as idle. The PI box EPROM's devices install themselves; device 20 (serial memory) keeps data in the RAM |
+| Discs | The third model: the EIM plus the disc controller, with its own Z80 (d417) and a uPD765 it polls, reaching the computer's memory through a window and the EIM's page registers, and d413 in page 8, which adds CP/M 2.2 to the paged system's menu and the disc drivers (devices 12-15) to BASIC. Two drives; TeleDisk (.td0), ImageDisk (.imd) and DSK images. Opening a disc picks this model and boots CP/M |
+| Expansion Interface Module | The second model: the EIM's 64K of RAM and its three ROMs, paged in 8K pages by its page registers, which start the paged system's menu (choose BASIC with NEW LINE, then about 10K more free); its CTC driving the two tones (an 800 or 308 kHz clock) and the DAC, mixed as the EIM does; the ADC answers at once with nothing on its inputs; the ACIA and the printer port are there but go nowhere |
+| Tapes | Tape files (the blocks as the COP writes them: `.bas`, `.dat`), or a ZIP of a tape's files with its `_dir.txt`, turned back into the tape signal (a lead-in; FSK bits, two short cycles for a 1 and one long for a 0; a start and stop bit per byte), played while the COP runs the motor; opening one types LOAD, then RUN, then NEW LINE after each later file |
+| Tested | NewBrain BASIC (PRINT, a FOR loop), the keyboard with SHIFT, the display showing the line being typed; SAVE and LOAD of its own program, and SAVEd files kept in the tape image (a ZIP like the ones it loads); all three versions of Cross Chase from tape, on both models; with the EIM, the paged system's menu, BASIC with 40,855 bytes free, tones from the CTC, save states; NewBrain CP/M 2.2 from the 200K, 400K and 800K system discs (DIR, STAT, STAT DSK:), EXIT back to the menu, BASIC SAVE and LOAD to disc, save states in CP/M |
+
+The only dump of the COP420's ROM (MAME's, marked bad) has a wrong bit in its command table; the emulator puts it right as the ROM loads (command A to 2C6h), without which the display never shows anything. Hardware details follow MAME's BSD-licensed newbrain driver and cop400 core, read for reference; the code is new. ROM: `newbrain.rom` = aben191, cdi3, ef iss 1, the character ROM, the COP's, then the EIM's e415-3, e416-3 and e417-2, then the disc controller's d413-2 and d417-2, then the Datapack's (DP3, Directory II, Chess 2) and the MicroPage's (Devpac 3, Typist, Microterm) sockets, 16K each, then the PI box's EPROM socket (PIBOX.ROM), 16K; Grundy no longer trades, so it is in personal builds only. Not yet: the EIM's serial and printer ports. (The NewBrain has no sound of its own; the EIM's tones are its sound.)
+
 ## Commodore 64
 
 | Feature | Status |
@@ -270,6 +335,30 @@ The ROM self-test passes and UNIX System V (Sys5.2r8) boots to single-user mode;
 | Blank disks | An empty `.IMD` is an unformatted disk: Drive B → New blank disk (File → Drive B on the desktop), then FORMAT :1 under LDOS |
 
 The device logic follows Fletto's MIT-licensed lobo_max80 emulator (github.com/fletto2/lobo_max80). Not yet: the SASI hard disk, the serial ports and printer, `.HFE` images.
+
+## Research Machines 380Z, LINK 480Z and Nimbus
+
+These three are new. With their real ROMs, the 380Z reaches COS 4.0B/M's prompt (B with no disc says "Disc not ready"), the 480Z reaches ROS 2.2B's menu (H lists the commands; B makes the MQ2 send the disc software over the serial link), and the Nimbus BIOS 1.32D starts, reads its configuration EEPROM through the 8031, sizes 960K and asks for an operating system, reading the floppy's boot sector by DMA. With discs, the 380Z boots CP/M 1.4B and 2.2C (reading, writing and saving back as .IMD), and the Nimbus boots MS-DOS 3.10 from the TOSEC Welcome Disk v3.00C (.FLP images are read too) to the Welcome menu and the A> prompt. The 480Z boots CP/M 2.2F through the MQ2 from all three 480Z discs (system, boot and Welcome), with the MQ2 telling single from double density on the disc the way the real drive does, and 40-track discs in 40-track drives (the IDC firmware steps in 45 and back to tell 40 from 80 tracks), so STAT, RML Extended BASIC 6.3B with its high-resolution graphics and the Welcome disc's menu and graphics demonstration all run.
+
+| Computer | Status |
+|---|---|
+| 380Z | Z80 (with the wait states), 56K, COS 4.0 at E000h with its start-up map, the VDU-80 (80/40 x 24, underline, dim, reverse, hardware scroll, 128 redefinable characters), the ASCII keyboard latch, the speaker, the front panel's single-step NMI, an FD1771 with two drives (5.25- or 8-inch single density; `.IMD` saved back as IMD, or plain sector images). ROM: `rm380z.rom` = COS 4.0B (4K) + the F600h extension (1K) + the 1C00h ROM (512 bytes) + the character generator (2K) |
+| LINK 480Z | Z80, 256K in four 16K windows, ROS 2.2 and BASIC on memory pages 0-2, text through the video ports, the HRG modes, the keyboard matrix interrupting through the CTC (with the 50 Hz repeat), a Z80 SIO, and the MQ2 dual drive on channel B: a second Z80 with its own CTC, SIO and FD1793, talking to the 480Z a character at a time. ROMs: `rm480z.rom` = the two 16K ROS ROMs + the 8K character generator; `rm480z-mq2.rom` = the MQ2's 8K IDC ROM |
+| Nimbus PC-186 | 80186 with its timers, DMA and interrupt controller (cascade mode), 1 MB, the Fujitsu video chip as MAME has it (640/320 x 250), a WD2793 with two 720K drives by DMA, the keyboard's scan codes on SIO channel A, the 8031 peripheral controller (a new MCS-51 core) with the 93C06 EEPROM, the AY-3-8910, the 6522. ROMs: `nimbus.rom` = SYS1 (32K) + SYS2 (32K); `nimbus-hexec.rom` (4K); `nimbus-eeprom.bin` (32 bytes, optional) |
+
+Hardware details follow MAME's BSD-licensed rm380z, rm480z, rm_mq2 and rmnimbus drivers, read for reference; the code is new. Not yet: cassettes, the 480Z's network (CHAIN), the Nimbus's SCSI hard disc, mouse and speech chip.
+
+## Osborne 1, Osborne Executive and Kaypro II
+
+The CP/M portables. The Osborne 1 (ROM 1.44) boots CP/M 2.2 from both the single-density (10 x 256) and the double-density (5 x 1024) discs of the TOSEC set into Osborne's HELP program; ESC gives the A> prompt. The Executive (ROM V1.2) runs its self-test, loads its font and boots CP/M 3 from its discs with the Osborne logo, and reads Osborne 1 discs in drive B. The Kaypro II (ROM 81-149C) boots "KAYPRO II 64k CP/M vers 2.2" to the A> prompt (`kpro-ii.td0` needs its damaged BDOS sector, track 0 sector 5, repaired; Kaypro '84 discs, which bank through port 14h, are for the later models). Discs are TeleDisk (`.TD0`), ImageDisk (`.IMD`) or plain images, saved back as `.IMD` with each track's density.
+
+| Computer | Status |
+|---|---|
+| Osborne 1 | Z80 at 4 MHz, 64K, the ROM and peripheral bank at 0000h-3FFFh with the flip-flops that bring it back on interrupts and raise the NMI for the reset button, the 52-column window on the 128 x 32 screen (horizontal and vertical scroll, highlight bit, underline), the keyboard matrix through the address bus, the beeper gated by the video timing, the MB8877 with two drives (single and double density), the video PIA's vertical blank interrupt. ROM: `osborne1.rom` = the 4K boot ROM + the 2K character generator |
+| Osborne Executive | Z80 at 4 MHz, 128K in two banks with the top 4K common, the 8K ROM with its "ROM RAM", the font RAM under the ROM, the 80 x 24 screen with highlight, underline, blink, the alternate font and inverse, the keyboard matrix through the port address, two 6821 PIAs (vertical blank, the FDC's interrupt), the MB8877, a Z80 SIO and a frame counter. ROM: `osbexec.rom` = the 8K V1.2 ROM |
+| Kaypro II | Z80 at 2.5 MHz, 64K with the ROM and 4K video RAM switched in by the system PIO, the 80 x 24 green screen (blinking characters), the FD1793 waking the halted CPU with an NMI for each byte, the keyboard on SIO channel B (and its beep), two Z80 PIOs. ROM: `kayproii.rom` = the boot ROM in a 4K slot (81-149C is 2K) + the 81-146 character generator |
+
+Hardware details follow MAME's BSD-licensed osborne1, osbexec and kaypro drivers, read for reference; the code is new. Not yet: the serial ports and printers, the Osborne's IEEE-488 port, the Kaypro 4 and the '84 models.
 
 ## Commodore 128
 

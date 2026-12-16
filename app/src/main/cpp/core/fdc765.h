@@ -45,6 +45,24 @@ public:
     void setMotor(bool on) { motor = on; }
     bool motorOn() const { return motor; }
 
+    // The INT line (the CPC leaves it unconnected; the PCW wires it to INT or
+    // NMI): a seek or recalibrate finished, a byte waiting in the execution
+    // phase (non-DMA mode), or a read, write or format's result waiting.
+    bool irq() const { return seekDone() >= 0 || (execWait <= 0 && (phase == EXEC_READ || phase == EXEC_WRITE || (phase == RESULT && execResult))); }
+    // Timed seeks (the PCW): a seek's interrupt comes after the head has moved,
+    // stepT CPU cycles a track; tick() moves time on. Untimed (the CPC), it is
+    // there at once.
+    void setStepTime(int t) { stepT = t; }
+    // An 80-track drive (the PCW8512's drive B): the head can go to track 79,
+    // and a 40-track disc's track n lies under tracks 2n and 2n + 1, so the
+    // BIOS double-steps for it. 0: the drive follows the disc.
+    void setDriveTracks(int drive, int t) { driveTracks[drive & 1] = t; }
+    void tick(int dt) { for (int i = 0; i < 4; i++) if (seekWait[i] > 0) seekWait[i] -= dt; if (execWait > 0) execWait -= dt; }
+    // the first drive whose seek or recalibrate has ended with its interrupt not yet sensed
+    int seekDone() const { for (int i = 0; i < 4; i++) if (intPending[i] && seekWait[i] <= 0) return i; return -1; }
+    // Terminal count: end a read or write early, as a normal finish.
+    void terminalCount();
+
     int cylinder(int drive) const { return pcn[drive & 1]; }
     void setCylinder(int drive, int c) { pcn[drive & 1] = c; }
 
@@ -56,8 +74,17 @@ private:
     size_t cmdLen = 0, resPos = 0, bufPos = 0;
     int pcn[2] = {0, 0};
     int idIndex[2] = {0, 0};
-    bool intPending = false;
-    uint8_t intSt0 = 0, intPcn = 0;
+    // each drive seeks on its own: its own time left, interrupt, ST0 and cylinder
+    bool intPending[4] = {};
+    bool execResult = false;
+    int stepT = 0, seekWait[4] = {}, execWait = 0;
+    int driveTracks[2] = {0, 0};
+    int discTrack(int d) const {
+        int c = pcn[d & 1];
+        return driveTracks[d & 1] >= 80 && disk[d & 1] && disk[d & 1]->tracks() <= 42 ? c / 2 : c;
+    }   // execWait: finding the sector
+    bool tcLate = false;            // a read or write's data all moved; TC may still come
+    uint8_t intSt0[4] = {}, intPcn[4] = {};
 
     // state of the read/write/format in progress
     int opDrive = 0, opSide = 0, opCyl = 0;

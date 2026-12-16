@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
+# RetroBeeb Server: .deb packages for PCs and VMs (amd64), 64-bit Raspberry
+# Pi OS (arm64) and 32-bit Raspberry Pi OS (armhf). Built on Debian 12 so
+# they install on Raspberry Pi OS from bookworm (Debian 12) on.
+name: Server
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", "app/src/main/assets/roms/**", "app/src/main/cpp/core/**", "app/src/main/cpp/machines/bbc/**", "app/src/main/cpp/machines/mdfs/**", ".github/workflows/server.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Runners: LINUX_RUNNER and ARM_RUNNER (repository variables) or GitHub's; ARM64 = off leaves arm64 out.
+        include: ${{ fromJSON(format('[{{"arch":"amd64","runner":{0}}},{{"arch":"armhf","runner":{0},"cross":"arm-linux-gnueabihf"}}{1}]', vars.LINUX_RUNNER || '"ubuntu-latest"', vars.ARM64 == 'off' && ' ' || format(',{{"arch":"arm64","runner":{0}}}', vars.ARM_RUNNER || '"ubuntu-24.04-arm"'))) }}
+    runs-on: ${{ matrix.runner }}
+    container: debian:bookworm
+    steps:
+      - name: Git
+        run: apt-get update -qq && apt-get install -y -qq git ca-certificates python3 >/dev/null
+      - name: Checkout
+        # (git itself: actions/checkout can't start git inside a container on some Docker setups)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .git && git init -q .      # (afresh: no settings left by an earlier job)
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$TOKEN"; }; f' \
+            fetch -q --depth 1 "https://github.com/${{ github.repository }}" "$GITHUB_SHA"
+          git checkout -q -f FETCH_HEAD
+          git clean -ffdxq
+      - name: Tools
+        run: |
+          apt-get update -qq
+          if [ -n "${{ matrix.cross }}" ]; then
+            dpkg --add-architecture armhf
+            apt-get update -qq
+            apt-get install -y -qq cmake make crossbuild-essential-armhf zlib1g-dev:armhf dpkg-dev curl >/dev/null
+          else
+            apt-get install -y -qq cmake make g++ zlib1g-dev dpkg-dev curl >/dev/null
+          fi
+      - name: Build
+        run: |
+          git config --global --add safe.directory "$PWD"
+          VERSION=$(sed -n 's/.*SERVER_VERSION "\([^"]*\)".*/\1/p' server/CMakeLists.txt)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [ -n "${{ matrix.cross }}" ]; then
+            cmake -S server -B build -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
+              -DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++ \
+              -DCMAKE_LIBRARY_ARCHITECTURE=arm-linux-gnueabihf
+          else
+            cmake -S server -B build -DCMAKE_BUILD_TYPE=Release
+          fi
+          cmake --build build -j4
+      - name: Test
+        if: matrix.cross == ''
+        run: |
+          ./build/retrobeeb-server --version
+          mkdir -p /tmp/data
+          ./build/retrobeeb-server --data /tmp/data --web 8099 &
+          PID=$!
+          sleep 3
+          curl -sf http://localhost:8099/api/whoami
+          curl -sf http://localhost:8099/ | grep -q "RetroBeeb"
+          kill $PID
+      - name: Package
+        run: |
+          STRIP=${{ matrix.cross && format('{0}-strip', matrix.cross) || 'strip' }} \
+            sh server/packaging/make-deb.sh build "$VERSION" ${{ matrix.arch }} out
+          dpkg-deb -I out/*.deb | head -5
+      - name: Onto the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/retrobeeb/release-upload.py "server-v$VERSION" --target "$GITHUB_SHA" out/*.deb
+      - name: Give the workspace back
+        # (the container works as root: the runner's own user must be able to clear it for the next job)
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
+
+  release:
+    needs: build
+    runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '"ubuntu-latest"') }}
+    container: ubuntu:24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Tools
+        run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q git ca-certificates python3
+      - name: Checkout
+        # (git itself: actions/checkout can't start git inside a container on some Docker setups)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .git && git init -q .      # (afresh: no settings left by an earlier job)
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$TOKEN"; }; f' \
+            fetch -q --depth 1 "https://github.com/${{ github.repository }}" "$GITHUB_SHA"
+          git checkout -q -f FETCH_HEAD
+          git clean -ffdxq
+      - name: Release
+        # (each build put its package on the release itself; this writes its notes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/.*SERVER_VERSION "\([^"]*\)".*/\1/p' server/CMakeLists.txt)
+          python3 tools/retrobeeb/release-upload.py "server-v$VERSION" --title "RetroBeeb Server $VERSION" --notes-file server/RELEASE.md
+      - name: Give the workspace back
+        # (the container works as root: the runner's own user must be able to clear it for the next job)
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
+

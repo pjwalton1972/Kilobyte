@@ -41,6 +41,9 @@ private:
     std::deque<Outgoing> outq;
     enum { TX_IDLE, TX_SCOUT, TX_DATA } txState = TX_IDLE;
     int txTimer = 0, txTries = 0, txGap = 0;
+    // Acknowledgements wait a moment, as a real server takes time to answer
+    // (clients set up Tube transfers in that time).
+    std::deque<std::pair<int, std::vector<uint8_t>>> later;
     void send(const std::vector<uint8_t>& f) { Econet::net().transmit(this, f); }
     void startTx();
     void reply(uint8_t stn, uint8_t port, uint8_t ctrl, const std::vector<uint8_t>& data) { outq.push_back({stn, ctrl, port, data}); }

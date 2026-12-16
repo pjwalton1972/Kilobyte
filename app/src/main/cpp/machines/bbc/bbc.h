@@ -5,6 +5,7 @@
 // uPD7002 ADC (analogue joysticks), 6850 ACIA + serial ULA (UEF tapes) and an
 // Acorn 1770 disc interface (SSD / DSD disc images) with DFS.
 #pragma once
+#include <functional>
 #include "../../core/machine.h"
 #include "../../core/m6502.h"
 #include "../../core/via6522.h"
@@ -12,6 +13,11 @@
 #include "../../core/state.h"
 #include "acornscsi.h"
 #include "../../core/mc6854.h"
+#include "../../core/tube.h"
+#include "../../core/teletext.h"
+#include "i8271.h"
+#include "music5000.h"
+#include "../../core/torchz80.h"
 #include <string>
 #include <vector>
 
@@ -23,7 +29,7 @@ public:
     // then for the Master 128: MOS 3.20 (128K: the MOS and ROMs 9-15) and its default CMOS (64).
     Bbc(const uint8_t* roms, size_t romLen);
     ~Bbc() override { Econet::net().detach(&adlc); }
-    static constexpr int MODEL_B = 1, MODEL_MASTER = 128;
+    static constexpr int MODEL_B = 1, MODEL_A = 2, MODEL_BPLUS = 3, MODEL_BPLUS128 = 4, MODEL_ACW = 5, MODEL_TORCH = 6, MODEL_MASTER = 128, MODEL_COMPACT = 129;
 
     static constexpr int W = 768, H = 272;
     void displayArea(int* r) const override { r[0] = 64; r[1] = 8; r[2] = 640; r[3] = 256; }
@@ -64,11 +70,16 @@ public:
     void write(uint16_t a, uint8_t v) override;
 
     // test access
-    uint8_t peek(uint16_t a) { return a < 0x8000 ? ram[a] : memRead(a); }
-    void poke(uint16_t a, uint8_t v) { if (a < 0x8000) ram[a] = v; }
+    const uint8_t* eepromForTest() const { return eeprom; }
+    uint8_t peek(uint16_t a) { return a < 0x8000 ? ram[a & ramMask] : memRead(a); }
+    void poke(uint16_t a, uint8_t v) { if (a < 0x8000) ram[a & ramMask] = v; }
     uint16_t pcForTest() const { return cpu.PC; }
     uint64_t cyclesForTest() const { return cycles; }
     void typeForTest(const std::string& s) { typeQueue += s; }
+    bool typingForTest() const { return !typeQueue.empty(); }
+    // A printer on the parallel port: each byte the BBC prints (none if unset,
+    // as with no printer plugged in).
+    std::function<void(uint8_t)> printer;
     // Type this in once the machine has started (a frame count from now).
     void typeLater(const std::string& s, int frames) { typeQueue += s; typeAtFrame = frameCount + uint32_t(frames); }
     const uint8_t* crtcForTest() const { return crtc; }
@@ -80,6 +91,12 @@ private:
     uint8_t ram[0x8000];
     uint8_t os[0x4000];
     std::vector<uint8_t> romSlot[16];
+    // The user's sideways ROMs put in a socket they chose (ahead of the built-in
+    // ones there), and ROM images loaded into sideways RAM banks, put back at power-on.
+    std::vector<uint8_t> userRom[16], swImage[16];
+    bool swOn = false;                  // Model A, B and B+: 64K of sideways RAM in banks 4-7
+    int nextSocket = -1;                // (OPT_ROM_SOCKET)
+    int swBank(int b) const;            // the sideways RAM bank's index in swram, or -1
     uint8_t romSel = 0;
     bool dfsFitted = true;              // the disc ROM is fitted (off for tapes, so PAGE is &E00)
     uint8_t ttxFont[3 * 96 * 160];
@@ -114,17 +131,88 @@ private:
     void econetPower();
 public:
     Mc6854 adlc;
+    // The 6502 Second Processor, on the Tube at &FEE0 (Model B and Master).
+    Tube tube;
+    // Acorn's Teletext Adapter on the 1 MHz bus (option OPT_TELETEXT), with
+    // its ATS ROM in sideways slot 0 (the Master's bank 0) while it's fitted.
+    TeletextAdapter ttx;
+    std::vector<uint8_t> ats;
+    // The original disc interface: the Intel 8271 with Acorn's DFS for it
+    // (0.90, 0.98 or 1.20), on the Model A and B when chosen.
+    std::vector<uint8_t> dfs8271;
+    I8271 fdc8271;
+    Music5000 m5000;
+    bool want8271 = false;
+    bool on8271() const { return want8271 && !dfs8271.empty() && !master && !bplus && !acw; }
+    bool atsOn() const { return ttx.fitted && ats.size() == 0x4000; }
+    bool tubeOn = false;
+    // The second processor: 0 none, 1 the 6502, 2 the 32016, 3 the Z80, 4 the Torch, 5 the 80186. The Cambridge
+    // Workstation always has its 32016; the Compact has no Tube.
+    int copro = 0, userCopro = 0;
+    // The Torch Z80 Communicator (copro 4): its own board on the Tube
+    // connector, driven by Torch's MCP ROM in the BBC (bank 15, BASIC moving to 11; 3 on the Master).
+    TorchZ80 torch;
+    bool torchOn = false;
+    std::vector<uint8_t> mcpB, mcpBplus, mcpMaster;
+    // (The Model B here has the 1770 disc upgrade, as the B+ has: the B+'s MCP
+    // drives it; MCP ABL is for the B's original 8271.)
+    const std::vector<uint8_t>& mcp() const { return master ? mcpMaster : !mcpBplus.empty() ? mcpBplus : mcpB; }
+    bool hasTorch() const { return torch.hasRom() && mcp().size() >= 0x4000; }
+    // SJ Research's ZNOS (freeware) runs the Z80 on Econet: fitted in bank 13
+    // (10 when ADFS is there; 2 on the Master) while the Z80 Second Processor
+    // and Econet are both on.
+    bool adfsFitted() const { return hd.present() || discAdfs || acw; }
+    std::vector<uint8_t> znos;
+    bool znosOn() const { return copro == 3 && econetStation && znos.size() >= 0x4000; }
+    // This BBC keeps the virtual wire's time as it runs (one machine should:
+    // RetroBeeb Server runs several).
+    bool keepsNetTime = true;
 private:
 
     // ---- BBC Master 128
     bool master = false;
+    int model = MODEL_B;
+    // The B+: MOS 2.00, 20K of shadow screen RAM (lynne) that the display and
+    // the MOS's screen code in &C000-&DFFF use when &FE34 bit 7 is set, 12K
+    // of private RAM at &8000-&AFFF when ROMSEL bit 7 is, and on the B+ 128
+    // sideways RAM in banks 0, 1, 12 and 13.
+    // The Master Compact: a Master 128 without the Tube or the clock chip,
+    // and Econet only with its add-on module; MOS 5.10 with ADFS 2.10, BASIC and UTILS in banks 13-15; its
+    // settings in a PCD8572 EEPROM on the System VIA's PB4 (data) and PB5
+    // (clock), I2C; a digital joystick on the user port.
+    bool compact = false, hasCompact = false;
+    uint8_t mos510[0x4000];
+    std::vector<uint8_t> compactRom[16];
+    uint8_t eeprom[128];
+    struct I2c { bool scl = true, sda = true, out = true; int state = 0, bits = 0; uint8_t shift = 0, addr = 0; bool reading = false; } i2c;
+    void i2cUpdate();
+    bool bplus = false, hasBplus = false;
+    uint8_t mosBplus[0x4000];
+    // The Acorn Cambridge Workstation (the ABC 210 relaunched): the Business
+    // Computer's B+ main board and its MOS 2.00 as the I/O processor, a 32016
+    // with 4MB at 8 MHz running Panos, a Winchester and an ADFS floppy.
+    bool acw = false, hasAcw = false;
+    // The Torch CF240: a Model B with Torch's Z80 card built in, starting CPN from its MCP.
+    bool torchModel = false;
+    uint8_t mosAbc[0x4000];
+    void applyCopro();
+    bool discFromImd = false;
+    static bool imdToRaw(const uint8_t* d, size_t n, std::vector<uint8_t>& out, std::string& kind);
+    uint8_t bpRam[0x3000];
+    uint8_t bpShadow = 0;
+    bool bpShadowCpu() const { return (bpShadow & 0x80) && cpu.PC >= 0xC000 && cpu.PC < 0xE000; }
+    int bpSwram(int bank) const {
+        if (model != MODEL_BPLUS128) return -1;
+        return bank == 0 ? 0 : bank == 1 ? 1 : bank == 12 ? 2 : bank == 13 ? 3 : -1;
+    }
+    uint16_t ramMask = 0x7FFF;          // the Model A has 16K: &4000-&7FFF is the same RAM again
     bool hasMaster = false;
     uint8_t mos320[0x4000];
     std::vector<uint8_t> masterRom[16];     // ROMs 9-15 from the MOS 3.20 image
     uint8_t lynne[0x5000];                  // shadow screen RAM, &3000-&7FFF
     uint8_t andy[0x1000];                   // private RAM at &8000-&8FFF
     uint8_t hazel[0x2000];                  // filing system RAM at &C000-&DFFF
-    uint8_t swram[4][0x4000];               // sideways RAM, banks 4-7
+    uint8_t swram[4][0x4000];               // sideways RAM: banks 4-7 (Master, Compact, a Model B's board); the B+ 128's 0, 1, 12, 13
     uint8_t acccon = 0;
     uint8_t cmos[64], cmosDefault[64];
     int cmosAddr = 0;
@@ -132,7 +220,10 @@ private:
     bool shadowCpu() const {
         return (acccon & 4) || ((acccon & 2) && cpu.PC >= 0xC000 && cpu.PC < 0xE000);
     }
-    uint8_t vram(uint16_t a) const { return (master && (acccon & 1) && a >= 0x3000) ? lynne[a - 0x3000] : ram[a]; }
+    uint8_t vram(uint16_t a) const {
+        if (a >= 0x3000 && ((master && (acccon & 1)) || (bplus && (bpShadow & 0x80)))) return lynne[a - 0x3000];
+        return ram[a & ramMask];
+    }
     uint8_t masterRead(uint16_t a);
     void masterWrite(uint16_t a, uint8_t v);
     uint8_t cmosRead(int reg) const;
@@ -151,6 +242,13 @@ private:
     void sysViaWritten(int reg);
     void updateSlowBus();
     bool keyDown(int row, int col) const;
+    void setModel(int m) {
+        model = m; compact = m == MODEL_COMPACT; master = m == MODEL_MASTER || compact;
+        acw = m == MODEL_ACW;
+        torchModel = m == MODEL_TORCH;
+        bplus = m == MODEL_BPLUS || m == MODEL_BPLUS128 || acw;
+        ramMask = m == MODEL_A ? 0x3FFF : 0x7FFF;
+    }
 
     // CRTC 6845 and video ULA
     uint8_t crtcAddr = 0, crtc[18] = {0};
@@ -220,6 +318,7 @@ private:
     // Acorn 1770 disc interface
     std::vector<uint8_t> disc;
     bool discDouble = false, discModified = false;
+    bool discAdfs = false;            // an ADFS disc (.adf, .adl): double density, 16 sectors a track
     uint8_t fdcCtrl = 0, fdcStatus = 0, fdcTrack = 0, fdcSector = 0, fdcData = 0, fdcCmd = 0;
     uint8_t headTrack = 0;
     int stepDir = 1;

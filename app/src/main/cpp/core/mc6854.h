@@ -22,7 +22,10 @@ class Mc6854 : public EconetStation {
 public:
     // Cycles (2 MHz) per byte on the wire, and the gap before a frame that
     // arrives is heard (the other station turning its line round).
-    static constexpr int BYTE = 64, TURNAROUND = 400, FLAG_FILL = 30000;
+    static constexpr int BYTE = 64, TURNAROUND = 400;
+    // How long the line stays flag-filled after a frame (tests that run
+    // computers a whole frame at a time lengthen it).
+    static inline int FLAG_FILL = 30000;
 
     uint8_t station = 0;           // our station number (0 = off the network)
 

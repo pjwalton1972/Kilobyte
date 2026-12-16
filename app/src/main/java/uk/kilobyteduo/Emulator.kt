@@ -146,6 +146,9 @@ class Emulator(rom: ByteArray, machineId: Int) {
     val hardDiskModified: Boolean get() = getOption(NativeMachine.OPT_HD_MODIFIED) == 1
     fun takeHardDisk(): ByteArray = locked { NativeMachine.nPcTakeHardDisk(handle) }
     fun removeHardDisk() = locked { NativeMachine.nPcRemoveHardDisk(handle) }
+    /** Battery-backed settings memory (the PC1512's NVR), or empty. */
+    fun nonVolatile(): ByteArray = locked { NativeMachine.nNonVolatile(handle) }
+    fun setNonVolatile(data: ByteArray) = locked { NativeMachine.nSetNonVolatile(handle, data) }
     /** Plexus: the machine reads its hard disk file itself; 0 = done. */
     fun attachHardDiskFile(path: String): Int = locked { NativeMachine.nAttachHardDiskFile(handle, path) }
     /** Plexus: write the changed parts of the hard disk back into its file; 0 = done. */

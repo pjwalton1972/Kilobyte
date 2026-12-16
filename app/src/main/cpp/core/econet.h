@@ -13,6 +13,8 @@ struct EconetStation {
     virtual ~EconetStation() = default;
     virtual uint8_t econetId() const = 0;                       // 0 = not listening
     virtual void econetReceive(const std::vector<uint8_t>& frame) = 0;
+    // The same, knowing which station sent it (for stations that care).
+    virtual void econetReceiveFrom(EconetStation* from, const std::vector<uint8_t>& frame) { (void)from; econetReceive(frame); }
     // Network time passing, in 2 MHz cycles, for stations without a clock of their own.
     virtual void econetTick(int cycles) { (void)cycles; }
     virtual bool selfClocked() const { return true; }

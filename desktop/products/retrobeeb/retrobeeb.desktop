@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RetroBeeb
+GenericName=BBC Micro emulator
+Comment=The BBC Micro and Acorn's BBC computers
+Exec=RetroBeeb %f
+Icon=retrobeeb
+Terminal=false
+Categories=Game;Emulator;

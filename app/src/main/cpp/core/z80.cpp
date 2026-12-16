@@ -401,7 +401,7 @@ int Z80::execED() {
             return 20;
         }
         case 4: { uint8_t v = A; A = 0; alu(2, v); return 8; }
-        case 5: iff1 = iff2; PC = pop(); WZ = PC; return 14;
+        case 5: iff1 = iff2; PC = pop(); WZ = PC; if (y == 1) bus->reti(); return 14;
         case 6: { static const uint8_t ims[8] = {0, 0, 1, 2, 0, 0, 1, 2}; im = ims[y]; return 8; }
         case 7:
             switch (y) {

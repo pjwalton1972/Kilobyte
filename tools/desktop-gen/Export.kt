@@ -54,8 +54,8 @@ fun main(args: Array<String>) {
     val profs = ArrayList<String>()
     for (p in Machines.all) {
         val f = p.family.replace(Regex("[^a-z0-9]"), "_")
-        out.append("static const char* const ${f}_roms[] = {${p.roms.joinToString(", ") { q(it) }}, nullptr};\n")
-        out.append("static const char* const ${f}_types[] = {${p.fileTypes.sorted().joinToString(", ") { q(it) }}, nullptr};\n")
+        out.append("static const char* const ${f}_roms[] = {${(p.roms.map { q(it) } + "nullptr").joinToString(", ")}};\n")
+        out.append("static const char* const ${f}_types[] = {${(p.fileTypes.sorted().map { q(it) } + "nullptr").joinToString(", ")}};\n")
         out.append("static const GenModel ${f}_models[] = {\n")
         for (m in p.models) out.append("    {${m.id}, ${q(m.name)}, ${q(m.description)}},\n")
         out.append("    {0, nullptr, nullptr}};\n")

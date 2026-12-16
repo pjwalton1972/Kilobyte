@@ -14,10 +14,15 @@
 #include "core/machine.h"
 #include "core/media.h"
 #include "core/netservices.h"
+#include "core/teletext.h"
 #include "machines/max80/max80.h"
 #include "machines/pet/pet.h"
 #include "detect.h"
+#ifdef KB_RETROBEEB
+#include "../products/retrobeeb/icon_gen.h"
+#else
 #include "gen/icon_gen.h"
+#endif
 #include "harddisk.h"
 #include "keymap.h"
 #include "menu.h"
@@ -139,6 +144,7 @@ static const AppLook LOOKS[] = {
     {"Home Computer Beige", true, 0xE6DCC6, 0x8A4B14, 0x2B2118, 0x5E4E3C, 0xD3C7AC, 0xEFE7D4},
     {"Green Screen", false, 0x071207, 0x57FF7A, 0x57FF7A, 0x2FB04A, 0x040A04, 0x0E2A12},
     {"Amber Screen", false, 0x140C02, 0xFFB000, 0xFFB000, 0xB87C00, 0x0C0701, 0x2E1D04},
+    {"BBC Micro", true, 0xECE4D2, 0xC23B22, 0x1E1A16, 0x5E554A, 0xD9CFB8, 0xF6F1E6},
 };
 
 static void applyLook(int i) {
@@ -213,12 +219,17 @@ private:
     std::vector<std::string> sidewaysRoms();
     void applySidewaysRoms();
     void addSidewaysRom(const std::string& path);
+    std::string socketName(int s);
     void installEconetZip(const std::string& path);
     // resuming the last game: its file and the computer's state when the app closed
     std::string gamePath;
     int playFrames = 0;                 // frames since the game was loaded
     bool saveScreen(const std::string& path);
     void saveSession();
+    // Battery-backed settings (the PC1512's NVR), kept per computer between runs.
+    std::string nonVolatilePath() { std::string d = prefDir + "nvram/"; SDL_CreateDirectory(d.c_str()); return d + prof->family + ".bin"; }
+    void saveNonVolatile() { if (m && prof) { Bytes d = m->nonVolatile(); if (!d.empty()) writeFileAtomic(nonVolatilePath(), d); } }
+    void loadNonVolatile() { Bytes d; if (m && prof && readFile(nonVolatilePath(), d)) m->setNonVolatile(d.data(), d.size()); }
     void resumeSession();
     // the PC's turbo switch: the processor's speed for each model (0 = its own)
     int turboKhz() { return settings.geti("cpuKhz_pc_" + std::to_string(model), 0); }
@@ -310,6 +321,8 @@ private:
     // Econet: the module, the built-in file server, AUN, the E-Net and MDFS servers
     bool mdfsUtility = false;
     std::string enetRunning, mdfsRunningKey;
+    bool showTtx = false;
+    char ttxServer[256] = "";
     bool showAun = false, showMdfsTerm = false, showEnetNew = false;
     char aunHosts[2048] = "";
     int aunPort = 32768;
@@ -321,6 +334,7 @@ private:
     bool enetOn();
     bool mdfsOn();
     void applyEconet();
+    void applyTeletext();
     void startMdfs(bool utility);
     void newEnetDisk(int mb, const std::string& pass);
     void newMdfsHd(int mb);
@@ -348,6 +362,7 @@ private:
     void switchTo(const GenProfile* p, int mdl);
     void restart() { if (prof) { const GenProfile* p = prof; prof = nullptr; switchTo(p, model); } }
     void applyOptions();
+    void installIncludedDiscs();
     void openData(const std::string& name, const Bytes& data, const std::string& sourcePath);
     void writeBackDisk(bool force);
     void flushHardDisk();
@@ -419,10 +434,21 @@ private:
 
 // The user's own copy, else the one built into the app, else a free
 // replacement; a missing ROM becomes zeros of its usual size.
+// A ROM file of another size than its place is made to fit, so the ROMs after
+// it stay where they belong: a smaller one that divides the size is repeated
+// (an 8K DFS in a 16K socket), anything else is padded or cut.
+static Bytes fitRom(const std::string& name, Bytes b) {
+    size_t size = size_t(romSize(name));
+    if (!size || b.empty() || b.size() == size) return b;
+    if (b.size() < size && size % b.size() == 0) { Bytes r(size); for (size_t i = 0; i < size; i++) r[i] = b[i % b.size()]; return r; }
+    b.resize(size, 0);
+    return b;
+}
+
 Bytes App::romFile(const std::string& name, bool& found) {
     Bytes b;
     found = true;
-    if (readFile(userRomDir + name, b)) return b;
+    if (readFile(userRomDir + name, b)) return fitRom(name, b);
     // the C64's free Open ROMs, when chosen over the built-in Commodore ones
     bool openRoms = settings.geti("c64FreeRoms", 0) && (name == "c64-basic.rom" || name == "c64-kernal.rom" || name == "c64-chargen.rom");
     if (openRoms && freeRom(name) && (readFile(userRomDir + freeRom(name), b) || readFile(bundleDir + "roms/" + freeRom(name), b))) return b;
@@ -479,6 +505,19 @@ void App::downloadFree(std::vector<std::string> files, bool useOpenRoms) {
 // ROMs only some models use: missing ones matter only on those models.
 static bool romUsedBy(const std::string& fam, int mdl, const std::string& name) {
     if (fam == "spectrum" && (name == "spectrum-pentagon.rom" || name == "spectrum-trdos.rom")) return mdl == 5;   // Pentagon 128
+    if (fam == "bbc") {
+        // what each model needs to start; the rest (Teletext, ADFS, networks,
+        // second processors, other models') only once that's chosen
+        static const char* modelB[] = {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", nullptr};
+        static const char* bplus[] = {"bbcbplus-mos200.rom", "bbc-basic2.rom", "bbc-dfs226.rom", nullptr};
+        static const char* master[] = {"bbcmaster-mos320.rom", nullptr};
+        static const char* compact[] = {"bbcmc-mos510.rom", nullptr};
+        static const char* torch[] = {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbctorch-cccp102.rom", "bbctorch-mcp121abw.rom", nullptr};
+        static const char* acw[] = {"bbc-pandora200.rom", "bbcabc-mos200.rom", nullptr};
+        const char** need = mdl == 3 || mdl == 4 ? bplus : mdl == 128 ? master : mdl == 129 ? compact : mdl == 6 ? torch : mdl == 5 ? acw : modelB;
+        for (const char** n = need; *n; n++) if (name == *n) return true;
+        return false;
+    }
     return true;
 }
 
@@ -514,6 +553,20 @@ void App::applyOptions() {
     m->setOption(OPT_JOY_PORT, settings.geti("joyPort", 2));
     m->setOption(OPT_TRUE_DRIVE, settings.geti("trueDrive", 1));
     if (fam == "amiga") m->setOption(OPT_SECOND_DRIVE, settings.geti("amigaDf1", 1));
+    if (fam == "bbc") m->setOption(OPT_SECOND_PROCESSOR, settings.geti("bbcCopro", settings.geti("bbcTube", 0)));
+    if (fam == "bbc") m->setOption(OPT_SIDEWAYS_RAM, settings.geti("bbcSidewaysRam", 0));
+    if (fam == "bbc") m->setOption(OPT_FDC_8271, settings.geti("bbc8271", 0));
+    if (fam == "bbc") m->setOption(OPT_MUSIC5000, settings.geti("bbcMusic5000", 0));
+    if (fam == "bbc") { m->setOption(OPT_TELETEXT, settings.geti("bbcTeletext", 0)); applyTeletext(); }
+}
+
+// The Teletext Adapter's live source: a packet server, channel n on port+n.
+void App::applyTeletext() {
+    std::string s = settings.get("teletextServer");
+    if (!settings.geti("bbcTeletext", 0) || s.empty()) { teletext::setServer("", 0); return; }
+    size_t c = s.rfind(':');
+    int port = c != std::string::npos ? atoi(s.c_str() + c + 1) : 19761;
+    teletext::setServer(c != std::string::npos ? s.substr(0, c) : s, port > 0 ? port : 19761);
 }
 
 void App::switchTo(const GenProfile* p, int mdl) {
@@ -535,9 +588,11 @@ void App::switchTo(const GenProfile* p, int mdl) {
         for (bool& h : padHeld) h = false;
         padMouseButtons = 0;
         flushHardDisk();
+        saveNonVolatile();
         delete m;
         m = createMachine(p->nativeId, romsFor(p));
         prof = p;
+        loadNonVolatile();
         hardDiskPath.clear();
         hdWhole = false;
         settings.set("family", p->family);
@@ -565,7 +620,7 @@ void App::switchTo(const GenProfile* p, int mdl) {
         toastUntil = SDL_GetTicks() + 10000;
     }
     settings.seti("model_" + std::string(p->family), mdl);
-    std::string title = std::string("Kilobyte - ") + findModel(p, mdl)->name;
+    std::string title = std::string(APP_NAME " - ") + findModel(p, mdl)->name;
     SDL_SetWindowTitle(win, title.c_str());
     frameDebt = 0;
     if (audio) SDL_ClearAudioStream(audio);
@@ -681,6 +736,7 @@ void App::installEconetZip(const std::string& path) {
 // When the app closes with a game in, its state is kept, and File > Resume
 // puts the computer back exactly where it was.
 void App::saveSession() {
+    saveNonVolatile();
     if (!m || gamePath.empty()) return;
     Bytes s = m->saveState();
     if (s.empty()) return;
@@ -713,25 +769,49 @@ std::vector<std::string> App::sidewaysRoms() {
     return out;
 }
 
-// Fit them into the free sockets (highest first), then start again so the OS finds them.
+// The banks that are RAM on the BBC as it is now.
+static bool ramBank(Machine* m, int model, int s) {
+    if (model == 128 || model == 129) return s >= 4 && s <= 7;
+    if (model == 4) return s == 0 || s == 1 || s == 12 || s == 13;
+    return m->getOption(OPT_SIDEWAYS_RAM) == 1 && s >= 4 && s <= 7;
+}
+
+std::string App::socketName(int s) {
+    if (s < 0) return "the highest free socket";
+    if (ramBank(m, model, s)) return "sideways RAM bank " + std::to_string(s);
+    bool master = model == 128 || model == 129;
+    const char* what = master ? (s >= 9 ? " (the Master's own ROMs)" : s == 8 ? " (the network ROM)" : "")
+        : s == 15 ? " (BASIC)" : s == 14 ? " (the DFS)" : s == 13 ? " (ADFS, with a hard disc)" : s == 12 ? " (the network ROM, with Econet)" : "";
+    return "socket " + std::to_string(s) + what;
+}
+
+// The ones switched on: those given a socket first (a RAM bank takes the ROM's
+// image), the rest in the highest free sockets; then start again so the OS finds them.
 void App::applySidewaysRoms() {
     if (std::string(prof->family) != "bbc") return;
     auto roms = sidewaysRoms();
-    if (roms.empty()) return;
-    for (auto& r : roms) {
-        Bytes b;
-        std::string err;
-        if (readFile(sidewaysDir() + r, b) && !m->load(b.data(), b.size(), "rom", false, err)) toast(r.substr(4) + ": " + err);
-    }
-    m->reset();
+    bool any = false;
+    for (int pass = 0; pass < 2; pass++)
+        for (auto& r : roms) {
+            int sock = settings.geti("swSock_" + r, -1);
+            if (!settings.geti("swOn_" + r, 1) || (sock >= 0) != (pass == 0)) continue;
+            Bytes b;
+            std::string err;
+            m->setOption(OPT_ROM_SOCKET, sock);
+            if (readFile(sidewaysDir() + r, b) && !m->load(b.data(), b.size(), "rom", false, err)) toast(r.substr(4) + ": " + err);
+            any = true;
+        }
+    if (any) m->reset();
 }
 
 void App::addSidewaysRom(const std::string& path) {
     Bytes b;
     if (!readFile(path, b)) { toast("Couldn't read " + baseName(path)); return; }
     if (b.size() != 8192 && b.size() != 16384) { toast(baseName(path) + " isn't an 8K or 16K ROM"); return; }
-    char pre[8];
-    snprintf(pre, sizeof pre, "%03d-", int(sidewaysRoms().size()));
+    int n = 0;
+    for (auto& r : sidewaysRoms()) n = std::max(n, atoi(r.c_str()) + 1);
+    char pre[16];
+    snprintf(pre, sizeof pre, "%03d-", n);
     if (!writeFileAtomic(sidewaysDir() + pre + baseName(path), b)) { toast("Couldn't keep " + baseName(path)); return; }
     restart();
     toast("The BBC restarted with " + std::to_string(sidewaysRoms().size()) + " sideways ROM(s)");
@@ -797,7 +877,7 @@ void App::showDiskContents() {
     media::Catalog c;
     bool ok = !now.empty() && media::readCatalog(prof->family, model, now, c);
     if (!ok && !loadedDisk.empty()) ok = media::readCatalog(prof->family, model, loadedDisk, c);
-    if (!ok) { toast("Kilobyte can't read the directory of this kind of disk"); return; }
+    if (!ok) { toast(APP_NAME " can't read the directory of this kind of disk"); return; }
     if (c.entries.empty()) { toast("The disk " + c.title + (c.title.empty() ? "" : " ") + "is empty"); return; }
     catalog = std::move(c);
     showCatalog = true;
@@ -830,12 +910,39 @@ void App::flushHardDisk() {
 }
 
 // Kilobyte's own folder in Documents, for new disk images.
+// The discs (and the odd ROM) that come with the app, in its discs folder:
+// copied once into "Included discs" in the BBC's games folder, where the
+// library shows them; files already there are left alone (a disc written
+// to keeps its changes).
+void App::installIncludedDiscs() {
+    if (settings.get("includedDiscs") == KILOBYTE_VERSION) return;
+    std::vector<std::string> names;
+    std::string src = bundleDir + "discs/";
+    SDL_EnumerateDirectory(src.c_str(), [](void* ud, const char*, const char* name) -> SDL_EnumerationResult {
+        if (name[0] != '.') static_cast<std::vector<std::string>*>(ud)->push_back(name);
+        return SDL_ENUM_CONTINUE;
+    }, &names);
+    if (names.empty()) return;
+    std::string dir = library.folderFor("bbc");
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += "/";
+    dir += "Included discs/";
+    SDL_CreateDirectory(dir.c_str());
+    int n = 0;
+    for (auto& name : names) {
+        Bytes b;
+        if (SDL_GetPathInfo((dir + name).c_str(), nullptr)) continue;
+        if (readFile(src + name, b) && writeFileAtomic(dir + name, b)) n++;
+    }
+    settings.set("includedDiscs", KILOBYTE_VERSION);
+    if (n) toast(std::to_string(n) + " included disc" + (n == 1 ? "" : "s") + " put in " + dir);
+}
+
 std::string App::documentsDir(const std::string& sub) {
     const char* d = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
 #ifdef KB_IOS
     std::string dir = std::string(d ? d : prefDir.c_str()) + sub + "/";
 #else
-    std::string dir = std::string(d ? d : prefDir.c_str()) + "Kilobyte/" + sub + "/";
+    std::string dir = std::string(d ? d : prefDir.c_str()) + APP_NAME "/" + sub + "/";
 #endif
     SDL_CreateDirectory(dir.c_str());
     return dir;
@@ -991,6 +1098,15 @@ void App::openPath(const std::string& path) {
     if (ext == "zip") {
         std::vector<ZipEntry> files;
         if (!readZip(data, files)) { toast(baseName(path) + " isn't a ZIP this can read"); return; }
+        // a NewBrain tape kept as its files and their order (_dir.txt): the computer takes the whole ZIP
+        bool nbDir = false, nbFiles = false;
+        for (auto& e : files) { std::string n = baseName(e.name); for (auto& ch : n) ch = char(tolower(uint8_t(ch))); if (n == "_dir.txt") nbDir = true; else if (extOf(n) == "bas" || extOf(n) == "dat") nbFiles = true; }
+        if (nbDir && nbFiles) {
+            std::string stem = baseName(path); size_t dot = stem.rfind('.'); if (dot != std::string::npos) stem.erase(dot);
+            openData(stem + ".nbt", data, path);
+            mediaSet.clear();
+            return;
+        }
         std::vector<std::pair<std::string, Bytes>> set;
         for (auto& e : files) {
             std::string n = baseName(e.name);
@@ -1035,6 +1151,7 @@ void App::openData(const std::string& name, const Bytes& data, const std::string
     else writeBackDisk(true);
     std::string err;
     if (!m->load(data.data(), data.size(), ext, true, err)) { toast(err.empty() ? "Couldn't load " + name : err); return; }
+    if (ext == "t42") { settings.seti("bbcTeletext", 1); toast(name + " is on the Teletext Adapter's channels: *TELETEXT"); return; }
     if (WRITABLE_DISKS.count(ext) && !sourcePath.empty()) { diskPath = sourcePath; diskExt = ext; lastDisk.clear(); }
     if (TAPE_TYPES.count(ext)) { tapePath = sourcePath; lastTape.clear(); }
     else loadedDisk = data;
@@ -1178,44 +1295,15 @@ bool App::mdfsOn() {
 // Android app's applyEconet).
 void App::applyEconet() {
     int st = station();
-    // the E-Net server: a second BBC (restarts only when its disc changes)
-    std::string want = enetOn() ? settings.get("enetDisk") : "";
-    if (want != enetRunning) {
-        if (want.empty()) netsvc::enetStop();
-        else {
-            const GenProfile* bbc = findProfile("bbc");
-            std::vector<std::string> keep = missing;
-            Bytes roms = romsFor(bbc);
-            missing = keep;
-            int r = netsvc::enetStart(roms, asset("amcom-wfs634b.rom"), want, 254);
-            if (r != 0) { toast("Couldn't open the E-Net server's Winchester"); want.clear(); }
-        }
-        enetRunning = want;
-    }
-    // the MDFS box (restarts when its discs or mode change)
-    std::string hd = settings.get("mdfsHd");
-    if (!hd.empty() && !SDL_GetPathInfo(hd.c_str(), nullptr)) hd.clear();
-    std::string mwant = (mdfsOn() && !enetOn()) ? settings.get("mdfsDisc") + "|" + hd + "|" + std::to_string(mdfsUtility) : "";
-    if (mwant != mdfsRunningKey) {
-        if (mwant.empty()) netsvc::mdfsStop();
-        else {
-            std::string disc = settings.get("mdfsDisc");
-            std::string base = disc.substr(0, disc.find_last_of('.'));
-            Bytes rom;
-            readFile(userRomDir + "sj-mdfs103.rom", rom);
-            int r = netsvc::mdfsStart(rom, disc, base + " printer.txt", hd, base + " settings.bin", mdfsUtility);
-            if (r == 1) toast("Couldn't read the MDFS system floppy");
-            if (r == 2) toast("sj-mdfs103.rom should be the 8K MDFS boot ROM");
-            if (r == 3) toast("Couldn't read the MDFS hard disc");
-            if (r != 0) mwant.clear();
-        }
-        mdfsRunningKey = mwant;
-    }
-    // the built-in file server steps aside for the E-Net and MDFS servers (station 254)
-    bool fs = st && settings.geti("econetServer", 1) && enetRunning.empty() && mdfsRunningKey.empty();
-    netsvc::econetServe(fs ? documentsDir("Econet") : "");
+    // The file servers (the built-in one, E-Net, MDFS) are the RetroBeeb Server
+    // app's job now: stations reach one over AUN.
+    netsvc::enetStop();
+    netsvc::mdfsStop();
+    netsvc::econetServe("");
+    enetRunning.clear();
+    mdfsRunningKey.clear();
     if (st && settings.geti("aunOn", 0)) {
-        if (!netsvc::aun(settings.geti("aunPort", 32768), st, settings.geti("econetServer", 1) ? 254 : 0, settings.get("aunHosts")))
+        if (!netsvc::aun(settings.geti("aunPort", 32768), st, 0, settings.get("aunHosts")))
             toast("Couldn't open UDP port " + std::to_string(settings.geti("aunPort", 32768)) + " for AUN");
     } else netsvc::aun(0, 0, 0, "");
     if (!hasEconet() || !m) return;
@@ -1304,21 +1392,9 @@ std::vector<MenuNode> App::econetMenu() {
         nums.push_back(N::item("Station " + std::to_string(n), [this, fam, n] { settings.seti("econet_" + fam, n); applyEconet(); }, 0, st == n));
     e.push_back(N::sub("Station Number", nums));
     e.push_back(N::sep());
-    bool fs = settings.geti("econetServer", 1);
-    e.push_back(N::item("Built-in File Server (Station 254)", [this, fs] { settings.seti("econetServer", !fs); applyEconet(); }, 0, fs));
-    e.push_back(N::item("Copy a ZIP of Acorn Files into the File Server...", [this] {
-        static SDL_DialogFileFilter f[] = {{"ZIP archives", "zip"}};
-        kbShowOpenFileDialog([](void* ud, const char* const* list, int) {
-            if (list && list[0]) static_cast<DialogResult*>(ud)->put(DLG_ECONET_ZIP, list[0]);
-        }, &dialogs, win, f, 1, nullptr, false);
-    }));
-    e.push_back(N::item("Open the File Server's Folder", [this] {
-        std::string d = documentsDir("Econet");
-        kbShowFolder(d);
-    }));
     bool aun = settings.geti("aunOn", 0);
-    e.push_back(N::item("Internet Link (AUN, UDP port " + std::to_string(settings.geti("aunPort", 32768)) + ")", [this, aun] { settings.seti("aunOn", !aun); applyEconet(); }, 0, aun));
-    e.push_back(N::item("Remote Stations (AUN)...", [this] {
+    e.push_back(N::item("Connect over the Internet (AUN, UDP port " + std::to_string(settings.geti("aunPort", 32768)) + ")", [this, aun] { settings.seti("aunOn", !aun); applyEconet(); }, 0, aun));
+    e.push_back(N::item("File Server and Other Stations (AUN)...", [this] {
         std::string h = settings.get("aunHosts");
         for (auto& c : h) if (c == ';') c = '\n';
         snprintf(aunHosts, sizeof aunHosts, "%s", h.c_str());
@@ -1331,49 +1407,8 @@ std::vector<MenuNode> App::econetMenu() {
         e.push_back(N::sub("Network ROM", {
             N::item("Acorn NFS / ANFS", [this] { settings.seti("bbcEconetRom", 0); applyEconet(); }, 0, rom == 0),
             N::item("Amcom E-Net Client", [this] { settings.seti("bbcEconetRom", 1); applyEconet(); }, 0, rom == 1)}));
-        std::string disk = settings.get("enetDisk");
-        bool hasDisk = !disk.empty() && SDL_GetPathInfo(disk.c_str(), nullptr);
-        bool on = settings.geti("enetServer", 0);
-        std::vector<N> en;
-        en.push_back(N::item("Server On", [this, on] {
-            settings.seti("enetServer", !on);
-            if (!on) { settings.seti("mdfsServer", 0); if (!settings.geti("bbcEconetRom", 0)) settings.seti("bbcEconetRom", 1); }
-            applyEconet();
-            toast(!on ? "E-Net server running (station 254): type *NET on this BBC and log on" : "E-Net server off");
-        }, 0, on && hasDisk, hasDisk));
-        en.push_back(N::item("Winchester: " + (hasDisk ? baseName(disk) : std::string("none")), nullptr, 0, false, false));
-        en.push_back(N::item("New Winchester...", [this] { showEnetNew = true; }));
-        en.push_back(N::item("Use a Winchester Image...", [this] { pickFile(DLG_ENET_HD); }));
-        en.push_back(N::item("Show the Server's Screen and Keyboard", [this] {
-            if (!netsvc::enetRunning()) { toast("The E-Net server isn't running"); return; }
-            bool c = !netsvc::enetConsoleShowing();
-            netsvc::enetSetConsole(c);
-            toast(c ? "This is the E-Net server: *REPORT shows the network (ESCAPE to stop it)" : "Back to this BBC");
-        }, 0, netsvc::enetConsoleShowing(), !enetRunning.empty()));
-        e.push_back(N::sub("Amcom E-Net File Server", en));
     }
-    std::vector<N> md;
-    bool mon = settings.geti("mdfsServer", 0);
-    bool rom = SDL_GetPathInfo((userRomDir + "sj-mdfs103.rom").c_str(), nullptr);
-    std::string disc = settings.get("mdfsDisc"), mhd = settings.get("mdfsHd");
-    bool hasDisc = !disc.empty() && SDL_GetPathInfo(disc.c_str(), nullptr);
-    md.push_back(N::item("Server On", [this, mon] {
-        if (mon) { settings.seti("mdfsServer", 0); mdfsUtility = false; applyEconet(); toast("MDFS server off"); }
-        else startMdfs(false);
-    }, 0, mon && !mdfsRunningKey.empty(), rom && hasDisc));
-    md.push_back(N::sep());
-    md.push_back(N::item(std::string("Boot ROM: ") + (rom ? "yours" : "missing") + "...", [this] { pickFile(DLG_MDFS_ROM); }));
-    md.push_back(N::item("System Floppy: " + (hasDisc ? baseName(disc) : std::string("none")) + "...", [this] { pickFile(DLG_MDFS_DISC); }));
-    std::vector<N> hdm;
-    for (int mb : {20, 40, 60}) hdm.push_back(N::item("New " + std::to_string(mb) + " MB Hard Disc", [this, mb] { newMdfsHd(mb); }, 0, false, rom && hasDisc));
-    hdm.push_back(N::item("Use a Hard Disc Image...", [this] { pickFile(DLG_MDFS_HD); }));
-    hdm.push_back(N::item("No Hard Disc", [this] { settings.set("mdfsHd", ""); applyEconet(); }, 0, mhd.empty()));
-    md.push_back(N::sub("Hard Disc (SCSI): " + (mhd.empty() ? std::string("none") : baseName(mhd)), hdm));
-    md.push_back(N::sep());
-    md.push_back(N::item("Utility Mode (SJ's Menu on the Serial Port)", [this] { startMdfs(true); showMdfsTerm = true; }, 0, mdfsUtility && !mdfsRunningKey.empty(), rom && hasDisc));
-    md.push_back(N::item("Restart as the File Server", [this] { startMdfs(false); }, 0, false, mdfsUtility && !mdfsRunningKey.empty()));
-    md.push_back(N::item("Serial Terminal...", [this] { showMdfsTerm = true; }, 0, false, !mdfsRunningKey.empty()));
-    e.push_back(N::sub("SJ Research MDFS File Server", md));
+    // (File servers are the RetroBeeb Server's job now: connect to one over AUN.)
     return e;
 }
 
@@ -1670,6 +1705,56 @@ void App::openLicences() {
 }
 
 // Everything in the menus, built from the current state each time.
+#ifdef KB_RETROBEEB
+// RetroBeeb's menu bar: the same items as Kilobyte's, grouped for the one family.
+// File keeps opening and states; the drives, tapes and hard disc go to Media;
+// the computer and its running to Machine; the add-ons (Econet among them) to
+// Expansions; the ROM files to Help.
+static std::vector<MenuNode> retrobeebMenus(std::vector<MenuNode> in) {
+    using N = MenuNode;
+    auto starts = [](const std::string& l, std::initializer_list<const char*> ps) {
+        for (const char* p : ps) if (l.rfind(p, 0) == 0) return true;
+        return false;
+    };
+    // (no separators at either end or two together)
+    auto tidy = [](std::vector<N> v) {
+        std::vector<N> o;
+        for (auto& n : v) {
+            if (n.separator && (o.empty() || o.back().separator)) continue;
+            o.push_back(std::move(n));
+        }
+        while (!o.empty() && o.back().separator) o.pop_back();
+        return o;
+    };
+    std::vector<N> file, media, machine, exp, help, others;
+    for (auto& top : in) {
+        if (top.label == "File") {
+            for (auto& n : top.children) {
+                if (n.separator) { file.push_back(n); media.push_back(n); continue; }
+                if (starts(n.label, {"Open", "Use This Screen", "Resume", "Save State", "Load State"})) file.push_back(n);
+                else media.push_back(n);
+            }
+        } else if (top.label == "Computer") {
+            for (auto& n : top.children) {
+                if (n.separator) { machine.push_back(n); continue; }
+                if (starts(n.label, {"Second Processor", "Sideways ROMs", "Sideways RAM", "Disc Interface", "Music 5000", "Teletext Adapter", "WiFi Modem", "Econet"})) exp.push_back(n);
+                else if (starts(n.label, {"ROM Files"})) help.push_back(n);
+                else machine.push_back(n);
+            }
+        } else others.push_back(top);
+    }
+    std::vector<N> out;
+    out.push_back(N::sub("File", tidy(file)));
+    for (auto& o : others) if (o.label == "Edit") out.push_back(o);
+    if (!tidy(media).empty()) out.push_back(N::sub("Media", tidy(media)));
+    out.push_back(N::sub("Machine", tidy(machine)));
+    if (!exp.empty()) out.push_back(N::sub("Expansions", tidy(exp)));
+    for (auto& o : others) if (o.label != "Edit") out.push_back(o);
+    if (!help.empty()) out.push_back(N::sub("Help", tidy(help)));
+    return out;
+}
+#endif
+
 std::vector<MenuNode> App::buildMenus() {
     using N = MenuNode;
     std::vector<N> menus;
@@ -1833,6 +1918,12 @@ std::vector<MenuNode> App::buildMenus() {
             const GenProfile* p = findProfile(e->family);
             const GenModel* md = p ? findModel(p, e->model) : nullptr;
             if (!md) continue;
+            if (std::string(e->family) == "bbc" && e->model == 6) {     // the Torch: only with its ROMs
+                bool a = false, b = false;
+                romFile("bbctorch-cccp102.rom", a);
+                romFile("bbctorch-mcp121abw.rom", b);
+                if (!a || !b) continue;
+            }
             bool again = false;          // each computer once
             for (auto& x : models) if (x.label == md->name) again = true;
             if (again) continue;
@@ -1877,12 +1968,64 @@ std::vector<MenuNode> App::buildMenus() {
             }));
             auto roms = sidewaysRoms();
             if (!roms.empty()) sw.push_back(N::sep());
-            for (auto& r : roms) sw.push_back(N::item("Remove " + r.substr(4), [this, r] {
-                SDL_RemovePath((sidewaysDir() + r).c_str());
-                restart();
-                toast("Removed " + r.substr(4));
-            }));
-            comp.push_back(N::sub("Sideways ROMs (" + std::to_string(roms.size()) + ")", sw));
+            int on = 0;
+            for (auto& r : roms) {
+                bool rOn = settings.geti("swOn_" + r, 1);
+                int sock = settings.geti("swSock_" + r, -1);
+                on += rOn;
+                std::vector<N> o;
+                o.push_back(N::item("Fitted", [this, r, rOn] {
+                    settings.seti("swOn_" + r, !rOn);
+                    restart();
+                    toast(r.substr(4) + (rOn ? " turned off" : " turned on"));
+                }, 0, rOn));
+                std::vector<N> so;
+                for (int k = -1; k < 16; k++) {
+                    int s = k < 0 ? -1 : 15 - k;
+                    std::string label = s < 0 ? "Automatic: the Highest Free" : socketName(s);
+                    if (s >= 0) label[0] = char(toupper(label[0]));
+                    so.push_back(N::item(label, [this, r, s] {
+                        settings.seti("swSock_" + r, s);
+                        restart();
+                        toast(r.substr(4) + ": " + socketName(s));
+                    }, 0, sock == s));
+                }
+                o.push_back(N::sub("Socket", so));
+                o.push_back(N::sep());
+                o.push_back(N::item("Remove", [this, r] {
+                    SDL_RemovePath((sidewaysDir() + r).c_str());
+                    settings.seti("swOn_" + r, 1); settings.seti("swSock_" + r, -1);
+                    restart();
+                    toast("Removed " + r.substr(4));
+                }));
+                sw.push_back(N::sub(r.substr(4) + (rOn ? ": " + socketName(sock) : std::string(": off")), o));
+            }
+            comp.push_back(N::sub("Sideways ROMs (" + std::to_string(on) + " on)", sw));
+            if (m->getOption(OPT_MUSIC5000) >= 0) {
+                bool on = settings.geti("bbcMusic5000", 0);
+                comp.push_back(N::item("Music 5000", [this, on] {
+                    settings.seti("bbcMusic5000", !on);
+                    m->setOption(OPT_MUSIC5000, !on);
+                    toast(!on ? "Music 5000 fitted on the 1 MHz bus" : "Music 5000 removed");
+                }, 0, on));
+            }
+            if (m->getOption(OPT_FDC_8271) >= 0) {
+                bool on = settings.geti("bbc8271", 0);
+                comp.push_back(N::item("Disc Interface: 8271 (the Original)", [this, on] {
+                    settings.seti("bbc8271", !on);
+                    writeBackDisk(true);
+                    m->setOption(OPT_FDC_8271, !on);
+                    toast(!on ? "The original 8271 disc interface, with Acorn's DFS for it (reset)" : "The 1770 disc interface, with DFS 2.26 (reset)");
+                }, 0, on));
+            }
+            if (m->getOption(OPT_SIDEWAYS_RAM) >= 0) {
+                bool ram = settings.geti("bbcSidewaysRam", 0);
+                comp.push_back(N::item("Sideways RAM (64K, Banks 4-7)", [this, ram] {
+                    settings.seti("bbcSidewaysRam", !ram);
+                    restart();
+                    toast(!ram ? "Sideways RAM fitted: 64K in banks 4-7 (*SRLOAD with DFS 2.26)" : "Sideways RAM removed");
+                }, 0, ram));
+            }
         }
         if (std::string(prof->family) == "pc") {
             // only the processor speeds up: the timer, sound and screen keep their real speed
@@ -1897,6 +2040,37 @@ std::vector<MenuNode> App::buildMenus() {
                 sp.push_back(N::item(label, [this, k] { settings.seti("cpuKhz_pc_" + std::to_string(model), k); applyTurbo(); }, 0, cur == k));
             }
             comp.push_back(N::sub("Turbo", sp));
+        }
+        if (std::string(prof->family) == "bbc" && m->getOption(OPT_SECOND_PROCESSOR) >= 0) {
+            static const char* const NAMES[] = {"None", "6502 Second Processor", "32016 Second Processor", "Z80 Second Processor", "Torch Z80 Communicator", "80186 Second Processor", "Master Turbo (65C102, 4 MHz)", "ARM Second Processor"};
+            int have = m->getOption(OPT_SECOND_PROCESSORS), now = m->getOption(OPT_SECOND_PROCESSOR);
+            std::vector<N> cp;
+            for (int k = 0; k < 8; k++) {
+                if (k && !(have & (1 << (k - 1)))) continue;
+                cp.push_back(N::item(NAMES[k], [this, k] {
+                    settings.seti("bbcCopro", k);
+                    writeBackDisk(true);
+                    m->setOption(OPT_SECOND_PROCESSOR, k);
+                    toast(k ? std::string(NAMES[k]) + " (reset)" : std::string("No second processor (reset)"));
+                }, 0, now == k));
+            }
+            comp.push_back(N::sub("Second Processor", cp));
+        }
+        if (std::string(prof->family) == "bbc" && m->getOption(OPT_TELETEXT) >= 0) {
+            bool on = settings.geti("bbcTeletext", 0);
+            std::vector<N> tt;
+            tt.push_back(N::item("Adapter Fitted", [this, on] {
+                settings.seti("bbcTeletext", !on);
+                writeBackDisk(true);
+                m->setOption(OPT_TELETEXT, !on);
+                applyTeletext();
+                toast(!on ? "Teletext Adapter fitted (reset): *TELETEXT, then open a .T42 capture or set a server" : "Teletext Adapter removed (reset)");
+            }, 0, on));
+            tt.push_back(N::item("Packet Server...", [this] {
+                snprintf(ttxServer, sizeof ttxServer, "%s", settings.get("teletextServer").c_str());
+                showTtx = true;
+            }));
+            comp.push_back(N::sub("Teletext Adapter", tt));
         }
         if (std::string(prof->family) == "amiga") {
             bool on = settings.geti("amigaDf1", 1);
@@ -2042,11 +2216,14 @@ std::vector<MenuNode> App::buildMenus() {
     bool tb = settings.geti("toolbar", KB_TOUCH);
     view.push_back(N::item("Toolbar", [this, tb] { settings.seti("toolbar", !tb); }, 0, tb));
     std::vector<N> looks;
-    int look = settings.geti("appLook", 0);
+    int look = settings.geti("appLook", APP_FIRST_LOOK);
     for (int i = 0; i < int(sizeof LOOKS / sizeof *LOOKS); i++)
         looks.push_back(N::item(LOOKS[i].label, [this, i] { settings.seti("appLook", i); applyLook(i); }, 0, look == i));
     view.push_back(N::sub("App Look", looks));
     menus.push_back(N::sub("View", view));
+#ifdef KB_RETROBEEB
+    menus = retrobeebMenus(std::move(menus));
+#endif
     return menus;
 }
 
@@ -2080,8 +2257,8 @@ void App::drawMenu() {
 #else
     if (!ImGui::BeginMainMenuBar()) return;
 #endif
-    if (ImGui::BeginMenu("Kilobyte")) {
-        if (ImGui::MenuItem("About Kilobyte")) showAbout = true;
+    if (ImGui::BeginMenu(APP_NAME)) {
+        if (ImGui::MenuItem("About " APP_NAME)) showAbout = true;
         if (ImGui::MenuItem("Open-source licences")) openLicences();
 #ifndef KB_IOS
         ImGui::Separator();
@@ -2154,7 +2331,11 @@ void App::drawWindows() {
             if (ImGui::Button(downloading ? "Downloading..." : "Download them")) { downloadFree(free, c64); ImGui::CloseCurrentPopup(); }
             ImGui::Spacing();
         }
+#ifdef KB_RETROBEEB
+        ImGui::Text("Add your own copies under Help > ROM Files.");
+#else
         ImGui::Text("Add your own copies under Computer > ROM files.");
+#endif
         if (ImGui::Button("ROM files...")) { showRoms = true; ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
         if (ImGui::Button("Later")) ImGui::CloseCurrentPopup();
@@ -2350,6 +2531,20 @@ void App::drawWindows() {
         ImGui::End();
     }
 
+    if (showTtx) {
+        ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(460, 0), ImGuiCond_Appearing);
+        if (ImGui::Begin("Teletext packet server", &showTtx)) {
+            ImGui::TextWrapped("Live teletext from a packet server (the TCP stream BeebEm takes, e.g. from a RetroBeeb Server or vbit2): host:port, channel 1 on that port, 2 on the next... Leave it empty to use capture files (.T42) only.");
+            ImGui::InputText("##ttx", ttxServer, sizeof ttxServer);
+            if (ImGui::Button("Save")) {
+                settings.set("teletextServer", ttxServer);
+                applyTeletext();
+                showTtx = false;
+            }
+        }
+        ImGui::End();
+    }
     if (showAun) {
         ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowSize(ImVec2(480, 320), ImGuiCond_Appearing);
@@ -2419,12 +2614,25 @@ void App::drawWindows() {
 
     if (showAbout) {
         ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        if (ImGui::Begin("About Kilobyte", &showAbout, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("Kilobyte %s", KILOBYTE_VERSION);
+        if (ImGui::Begin("About " APP_NAME, &showAbout, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text(APP_NAME " %s", KILOBYTE_VERSION);
+#ifdef KB_RETROBEEB
+            ImGui::Text("An emulator of the BBC Micro and the computers built round it.");
+            ImGui::Separator();
+            ImGui::TextUnformatted(
+                "Computers: BBC Micro Model A, B, B+ and B+ 128; BBC Master 128 and Master Compact;\n"
+                "Acorn Cambridge Workstation (32016, Panos); Torch CF240 (Z80, CPN).\n"
+                "Second processors: 6502; 32016 (Panos); Z80 (CP/M, ZNOS); 80186 (Master 512, DOS Plus); Torch Z80.\n"
+                "Expansions: Econet (to a RetroBeeb Server over AUN), Teletext Adapter, sideways ROMs,\n"
+                "SCSI hard disc, WiFi modem.\n"
+                "Files: SSD, DSD, ADF, ADL, IMD discs; UEF tapes; HDF hard discs; T42 teletext; ROM.");
+            ImGui::Separator();
+#else
             ImGui::Text("An emulator of classic home computers.");
+#endif
             ImGui::Text("(c) 2026 Pete Walton. Made using AI from Claude.");
             ImGui::Text("Free software under the GNU GPL v3 or later.");
-            ImGui::Text("github.com/pjwalton1972/Kilobyte");
+            ImGui::Text("%s", APP_SITE);
         }
         ImGui::End();
     }
@@ -2966,15 +3174,15 @@ int App::monitorIndex() {
 static bool fatal(const char* what) {
     std::string msg = std::string(what) + ": " + SDL_GetError();
     SDL_Log("%s", msg.c_str());
-    fprintf(stderr, "Kilobyte: %s\n", msg.c_str());
-    if (!SDL_getenv("KILOBYTE_TEST")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Kilobyte couldn't start", msg.c_str(), nullptr);
+    fprintf(stderr, APP_NAME ": %s\n", msg.c_str());
+    if (!SDL_getenv("KILOBYTE_TEST")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME " couldn't start", msg.c_str(), nullptr);
     return false;
 }
 
 bool App::init() {
-    SDL_SetAppMetadata("Kilobyte", KILOBYTE_VERSION, "uk.kilobyteduo.desktop");
+    SDL_SetAppMetadata(APP_NAME, KILOBYTE_VERSION, APP_ID);
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return fatal("SDL_Init");
-    const char* pref = SDL_GetPrefPath("Kilobyte", "Kilobyte");
+    const char* pref = SDL_GetPrefPath(APP_NAME, APP_NAME);
     prefDir = pref ? pref : "./";
     userRomDir = prefDir + "roms/";
 #ifdef KB_IOS
@@ -2996,7 +3204,7 @@ bool App::init() {
 #ifdef KB_IOS
     scale = 1.4f;  // fingers, not a mouse pointer (sizes are in points)
 #endif
-    win = SDL_CreateWindow("Kilobyte", int(960 * scale), int(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    win = SDL_CreateWindow(APP_NAME, int(960 * scale), int(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!win) return fatal("SDL_CreateWindow");
     if (const char* ws = SDL_getenv("KILOBYTE_WINDOW")) {     // tests: a window of this size in points ("756x1158")
         int tw = 0, th = 0;
@@ -3022,7 +3230,7 @@ bool App::init() {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    applyLook(settings.geti("appLook", 0));
+    applyLook(settings.geti("appLook", APP_FIRST_LOOK));
     ImGuiStyle& style = ImGui::GetStyle();
     style.ScaleAllSizes(scale);
     style.FontScaleDpi = scale;
@@ -3034,7 +3242,7 @@ bool App::init() {
         SDL_GetWindowSize(win, &ww, &wh);
         SDL_GetWindowSizeInPixels(win, &pw, &ph);
         updateInsets();
-        SDL_Log("Kilobyte %s: window %dx%d (%dx%d pixels), safe insets %.0f %.0f %.0f %.0f, renderer %s, keyboard %d",
+        SDL_Log(APP_NAME " %s: window %dx%d (%dx%d pixels), safe insets %.0f %.0f %.0f %.0f, renderer %s, keyboard %d",
                 KILOBYTE_VERSION, ww, wh, pw, ph, insetL, insetT, insetR, insetB, SDL_GetRendererName(ren), int(SDL_HasKeyboard()));
     }
     library.ren = ren;
@@ -3053,6 +3261,7 @@ bool App::init() {
 #endif
     };
     library.setFolder = [this](const std::string& fam, const std::string& f) { settings.set("games_" + fam, f); };
+    installIncludedDiscs();
     library.geti = [this](const std::string& k, int d) { return settings.geti(k, d); };
     library.seti = [this](const std::string& k, int v) { settings.seti(k, v); };
     ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
@@ -3061,8 +3270,8 @@ bool App::init() {
 #ifdef KB_MACOS
     macInstallMenus([this] { return buildMenus(); }, [this] { showAbout = true; }, [this] { openLicences(); }, [this] { quit = true; });
 #endif
-    const GenProfile* p = findProfile(settings.get("family", "spectrum"));
-    if (!p) p = findProfile("spectrum");
+    const GenProfile* p = findProfile(settings.get("family", APP_FIRST_FAMILY));
+    if (!p) p = findProfile(APP_FIRST_FAMILY);
     switchTo(p, settings.geti("model_" + std::string(p->family), defaultModel(p)));
     return true;
 }

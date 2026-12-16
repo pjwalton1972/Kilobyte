@@ -4,5 +4,6 @@ package uk.kilobyteduo
 // Stand-in for the build's generated BuildConfig (every computer shown).
 object BuildConfig {
     const val HIDDEN_MACHINES = ""
+    const val ONLY_MACHINES = ""
     const val FLAVOR = "personal"
 }

@@ -22,7 +22,7 @@ object Storage {
 
     fun init(ctx: Context) {
         root = if (BuildConfig.PLAY) (ctx.externalMediaDirs.firstOrNull { it != null } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir)
-               else File(Environment.getExternalStorageDirectory(), "KilobyteDuo")
+               else File(Environment.getExternalStorageDirectory(), Product.FOLDER)
         root.mkdirs()
     }
 

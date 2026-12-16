@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// RetroBeeb's Windows resources: its icon (drawn by make-icon.py) and Kilobyte's manifest.
+#include <winver.h>
+1 ICON "retrobeeb.ico"
+1 24 "../../windows/kilobyte.manifest"

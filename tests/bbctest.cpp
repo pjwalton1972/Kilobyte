@@ -16,7 +16,13 @@ static long energy = 0;
 int main(int argc, char** argv) {
     std::string R = "roms/";
     std::vector<uint8_t> r;
-    for (const char* n : {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbc-teletext.rom", "bbcmaster-mos320.rom", "bbcmaster-mos320.cmos", "bbc-adfs130.rom", "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom"}) { auto x = rd(R + n); r.insert(r.end(), x.begin(), x.end()); }
+    for (const char* n : {"bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbc-teletext.rom", "bbcmaster-mos320.rom", "bbcmaster-mos320.cmos", "bbc-adfs130.rom", "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom", "bbc-tube6502.rom", "bbcbplus-mos200.rom", "bbcmc-mos510.rom", "bbc-pandora200.rom", "bbcabc-mos200.rom", "bbc-tubez80.rom", "bbctorch-cccp102.rom", "bbctorch-mcp121abl.rom", "bbctorch-mcp121abw.rom", "bbctorch-mcp122abm.rom", "bbc-znos101.rom", "bbc-m512bios.rom", "bbc-ats30.rom", "bbc-dfs8271.rom", "bbc-tube65c102.rom", "bbc-armeval101.rom"}) {
+        static const std::pair<const char*, size_t> SIZES[] = {{"bbc-tube6502", 0x800}, {"bplus", 0x4000}, {"bbcmc", 0x10000}, {"pandora", 0x8000}, {"bbcabc", 0x4000}, {"tubez80", 0x1000}, {"cccp", 0x2000}, {"mcp", 0x4000}, {"znos", 0x2000}, {"m512", 0x4000}, {"ats30", 0x4000}, {"dfs8271", 0x4000}, {"65c102", 0x1000}, {"armeval", 0x4000}};
+        FILE* t = fopen((R + n).c_str(), "rb");
+        if (!t) { for (auto& s : SIZES) if (strstr(n, s.first)) { r.insert(r.end(), s.second, 0); break; } continue; }
+        fclose(t);
+        auto x = rd(R + n); r.insert(r.end(), x.begin(), x.end());
+    }
     Bbc m(r.data(), r.size());
     auto runN = [&](int n) { for (int f = 0; f < n; f++) { int s = m.runFrame(px, au, 4096); for (int j = 0; j < s; j++) energy += au[j] < 0 ? -au[j] : au[j]; } };
     for (int i = 1; i < argc; i++) {
@@ -39,6 +45,15 @@ int main(int argc, char** argv) {
             }
         }
         else if (cmd == "econet") m.setOption(OPT_ECONET, atoi(argv[++i]));
+        else if (cmd == "tube") { m.setOption(OPT_SECOND_PROCESSOR, atoi(argv[++i])); printf("tube %d\n", m.getOption(OPT_SECOND_PROCESSOR)); }
+        else if (cmd == "state") { auto s = m.saveState(); m.setOption(OPT_SECOND_PROCESSOR, 0); printf("state %zu bytes, reload %d, tube %d\n", s.size(), (int)m.loadState(s.data(), s.size()), m.getOption(OPT_SECOND_PROCESSOR)); }
+        else if (cmd == "ppeek") { int a = (int)strtol(argv[++i], nullptr, 16); printf("parasite %06X = %02X (pc %06X)\n", a, m.tube.peek(uint32_t(a)), m.tube.pcForTest()); }
+        else if (cmd == "pdump") { int a = (int)strtol(argv[++i], nullptr, 16), n = (int)strtol(argv[++i], nullptr, 16); FILE* o = fopen(argv[++i], "wb"); for (int q = 0; q < n; q++) fputc(m.tube.peek(uint32_t(a + q)), o); fclose(o); }
+#ifdef NS_TRACE
+        else if (cmd == "nsring") nsRingDump(argv[++i]);
+#endif
+        else if (cmd == "z80") { auto& z = m.tube.z80ForTest(); printf("z80 pc=%04X sp=%04X af=%02X%02X bc=%04X de=%04X hl=%04X i=%02X im=%d iff=%d halt=%d rom=%d\n", z.PC, z.SP, z.A, z.F, z.BC, z.DE, z.HL, z.I, z.im, z.iff1, z.halted, m.tube.romInForTest()); }
+        else if (cmd == "ns") { auto& c = m.tube.nsForTest(); printf("pc=%06X psr=%03X sp0=%06X sp1=%06X fp=%06X sb=%06X mod=%04X intbase=%06X cfg=%X wait=%d\n", c.pc, c.psr, c.sp[0], c.sp[1], c.fp, c.sb, c.mod, c.intbase, c.cfg, c.waiting); for (int q = 0; q < 8; q++) printf("R%d=%08X ", q, c.R[q]); printf("\n"); }
         else if (cmd == "enet") m.setOption(OPT_ECONET_ROM, atoi(argv[++i]));
         else if (cmd == "fs") { static EconetFileServer fs; fs.serve(argv[++i]); }
         else if (cmd == "aun") {   // aun PORT LOCAL station=host:port
@@ -56,12 +71,21 @@ int main(int argc, char** argv) {
             for (int y = 0; y < 25; y++) { char ln[41]; for (int x = 0; x < 40; x++) { int ad = st + y * 40 + x; if (ad >= 0x8000) ad -= 0x400; int c = m.peek(ad) & 0x7F; ln[x] = c >= 32 && c < 127 ? c : ' '; } ln[40] = 0; std::string t(ln); t.erase(t.find_last_not_of(' ') + 1); if (!t.empty()) printf("|%s\n", t.c_str()); }
         }
         else if (cmd == "run") runN(atoi(argv[++i]));
+        else if (cmd == "teletext") m.setOption(OPT_TELETEXT, atoi(argv[++i]));
+        else if (cmd == "swram") { m.setOption(OPT_SIDEWAYS_RAM, atoi(argv[++i])); printf("swram %d\n", m.getOption(OPT_SIDEWAYS_RAM)); }
+        else if (cmd == "i8271") { m.setOption(OPT_FDC_8271, atoi(argv[++i])); printf("8271 %d\n", m.getOption(OPT_FDC_8271)); }
+        else if (cmd == "m5000") { m.setOption(OPT_MUSIC5000, atoi(argv[++i])); printf("m5000 %d\n", m.getOption(OPT_MUSIC5000)); }
+        else if (cmd == "wav") { static FILE* w = nullptr; std::string f = argv[++i]; int n = atoi(argv[++i]); w = fopen(f.c_str(), "wb"); std::vector<int16_t> all; for (int k = 0; k < n; k++) { int s = m.runFrame(px, au, 4096); all.insert(all.end(), au, au + s); } uint32_t sz = all.size() * 2; fwrite("RIFF", 1, 4, w); uint32_t t = 36 + sz; fwrite(&t, 4, 1, w); fwrite("WAVEfmt ", 1, 8, w); uint32_t h[4] = {16, 0x00010001, 44100, 88200}; fwrite(h, 4, 4, w); uint32_t h2 = 0x00100002; fwrite(&h2, 4, 1, w); fwrite("data", 1, 4, w); fwrite(&sz, 4, 1, w); fwrite(all.data(), 2, all.size(), w); fclose(w); }
+        else if (cmd == "armregs") { const ARM2& c = m.tube.armForTest(); for (int q = 0; q < 15; q++) printf("r%d=%08X ", q, c.r[q]); printf("pc=%08X psr=%08X irq=%d fiq=%d\n", c.pc, c.psr, c.irqLine, c.fiqLine); }
+        else if (cmd == "socket") m.setOption(OPT_ROM_SOCKET, atoi(argv[++i]));
+        else if (cmd == "ttxserver") { std::string h = argv[++i]; teletext::setServer(h, atoi(argv[++i])); }
         else if (cmd == "model") m.setOption(OPT_MODEL, atoi(argv[++i]));
         else if (cmd == "png") { std::string f = argv[++i]; FILE* o = fopen("/tmp/_b.ppm", "wb"); fprintf(o, "P6 %d %d 255\n", Bbc::W, Bbc::H); for (int q = 0; q < Bbc::W * Bbc::H; q++) { fputc((px[q] >> 16) & 255, o); fputc((px[q] >> 8) & 255, o); fputc(px[q] & 255, o); } fclose(o); std::string c = "python3 -c \"from PIL import Image; im=Image.open('/tmp/_b.ppm'); im.resize((768,544)).save('" + f + "')\""; if (system(c.c_str())) {} }
         else if (cmd == "serial") { m.serial.enabled = true; m.serial.carrier = true; }
         else if (cmd == "rx") { std::string t = argv[++i]; for (auto& ch : t) if (ch == '|') ch = 13; for (char ch : t) m.serial.toMachine.push_back(uint8_t(ch)); }
         else if (cmd == "tx") { printf("tx: '"); for (auto b : m.serial.toHost) printf("%c", b >= 32 && b < 127 ? b : '.'); printf("'\n"); m.serial.toHost.clear(); }
         else if (cmd == "reset") m.reset();
+        else if (cmd == "eeprom") { for (int k = 0; k < 128; k++) printf("0x%02X,%s", m.eepromForTest()[k], (k & 15) == 15 ? "\n" : " "); }
         else if (cmd == "brk") { m.setKey(0x80, true); m.setKey(0x80, false); }
         else if (cmd == "key") { int kk = strtol(argv[++i], 0, 0); m.setKey(kk, true); runN(atoi(argv[++i])); m.setKey(kk, false); }
         else if (cmd == "joy") { int b = atoi(argv[++i]); m.setJoystick(b); runN(atoi(argv[++i])); m.setJoystick(0); }

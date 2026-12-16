@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -99,6 +100,9 @@ class ControlPanel(
         hideBtn = add("⌨ Hide", HIDE, 0.8f)
         add("☰ Menu", MENU, 0.9f)
         addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
+        // The settings are in a panel that's swiped in, so no toolbar: the screen
+        // and keys get the space.
+        bar.visibility = View.GONE
         info = TextView(context).apply {
             setTextColor(0xFFCFCFD8.toInt())
             textSize = 16f
@@ -111,7 +115,17 @@ class ControlPanel(
         addView(trackpad, LayoutParams(LayoutParams.MATCH_PARENT, dp(260)))
         // On mouse computers the space above the keyboard doubles as a small trackpad.
         infoMouse = TouchMouse(info, input)
-        info.setOnTouchListener { _, e -> mouseMachine && infoMouse.onTouch(e) }
+        // A swipe down over this space (above the keys) opens the settings panel.
+        var swipeY = -1f
+        info.setOnTouchListener { _, e ->
+            if (mouseMachine) return@setOnTouchListener infoMouse.onTouch(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> swipeY = e.y
+                MotionEvent.ACTION_MOVE -> if (swipeY >= 0 && e.y - swipeY > dp(40)) { swipeY = -1f; onButton(MENU) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> swipeY = -1f
+            }
+            true
+        }
         setInfo("", layoutName, tapeLoaded = false, tapePlaying = false)
     }
 
@@ -131,6 +145,7 @@ class ControlPanel(
         lastArgs = { setInfo(game, machine, tapeLoaded, tapePlaying, diskLoaded, driveBusy, hasTape, hardDisk) }
         var text = if (game.isEmpty()) "$title\n$tape" else "$title\n$machine  ·  $tape"
         if (battery.isNotEmpty()) text += "\n$battery"
+        text += if (Product.RETROBEEB) "\nSwipe down here for discs and settings" else "\nSwipe down here for settings"
         if (text == lastInfo) return
         lastInfo = text
         val s = android.text.SpannableString(text)

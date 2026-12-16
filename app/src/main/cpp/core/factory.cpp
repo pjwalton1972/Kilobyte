@@ -35,6 +35,15 @@
 #include "machines/ql/ql.h"
 #include "machines/pc/pcdisk.h"
 #include "machines/pc486/pc486.h"
+#include "machines/rm/rm380z.h"
+#include "machines/rm/rm480z.h"
+#include "machines/cpm/osborne1.h"
+#include "machines/cpm/osbexec.h"
+#include "machines/cpm/kaypro.h"
+#include "machines/pcw/pcw.h"
+#include "machines/lynx/lynx.h"
+#include "machines/newbrain/newbrain.h"
+#include "machines/rm/nimbus.h"
 
 Machine* createMachine(int id, const std::vector<uint8_t>& r) {
     Machine* m = nullptr;
@@ -53,6 +62,11 @@ Machine* createMachine(int id, const std::vector<uint8_t>& r) {
         case MACHINE_COCO: m = new Dragon(r.data(), r.size(), true); break;
         case MACHINE_TRS80: m = new Trs80(r.data(), r.size()); break;
         case MACHINE_PC: m = new Pc(r.data(), r.size()); break;
+        case MACHINE_PC1512: m = new Pc(r.data(), r.size(), 1512); break;
+        case MACHINE_PCW: m = new Pcw(); break;
+        case MACHINE_LYNX: m = new Lynx(r.data(), r.size()); break;
+        case MACHINE_NEWBRAIN: m = new NewBrain(r.data(), r.size()); break;
+        case MACHINE_PC1640: m = new Pc(r.data(), r.size(), 1640); break;
         case MACHINE_ATARIST: m = new AtariST(r.data(), r.size()); break;
         case MACHINE_MAC: m = new Mac(r.data(), r.size()); break;
         case MACHINE_AMIGA: m = new Amiga(r.data(), r.size()); break;
@@ -72,6 +86,12 @@ Machine* createMachine(int id, const std::vector<uint8_t>& r) {
         case MACHINE_RAINBOW: m = new Rainbow(r.data(), r.size()); break;
         case MACHINE_QL: m = new Ql(r.data(), r.size()); break;
         case MACHINE_PC486: m = new Pc486(r.data(), r.size()); break;
+        case MACHINE_RM380Z: m = new Rm380z(r.data(), r.size()); break;
+        case MACHINE_RM480Z: m = new Rm480z(r.data(), r.size()); break;
+        case MACHINE_NIMBUS: m = new Nimbus(r.data(), r.size()); break;
+        case MACHINE_OSBORNE1: m = new Osborne1(r.data(), r.size()); break;
+        case MACHINE_OSBEXEC: m = new OsborneExec(r.data(), r.size()); break;
+        case MACHINE_KAYPRO: m = new KayproII(r.data(), r.size()); break;
         default: break;
     }
     return m;

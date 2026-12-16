@@ -153,7 +153,7 @@ class WifiModem(private val phonebook: () -> List<PhonebookEntry>) {
     }
 
     private fun info() {
-        val sb = StringBuilder("\r\nKilobyte WiFi modem\r\nATDT host:port  ATDS n (phonebook)  ATH  ATO  +++\r\n")
+        val sb = StringBuilder("\r\n${Product.NAME} WiFi modem\r\nATDT host:port  ATDS n (phonebook)  ATH  ATO  +++\r\n")
         phonebook().forEachIndexed { n, e -> sb.append("${n + 1}: ${e.name} (${e.host}:${e.port})\r\n") }
         push(sb.toString().toByteArray(Charsets.ISO_8859_1))
     }

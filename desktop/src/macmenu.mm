@@ -3,6 +3,7 @@
 // The native macOS menu bar, built from the app's MenuNode description.
 #import <Cocoa/Cocoa.h>
 #include "menu.h"
+#include "product.h"
 #include <memory>
 
 namespace {
@@ -64,10 +65,14 @@ static void fill(NSMenu* menu, const std::vector<MenuNode>& nodes, KBMenuTarget*
 }
 // The standard Mac About panel: name, icon and version come from Info.plist.
 - (void)about:(id)sender {
+#ifdef KB_RETROBEEB
+    NSString* credits = @"An emulator of the BBC Micro and Acorn's BBC computers.\n\n"
+#else
     NSString* credits = @"An emulator of classic home computers.\n\n"
+#endif
         "\u00A9 2026 Pete Walton. Made using AI from Claude.\n"
         "Free software under the GNU GPL v3 or later.\n"
-        "github.com/pjwalton1972/Kilobyte";
+        APP_SITE;
     NSDictionary* attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:[NSFont smallSystemFontSize]],
                             NSForegroundColorAttributeName: [NSColor labelColor]};
     NSMutableParagraphStyle* para = [NSMutableParagraphStyle new];
@@ -105,20 +110,20 @@ void macInstallMenus(std::function<std::vector<MenuNode>()> provider,
     NSMenu* bar = [[NSMenu alloc] init];
 
     NSMenuItem* appItem = [[NSMenuItem alloc] init];
-    NSMenu* app = [[NSMenu alloc] initWithTitle:@"Kilobyte"];
+    NSMenu* app = [[NSMenu alloc] initWithTitle:@APP_NAME];
     KBMenuTarget* appTarget = [KBMenuTarget new];
     [targets addObject:appTarget];
-    NSMenuItem* it = [app addItemWithTitle:@"About Kilobyte" action:@selector(about:) keyEquivalent:@""];
+    NSMenuItem* it = [app addItemWithTitle:@"About " APP_NAME action:@selector(about:) keyEquivalent:@""];
     it.target = appTarget;
     it = [app addItemWithTitle:@"Open-Source Licences" action:@selector(licences:) keyEquivalent:@""];
     it.target = appTarget;
     [app addItem:[NSMenuItem separatorItem]];
-    [app addItemWithTitle:@"Hide Kilobyte" action:@selector(hide:) keyEquivalent:@"h"];
+    [app addItemWithTitle:@"Hide " APP_NAME action:@selector(hide:) keyEquivalent:@"h"];
     it = [app addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"];
     it.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
     [app addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
     [app addItem:[NSMenuItem separatorItem]];
-    it = [app addItemWithTitle:@"Quit Kilobyte" action:@selector(quit:) keyEquivalent:@"q"];
+    it = [app addItemWithTitle:@"Quit " APP_NAME action:@selector(quit:) keyEquivalent:@"q"];
     it.target = appTarget;
     appItem.submenu = app;
     [bar addItem:appItem];

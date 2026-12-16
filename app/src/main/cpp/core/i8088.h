@@ -15,6 +15,9 @@ public:
     virtual void write(uint32_t addr, uint8_t v) = 0;
     virtual uint8_t in(uint16_t port) = 0;
     virtual void out(uint16_t port, uint8_t v) = 0;
+    // Word I/O as one 16-bit access (machines with a 16-bit I/O bus); false: two byte accesses.
+    virtual bool in16(uint16_t port, uint16_t& v) { (void)port; (void)v; return false; }
+    virtual bool out16(uint16_t port, uint16_t v) { (void)port; (void)v; return false; }
     // Interrupt controller: is INTR asserted, and the vector on acknowledge.
     virtual bool intr() = 0;
     virtual uint8_t inta() = 0;
@@ -42,12 +45,18 @@ public:
     bool testAsserted = true;          // the TEST pin (WAIT waits while it isn't)
     bool locked = false;               // a LOCK prefix is on the instruction running
     int wordPenalty = 4;               // extra cycles for a word memory access: 4 on the 8088, 0 on the 8086
+    // The 80186's instruction set: PUSHA/POPA, BOUND, PUSH and IMUL with
+    // immediates, INS/OUTS, shifts by an immediate (counts masked to 5 bits),
+    // ENTER/LEAVE, and the invalid-opcode trap (INT 6) for the rest.
+    bool i186 = false;
 
     uint8_t r8(int i) const { return i < 4 ? uint8_t(r[i]) : uint8_t(r[i - 4] >> 8); }
     void setR8(int i, uint8_t v) {
         if (i < 4) r[i] = uint16_t((r[i] & 0xFF00) | v);
         else r[i - 4] = uint16_t((r[i - 4] & 0x00FF) | (v << 8));
     }
+    uint16_t inWord(uint16_t p) { uint16_t v; if (bus->in16(p, v)) return v; return uint16_t(bus->in(p) | (bus->in(uint16_t(p + 1)) << 8)); }
+    void outWord(uint16_t p, uint16_t v) { if (!bus->out16(p, v)) { bus->out(p, uint8_t(v)); bus->out(uint16_t(p + 1), uint8_t(v >> 8)); } }
     uint32_t linear(int seg, uint16_t off) const { return ((uint32_t(sr[seg]) << 4) + off) & 0xFFFFF; }
 
     // Software-interrupt entry, for machines that trap BIOS calls.
@@ -104,4 +113,5 @@ private:
     void divideError();
     void doInterrupt(uint8_t vector);
     int execute(uint8_t op);
+    int execute186(uint8_t op);
 };

@@ -5,6 +5,14 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Which app: Kilobyte (every computer), or RetroBeeb (-Pproduct=retrobeeb):
+// the BBC Micro family alone, in BBC colours, with its own name, icon,
+// identifiers, folder and version.
+val product = (project.findProperty("product") as String?) ?: "kilobyte"
+val retrobeeb = product == "retrobeeb"
+val retrobeebVersion = "0.4.12"
+val retrobeebVersionCode = 19
+
 android {
     namespace = "uk.kilobyteduo"
     compileSdk = 36
@@ -13,21 +21,37 @@ android {
         applicationId = "uk.kilobyteduo"
         minSdk = 30
         targetSdk = 36
-        versionCode = 177
-        versionName = "0.99.9"
+        versionCode = 218
+        versionName = "0.99.50"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
+        if (retrobeeb) {
+            versionCode = retrobeebVersionCode
+            versionName = retrobeebVersion
+        }
+        buildConfigField("String", "APP_NAME", if (retrobeeb) "\"RetroBeeb\"" else "\"Kilobyte\"")
+        buildConfigField("String", "APP_FOLDER", if (retrobeeb) "\"RetroBeeb\"" else "\"KilobyteDuo\"")
+        buildConfigField("String", "APP_SITE", if (retrobeeb) "\"github.com/pjwalton1972/RetroBeeb\"" else "\"github.com/pjwalton1972/Kilobyte\"")
+        buildConfigField("String", "ONLY_MACHINES", if (retrobeeb) "\"bbc\"" else "\"\"")
+        buildConfigField("String", "FIRST_MACHINE", if (retrobeeb) "\"bbc\"" else "\"spectrum\"")
+        buildConfigField("String", "FIRST_LOOK", if (retrobeeb) "\"BBC\"" else "\"DARK\"")
     }
 
     // Developer builds: one fixed key, when present, so every build installs
     // over the previous one (keeping save states).
     signingConfigs {
-        if (rootProject.file("keystore/kilobyteduo.jks").exists()) create("shared") {
+        if (!retrobeeb && rootProject.file("keystore/kilobyteduo.jks").exists()) create("shared") {
             storeFile = rootProject.file("keystore/kilobyteduo.jks")
             storePassword = "kilobyteduo"
             keyAlias = "kilobyteduo"
             keyPassword = "kilobyteduo"
+        }
+        if (retrobeeb && rootProject.file("keystore/retrobeeb-dev.jks").exists()) create("shared") {
+            storeFile = rootProject.file("keystore/retrobeeb-dev.jks")
+            storePassword = "retrobeeb"
+            keyAlias = "retrobeeb"
+            keyPassword = "retrobeeb"
         }
         // The public edition's own key, given to the build by the public
         // repository's CI (secrets); absent here, so the shared key is used.
@@ -62,18 +86,20 @@ android {
             buildConfigField("String", "HIDDEN_MACHINES", "\"\"")
             buildConfigField("boolean", "PLAY", "false")
             signingConfig = signingConfigs.findByName("shared")
-            manifestPlaceholders["appLabel"] = "Kilobyte"
+            manifestPlaceholders["appLabel"] = if (retrobeeb) "RetroBeeb" else "Kilobyte"
+            if (retrobeeb) applicationId = "uk.retrobeeb.dev"
         }
         create("public") {
             dimension = "edition"
             applicationIdSuffix = ".public"
             versionNameSuffix = "-public"
-            manifestPlaceholders["appLabel"] = "Kilobyte (public)"
+            manifestPlaceholders["appLabel"] = if (retrobeeb) "RetroBeeb (public)" else "Kilobyte (public)"
+            if (retrobeeb) applicationId = "uk.retrobeeb"          // + .public
             signingConfig = signingConfigs.findByName("public") ?: signingConfigs.findByName("shared")
             // Left out of the released Android app: computers that are only of
             // interest with their original software (better suited to a
             // desktop version). Family names from Machines.kt.
-            buildConfigField("String", "HIDDEN_MACHINES", "\"lisa,apricot,victor9k,rainbow,plexus,max80\"")
+            buildConfigField("String", "HIDDEN_MACHINES", "\"lisa,apricot,victor9k,rainbow,plexus,max80,rm380z,rm480z,nimbus,osborne1,osbexec,kaypro\"")
             buildConfigField("boolean", "PLAY", "false")
         }
         // The Google Play edition: the public edition's computers and ROMs,
@@ -83,13 +109,19 @@ android {
         // an App Bundle, signed with the public key as Play's upload key.
         create("play") {
             dimension = "edition"
-            applicationId = "uk.kilobyte"
-            manifestPlaceholders["appLabel"] = "Kilobyte"
+            applicationId = if (retrobeeb) "uk.retrobeeb" else "uk.kilobyte"
+            manifestPlaceholders["appLabel"] = if (retrobeeb) "RetroBeeb" else "Kilobyte"
             signingConfig = signingConfigs.findByName("public") ?: signingConfigs.findByName("shared")
-            buildConfigField("String", "HIDDEN_MACHINES", "\"lisa,apricot,victor9k,rainbow,plexus,max80\"")
+            buildConfigField("String", "HIDDEN_MACHINES", "\"lisa,apricot,victor9k,rainbow,plexus,max80,rm380z,rm480z,nimbus,osborne1,osbexec,kaypro\"")
             buildConfigField("boolean", "PLAY", "true")
         }
     }
+
+    // RetroBeeb's icon and colours over Kilobyte's (in every edition)
+    if (retrobeeb) for (f in listOf("personal", "public", "play")) sourceSets.getByName(f).res.srcDir("src/retrobeeb/res")
+    // The BBC's further ROMs (and RetroBeeb's discs): in every RetroBeeb, and in Kilobyte's own developer build
+    if (retrobeeb) for (f in listOf("personal", "public", "play")) sourceSets.getByName(f).assets.srcDir("src/retrobeeb/assets")
+    else sourceSets.getByName("personal").assets.srcDir("src/retrobeeb/assets")
 
     buildFeatures {
         buildConfig = true

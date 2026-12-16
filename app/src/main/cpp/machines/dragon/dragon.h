@@ -8,6 +8,7 @@
 // Tapes (.CAS) load through the BASIC ROM's own block and byte routines;
 // cartridges (.ROM / .CCC) start through the CART line as on the real machine.
 #pragma once
+#include "../../core/pia6821.h"
 #include "../../core/machine.h"
 #include "../../core/m6809.h"
 #include "../../core/acia6551.h"
@@ -16,22 +17,6 @@
 #include <vector>
 
 // Motorola 6821 PIA: two 8-bit ports, CA1/CB1 interrupt inputs, CA2/CB2 lines.
-struct Pia6821 {
-    uint8_t ora = 0, ddra = 0, cra = 0, orb = 0, ddrb = 0, crb = 0;
-    uint8_t inA = 0xFF, inB = 0xFF;
-    bool ca1 = true, cb1 = true;
-    uint8_t read(int r);
-    void write(int r, uint8_t v);
-    void setCA1(bool level);
-    void setCB1(bool level);
-    bool irqA() const { return (cra & 0x80) && (cra & 0x01); }
-    bool irqB() const { return (crb & 0x80) && (crb & 0x01); }
-    bool irq() const { return irqA() || irqB(); }
-    bool ca2() const { return (cra & 0x30) == 0x30 ? (cra & 0x08) != 0 : true; }
-    bool cb2() const { return (crb & 0x30) == 0x30 ? (crb & 0x08) != 0 : true; }
-    uint8_t outA() const { return uint8_t((ora & ddra) | ~ddra); }
-    uint8_t outB() const { return uint8_t((orb & ddrb) | ~ddrb); }
-};
 
 class Dragon : public Machine, public Bus6809 {
 public:

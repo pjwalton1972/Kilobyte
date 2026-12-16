@@ -409,11 +409,11 @@ public:
         bootStep = 1; bootAt = cycles;
     }
     void bootSteps() {
-        if (bootStep == 1 && cycles - bootAt > 200000) { panel = bootUtility ? 0x04 : 0x84; bootStep = 2; }
+        if (bootStep == 1 && cycles - bootAt > 200000) { panel = 0x84; bootStep = 2; }
         else if (bootStep == 2 && cpu.PC == 0x020D && !romIn) {
             if (!bootUtility) { ram[0x204E] = 0; bootStep = 0; }
             else { panel = 0x00; bootStep = 3; bootAt = cycles; }      // press the button, key at utility
-        } else if (bootStep == 3 && cycles - bootAt > 200000) { panel = 0x04; bootStep = 0; }
+        } else if (bootStep == 3 && cycles - bootAt > 3000000) { panel = 0x04; bootStep = 0; }
     }
     // the clock chip's battery-backed memory (SJ's settings and its checksum)
     static constexpr int NV_FIRST = 0x0E, NV_SIZE = 50;

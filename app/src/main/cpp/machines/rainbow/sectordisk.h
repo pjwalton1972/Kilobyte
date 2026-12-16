@@ -23,12 +23,16 @@ struct SectorDisk {
     // Loads by extension ("img", "td0", "imd"); err says why not.
     bool load(const uint8_t* p, size_t n, const std::string& ext, std::string& err);
     // A blank (formatted, zero-filled) RX50: 80 cylinders, 1 side, 10 sectors of 512 bytes.
+    // With keepSectors set before load, every sector as read (with its own
+    // ID, which may start at 0) is kept in sectors too.
+    struct Sec { int c, h, s, size; std::vector<uint8_t> d; };
+    bool keepSectors = false;
+    std::vector<Sec> sectors;
     static std::vector<uint8_t> blankRx50() { return std::vector<uint8_t>(80 * 10 * 512, 0xE5); }
 
 private:
     bool loadRaw(const uint8_t* p, size_t n, std::string& err);
     bool loadTd0(const uint8_t* p, size_t n, std::string& err);
     bool loadImd(const uint8_t* p, size_t n, std::string& err);
-    struct Sec { int c, h, s, size; std::vector<uint8_t> d; };
     bool fromSectors(const std::vector<Sec>& secs, std::string& err);
 };

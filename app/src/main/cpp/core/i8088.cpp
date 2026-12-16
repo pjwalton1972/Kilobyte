@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "i8088.h"
+#include <initializer_list>
 
 namespace {
 bool parity(uint8_t v) {
@@ -275,6 +276,19 @@ bool I8088::stringOp(uint8_t op) {
             r[SI] += d * sz;
             cyc += word ? 16 : 12;
             break;
+        case 0x6C: case 0x6D:                                   // INS (80186)
+            if (word) { uint16_t v = inWord(r[DX]); wr16(ES, r[DI], v); }
+            else wr8(ES, r[DI], bus->in(r[DX]));
+            r[DI] += d * sz;
+            cyc += 8;
+            break;
+        case 0x6E: case 0x6F: {                                 // OUTS (80186)
+            if (word) { uint16_t v = rd16(src, r[SI]); outWord(r[DX], v); }
+            else bus->out(r[DX], rd8(src, r[SI]));
+            r[SI] += d * sz;
+            cyc += 8;
+            break;
+        }
         case 0xAE: case 0xAF:                                   // SCAS
             if (word) alu16(7, r[AX], rd16(ES, r[DI])); else alu8(7, uint8_t(r[AX]), rd8(ES, r[DI]));
             r[DI] += d * sz;
@@ -379,7 +393,69 @@ void I8088::group3_16() {
     }
 }
 
+// The 80186's additions (only when i186 is set); -1 for an opcode it shares with the 8086.
+int I8088::execute186(uint8_t op) {
+    auto invalid = [&]() { ip = startIp; doInterrupt(6); return 2; };
+    switch (op) {
+        case 0x0F: case 0x63: case 0x64: case 0x65: case 0x66: case 0x67: case 0xD6: return invalid();
+        case 0x60: {                                                   // PUSHA
+            uint16_t sp = r[SP];
+            for (int i : {AX, CX, DX, BX}) push(r[i]);
+            push(sp);
+            for (int i : {BP, SI, DI}) push(r[i]);
+            return 36;
+        }
+        case 0x61: {                                                   // POPA
+            for (int i : {DI, SI, BP}) r[i] = pop();
+            pop();
+            for (int i : {BX, DX, CX, AX}) r[i] = pop();
+            return 51;
+        }
+        case 0x62: {                                                   // BOUND
+            modrm();
+            if (mod == 3) return invalid();
+            int16_t lo = int16_t(rd16(eaSeg, eaOff)), hi = int16_t(rd16(eaSeg, uint16_t(eaOff + 2)));
+            int16_t v = int16_t(r[reg]);
+            if (v < lo || v > hi) { ip = startIp; doInterrupt(5); }
+            return 35;
+        }
+        case 0x68: push(fetch16()); return 10;
+        case 0x6A: push(uint16_t(int8_t(fetch()))); return 10;
+        case 0x69: case 0x6B: {                                        // IMUL r16, r/m16, imm
+            modrm();
+            int32_t a = int16_t(getRM16());
+            int32_t b = op == 0x69 ? int16_t(fetch16()) : int8_t(fetch());
+            int32_t p = a * b;
+            r[reg] = uint16_t(p);
+            bool over = p != int16_t(p);
+            setF(CF, over); setF(OF, over);
+            return 25;
+        }
+        case 0x6C: case 0x6D: case 0x6E: case 0x6F:                   // INS, OUTS
+            if (stringOp(op)) ip = startIp;
+            return 8;
+        case 0xC0: { modrm(); uint8_t v = getRM8(); setRM8(shift8(reg, v, fetch() & 31)); return 5; }
+        case 0xC1: { modrm(); uint16_t v = getRM16(); setRM16(shift16(reg, v, fetch() & 31)); return 5; }
+        case 0xD2: modrm(); setRM8(shift8(reg, getRM8(), r[CX] & 31)); return 5;
+        case 0xD3: modrm(); setRM16(shift16(reg, getRM16(), r[CX] & 31)); return 5;
+        case 0xC8: {                                                   // ENTER size, level
+            uint16_t size = fetch16();
+            int level = fetch() & 31;
+            push(r[BP]);
+            uint16_t frame = r[SP];
+            for (int i = 1; i < level; i++) { r[BP] = uint16_t(r[BP] - 2); push(rd16(SS, r[BP])); }
+            if (level) push(frame);
+            r[BP] = frame;
+            r[SP] = uint16_t(r[SP] - size);
+            return 15 + 16 * level;
+        }
+        case 0xC9: r[SP] = r[BP]; r[BP] = pop(); return 8;           // LEAVE
+        default: return -1;
+    }
+}
+
 int I8088::execute(uint8_t op) {
+    if (i186) { int c = execute186(op); if (c >= 0) return c; }
     switch (op) {
         // ---- ALU r/m and immediate forms: 00-3F (except segment/BCD opcodes)
         case 0x00: case 0x08: case 0x10: case 0x18: case 0x20: case 0x28: case 0x30: case 0x38: {
@@ -595,17 +671,17 @@ int I8088::execute(uint8_t op) {
             return 5;
         }
         case 0xE4: setR8(0, bus->in(fetch())); return 10;
-        case 0xE5: { uint8_t p = fetch(); r[AX] = uint16_t(bus->in(p) | (bus->in(uint8_t(p + 1)) << 8)); return 14; }
+        case 0xE5: { uint8_t p = fetch(); r[AX] = inWord(p); return 14; }
         case 0xE6: bus->out(fetch(), uint8_t(r[AX])); return 10;
-        case 0xE7: { uint8_t p = fetch(); bus->out(p, uint8_t(r[AX])); bus->out(uint8_t(p + 1), uint8_t(r[AX] >> 8)); return 14; }
+        case 0xE7: { uint8_t p = fetch(); outWord(p, r[AX]); return 14; }
         case 0xE8: { int16_t d = int16_t(fetch16()); push(ip); ip = uint16_t(ip + d); return 19; }
         case 0xE9: { int16_t d = int16_t(fetch16()); ip = uint16_t(ip + d); return 15; }
         case 0xEA: { uint16_t o = fetch16(), s = fetch16(); ip = o; sr[CS] = s; return 15; }
         case 0xEB: { int8_t d = int8_t(fetch()); ip = uint16_t(ip + d); return 15; }
         case 0xEC: setR8(0, bus->in(r[DX])); return 8;
-        case 0xED: r[AX] = uint16_t(bus->in(r[DX]) | (bus->in(uint16_t(r[DX] + 1)) << 8)); return 12;
+        case 0xED: r[AX] = inWord(r[DX]); return 12;
         case 0xEE: bus->out(r[DX], uint8_t(r[AX])); return 8;
-        case 0xEF: bus->out(r[DX], uint8_t(r[AX])); bus->out(uint16_t(r[DX] + 1), uint8_t(r[AX] >> 8)); return 12;
+        case 0xEF: outWord(r[DX], r[AX]); return 12;
         case 0xF4: halted = true; return 2;
         case 0xF5: flags ^= CF; return 2;
         case 0xF6: modrm(); group3_8(); return 2;

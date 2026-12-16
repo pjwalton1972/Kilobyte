@@ -46,7 +46,13 @@ uint8_t Vga::in(uint16_t port) {
     switch (port) {
     case 0x3C0: return attrIndex;
     case 0x3C1: return attr[attrIndex & 0x1F];
-    case 0x3C2: return 0x10;            // switch sense: a colour monitor
+    case 0x3C2:
+        if (ega) {
+            // the switch selected by the clock select bits, read through the sense line
+            int sw = (misc & 0x10) ? 0 : (egaSwitches >> (3 - ((misc >> 2) & 3))) & 1;
+            return uint8_t(0x6F | (sw << 4));
+        }
+        return 0x10;            // switch sense: a colour monitor
     case 0x3C3: return 1;
     case 0x3C4: return seqIndex;
     case 0x3C5: return seq[seqIndex & 7];
@@ -296,9 +302,9 @@ void Vga::beginFrame() {
         if (outW * 3 > outH * 5 || outW * 3 < outH * 3) aspect = 1.0;
         return;
     }
-    int htotal = crtc[0] + 5;
+    int htotal = crtc[0] + (ega ? 2 : 5);
     int hdisp = crtc[1] + 1;
-    int ov = crtc[7];
+    int ov = ega ? (crtc[7] & 0x1F) : crtc[7];        // the EGA has no ninth bits
     int vtotal = (crtc[6] | ((ov & 1) << 8) | ((ov & 0x20) << 4)) + 2;
     int vdisp = (crtc[0x12] | ((ov & 2) << 7) | ((ov & 0x40) << 3)) + 1;
     int vrs = crtc[0x10] | ((ov & 4) << 6) | ((ov & 0x80) << 2);
@@ -307,7 +313,8 @@ void Vga::beginFrame() {
     bool text = !(attr[0x10] & 1);
     charW = text ? ((seq[1] & 1) ? 8 : 9) : 8;
     int dots = charW * ((seq[1] & 8) ? 2 : 1);
-    double clock = ((misc >> 2) & 3) == 1 ? 28.322e6 : 25.175e6;
+    double clock = ega ? (((misc >> 2) & 3) == 1 ? 16.257e6 : 14.318e6)
+                       : ((misc >> 2) & 3) == 1 ? 28.322e6 : 25.175e6;
     if (htotal < hdisp + 2 || htotal > 400) htotal = hdisp + 20;
     if (vtotal < vdisp + 2 || vtotal > 2048) vtotal = vdisp + 49;
     if (vdisp < 50 || vdisp > 1200) vdisp = 400;
@@ -320,7 +327,25 @@ void Vga::beginFrame() {
     hDisplayFraction = double(hdisp) / htotal;
     hChars = std::min(hdisp, 200);
     int msl = crtc[9] & 31;
-    bool dbl = (crtc[9] & 0x80) != 0;
+    bool dbl = !ega && (crtc[9] & 0x80) != 0;
+    if (ega) {
+        // The monitor tells the modes apart: 200 lines take RGBI (with the
+        // monitor's brown), 350 lines the full rgbRGB.
+        bool lo = vdisp <= 260;
+        for (int i = 0; i < 64; i++) {
+            int r, g, b;
+            if (lo) {
+                int in = (i & 0x10) ? 1 : 0;
+                r = ((i & 4) ? 2 : 0) + in; g = ((i & 2) ? 2 : 0) + in; b = ((i & 1) ? 2 : 0) + in;
+                if ((i & 0x17) == 6) g = 1;
+            } else {
+                r = ((i & 4) ? 2 : 0) + ((i & 0x20) ? 1 : 0);
+                g = ((i & 2) ? 2 : 0) + ((i & 0x10) ? 1 : 0);
+                b = ((i & 1) ? 2 : 0) + ((i & 0x08) ? 1 : 0);
+            }
+            palette[i] = 0xFF000000u | uint32_t(r * 0x55) << 16 | uint32_t(g * 0x55) << 8 | uint32_t(b * 0x55);
+        }
+    }
     if (text) {
         kind = TEXT;
         charH = msl + 1;
@@ -354,6 +379,7 @@ uint32_t Vga::memAddr(uint32_t ma, int rowScan) const {
 uint32_t Vga::colour(int index) const {
     uint8_t p = attr[index & 15];
     int c;
+    if (ega) return palette[p & 0x3F];
     if (attr[0x10] & 0x80) c = (p & 0x0F) | ((attr[0x14] & 0x0F) << 4);
     else c = (p & 0x3F) | ((attr[0x14] & 0x0C) << 4);
     return palette[c & dacMask];
@@ -489,4 +515,14 @@ void Vga::renderVbe(int y, uint32_t* line) {
         default: line[x] = 0xFF000000u; break;
         }
     }
+}
+
+void Vga::serialize(StateIO& s) {
+    s.sparse(mem.data(), mem.size());
+    s.v(misc); s.v(seqIndex); s.arr(seq); s.v(crtcIndex); s.arr(crtc); s.v(gcIndex); s.arr(gc);
+    s.v(attrIndex); s.arr(attr); s.v(attrFlip);
+    s.v(dacMask); s.v(dacReadIndex); s.v(dacWriteIndex); s.v(dacState); s.v(dacComp);
+    s.raw(dac, sizeof dac);
+    s.v(featureCtl); s.arr(latch); s.arr(dispi); s.v(dispiIndex); s.v(frameCount);
+    if (!s.saving) { for (int i = 0; i < 256; i++) dacUpdate(i); bankChanged = true; }
 }

@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RetroBeeb Server</title>
+<style>
+:root {
+  --paper: #eceff1;
+  --card: #ffffff;
+  --ink: #1b2530;
+  --muted: #5b6875;
+  --line: #d3d9de;
+  --key: #c4441f;        /* the BBC Micro's red function keys */
+  --key-dark: #9e3416;
+  --ok: #17806f;
+  --warn: #b26a00;
+  --bad: #b3261e;
+  --m7-bg: #000;
+  --m7-fg: #ffffff;
+  --m7-yellow: #ffff3c;
+  --m7-cyan: #3cffff;
+  --radius: 6px;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+a { color: var(--key-dark); }
+header {
+  display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+  padding: 18px 28px 0;
+}
+header h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+header h1 span { color: var(--key); }
+header .version { color: var(--muted); font-size: 13px; }
+nav { display: flex; gap: 4px; padding: 14px 28px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+nav button {
+  font: inherit; border: 0; background: none; padding: 8px 14px; cursor: pointer; color: var(--muted);
+  border-bottom: 3px solid transparent; margin-bottom: -1px;
+}
+nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--key); font-weight: 600; }
+nav button:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
+main { padding: 24px 28px 48px; max-width: 1100px; }
+section[hidden] { display: none; }
+h2 { font-size: 17px; margin: 28px 0 10px; }
+h2:first-child { margin-top: 0; }
+p.note { color: var(--muted); margin: 6px 0 14px; max-width: 70ch; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+.card h3 { margin: 0 0 4px; font-size: 14px; color: var(--muted); font-weight: 600; }
+.card .big { font-size: 20px; font-weight: 600; }
+.state { display: inline-flex; align-items: center; gap: 8px; }
+.state::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.state.ok::before { background: var(--ok); }
+.state.warn::before { background: var(--warn); }
+.state.bad::before { background: var(--bad); }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; background: #f6f7f8; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; font-weight: 600; width: 5em; }
+.tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: #e6eaed; color: var(--muted); white-space: nowrap; }
+.tag.here { background: #fbe4dc; color: var(--key-dark); }
+.tag.aun { background: #dcefec; color: #0f5e52; }
+.tag.wire { background: #e8e2f3; color: #4b3a74; }
+button.act, a.act, label.act {
+  font: inherit; font-size: 14px; padding: 7px 14px; border-radius: var(--radius); border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-block;
+}
+button.act.primary { background: var(--key); border-color: var(--key-dark); color: #fff; }
+button.act.primary:hover { background: var(--key-dark); }
+button.act.danger { color: var(--bad); }
+button.act:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+form.fields { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; align-items: center; max-width: 640px; }
+form.fields label { color: var(--muted); }
+input[type=text], input[type=number], input[type=password], select {
+  font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; color: var(--ink);
+  min-width: 0;
+}
+input[type=number] { width: 7em; }
+.hint { color: var(--muted); font-size: 13px; }
+.msg { margin: 12px 0; padding: 10px 14px; border-radius: var(--radius); background: #fff4e0; border: 1px solid #f0d49a; }
+.msg.bad { background: #fde8e6; border-color: #f2b8b3; }
+.msg[hidden] { display: none; }
+
+/* The Level 3 console: the BBC's own Mode 7 screen */
+.mode7 {
+  background: var(--m7-bg); color: var(--m7-fg); font: 15px/1.25 var(--mono);
+  padding: 14px 16px; border-radius: var(--radius); white-space: pre; overflow-x: auto;
+  width: max-content; max-width: 100%; min-width: min(100%, 42ch);
+  box-shadow: inset 0 0 0 1px #222;
+}
+.mode7 .cur { background: var(--m7-fg); color: var(--m7-bg); }
+.mode7 .y { color: var(--m7-yellow); }
+.mode7.term { width: 42ch; height: calc(25 * 1.25em + 28px); overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+.console-wrap { display: grid; grid-template-columns: minmax(0, 440px) 1fr; gap: 28px; align-items: start; }
+@media (max-width: 860px) { .console-wrap { grid-template-columns: 1fr; } }
+.log { font: 13px/1.5 var(--mono); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+dialog { border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; max-width: 520px; width: 92vw; }
+dialog::backdrop { background: rgba(20, 28, 36, .35); }
+.signin { max-width: 360px; margin: 12vh auto; }
+@media (prefers-reduced-motion: no-preference) { nav button { transition: color .15s; } }
+</style>
+</head>
+<body>
+<div id="signin" class="signin card" hidden>
+  <h2>Sign in</h2>
+  <p class="note">This server's admin page has a password.</p>
+  <form id="signinForm" class="row">
+    <input type="password" id="pw" autocomplete="current-password" aria-label="Password" required>
+    <button class="act primary">Sign in</button>
+  </form>
+  <p id="signinMsg" class="hint"></p>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>RetroBeeb <span>Server</span></h1>
+  <div class="version" id="version"></div>
+</header>
+<nav role="tablist">
+  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+  <button role="tab" data-tab="level3">Level 3</button>
+  <button role="tab" data-tab="mdfs">MDFS</button>
+  <button role="tab" data-tab="enet">E-Net</button>
+  <button role="tab" data-tab="stations">Stations</button>
+  <button role="tab" data-tab="econet">Econet HAT</button>
+  <button role="tab" data-tab="settings">Settings</button>
+</nav>
+<main>
+  <div id="flash" class="msg" hidden></div>
+
+  <section id="overview">
+    <div id="setupAll" class="msg" hidden>
+      <p>The server came with the ROMs and software each file server needs. One click sets up Level 3, MDFS and E-Net with them and switches them on (any files of your own are kept).</p>
+      <div class="row"><button class="act" id="setupAllBtn">Set up all the file servers</button></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Level 3 file server</h3><div class="big"><span id="ovL3" class="state">…</span></div><div class="hint" id="ovL3msg"></div></div>
+      <div class="card"><h3>SJ Research MDFS</h3><div class="big"><span id="ovMdfs" class="state">…</span></div><div class="hint" id="ovMdfsmsg"></div></div>
+      <div class="card"><h3>Amcom E-Net</h3><div class="big"><span id="ovEnet" class="state">…</span></div><div class="hint" id="ovEnetmsg"></div></div>
+      <div class="card"><h3>Econet HAT</h3><div class="big"><span id="ovWire" class="state">…</span></div><div class="hint" id="ovWiremsg"></div></div>
+      <div class="card"><h3>Stations heard in the last hour</h3><div class="big" id="ovSeen">…</div><div class="hint" id="ovSeenmsg"></div></div>
+    </div>
+    <div id="portErrors" class="msg bad" hidden></div>
+    <h2>What's been happening</h2>
+    <div class="log" id="log"></div>
+  </section>
+
+  <section id="level3" hidden>
+    <div class="console-wrap">
+      <div>
+        <div class="mode7" id="screen" aria-label="Level 3 console" role="img"></div>
+        <form id="typeForm" class="row" style="margin-top:10px">
+          <input type="text" id="typeText" placeholder="Type to the file server" aria-label="Type to the file server" style="flex:1;font-family:var(--mono)">
+          <button class="act">Send</button>
+        </form>
+        <p class="hint">What you send is typed on the file server's keyboard, followed by RETURN.</p>
+      </div>
+      <div>
+        <h2>Level 3</h2>
+        <p class="note" id="l3State"></p>
+        <div id="missing" class="msg" hidden></div>
+        <div class="row">
+          <button class="act" id="l3Restart">Restart</button>
+          <button class="act" id="l3Stop">Stop</button>
+          <a class="act" href="/api/level3/disc">Download the disc</a>
+        </div>
+        <h2>Files it needs</h2>
+        <div class="row" data-bundled hidden><button class="act" data-setup="level3">Use the files that came with the server</button></div>
+        <p class="note">Or add your own copies: the ROMs as <code>bbc-os12.rom</code>, <code>bbc-basic2.rom</code>, <code>bbc-dfs226.rom</code>, <code>bbc-adfs130.rom</code>, <code>bbc-dnfs.rom</code> and <code>bbc-tube6502.rom</code>; Level 3 as its files (<code>FS3-092</code>, <code>WFSInit</code> and the rest).</p>
+        <div class="row">
+          <label class="act">Add ROMs… <input type="file" id="upRoms" multiple hidden></label>
+          <label class="act">Add Level 3 files… <input type="file" id="upL3" multiple hidden></label>
+        </div>
+        <h2>The hard disc</h2>
+        <p class="note">The file server's disc is made the first time Level 3 starts. Setting up a new one keeps the old one as <code>level3.hdf.old</code>.</p>
+        <div class="row">
+          <button class="act danger" id="l3Reinstall">Set up a new disc…</button>
+          <label class="act">Use a disc image… <input type="file" id="upDisc" hidden></label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="mdfs" hidden>
+    <div class="console-wrap">
+      <div>
+        <div class="mode7 term" id="mdfsTerm" aria-label="MDFS terminal" tabindex="0"></div>
+        <form id="mdfsTypeForm" class="row" style="margin-top:10px">
+          <input type="text" id="mdfsText" placeholder="Keys for the MDFS" aria-label="Keys for the MDFS" style="flex:1;font-family:var(--mono)">
+          <button class="act" value="keys">Send</button>
+          <button class="act" value="return">Send + RETURN</button>
+        </form>
+        <p class="hint">The box's serial port, where SJ's monitor and utility program talk in utility mode. Their menus mostly take single keys, so Send sends just what you type.</p>
+      </div>
+      <div>
+        <h2>SJ Research MDFS</h2>
+        <p class="note" id="mdfsState"></p>
+        <div id="mdfsMissing" class="msg" hidden></div>
+        <div class="row">
+          <button class="act" id="mdfsRestart">Restart as the file server</button>
+          <button class="act" id="mdfsUtility">Restart in utility mode</button>
+          <button class="act" id="mdfsStop">Stop</button>
+          <a class="act" href="/api/mdfs/printout">Download the printout</a>
+        </div>
+        <h2>Files it needs</h2>
+        <div class="row" data-bundled hidden><button class="act" data-setup="mdfs">Use the files that came with the server</button></div>
+        <p class="note">Or your own copies of SJ's MDFS boot ROM (1.03, from the MDFS64 or MDFS128 archive, or 1.05) and the 800K MDFS system floppy (such as MASTER). The floppy is written back as the server changes it. Users log on with <code>*I AM &lt;station&gt; SYST SYST</code> on the MASTER disc.</p>
+        <div class="row">
+          <label class="act">Add the boot ROM… <input type="file" id="upMdfsRom" hidden></label>
+          <label class="act">Add the system floppy… <input type="file" id="upMdfsDisc" hidden></label>
+        </div>
+        <h2>Hard disc</h2>
+        <p class="note" id="mdfsHdNote">A SCSI hard disc on ID 0 (drive E). Making one restarts the box in utility mode to format it.</p>
+        <div class="row">
+          <select id="mdfsHdSize" aria-label="Hard disc size"><option value="20">20 MB</option><option value="40">40 MB</option><option value="60">60 MB</option></select>
+          <button class="act danger" id="mdfsHd">Make a new hard disc…</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="enet" hidden>
+    <div class="console-wrap">
+      <div>
+        <div class="mode7" id="enetScreen" aria-label="E-Net server console" role="img"></div>
+        <form id="enetTypeForm" class="row" style="margin-top:10px">
+          <input type="text" id="enetText" placeholder="Type to the E-Net server" aria-label="Type to the E-Net server" style="flex:1;font-family:var(--mono)">
+          <button class="act">Send</button>
+          <button class="act" type="button" id="enetEscape">ESCAPE</button>
+        </form>
+        <p class="hint">The server BBC's keyboard. It starts in <code>*REPORT</code>, the network monitor, which takes no commands: press ESCAPE to leave it, and <code>*REPORT</code> goes back. Most commands need <code>*LOGON 00</code> and the manager's password first.</p>
+      </div>
+      <div>
+        <h2>Amcom E-Net</h2>
+        <p class="note" id="enetState"></p>
+        <div id="enetMissing" class="msg" hidden></div>
+        <div class="row">
+          <button class="act" id="enetRestart">Restart</button>
+          <button class="act" id="enetStop">Stop</button>
+          <a class="act" href="/api/enet/printout">Download the printout</a>
+        </div>
+        <h2>Files it needs</h2>
+        <div class="row" data-bundled hidden><button class="act" data-setup="enet">Use the files that came with the server</button></div>
+        <p class="note">Or your own copy of Amcom's WFS 6.34B ROM. E-Net doesn't use Econet's addressing, so over AUN it reaches only Kilobyte and RetroBeeb, which carry its frames whole; BBCs use Amcom's E-Net client ROM, then <code>*NET</code>, a user number and a password.</p>
+        <p class="note">It runs on an emulated BBC Model B, which uses the same ROMs as Level 3's (one copy serves both): <code>bbc-os12.rom</code>, <code>bbc-basic2.rom</code>, <code>bbc-dfs226.rom</code> and <code>bbc-dnfs.rom</code>.</p>
+        <div class="row">
+          <label class="act">Add the WFS ROM… <input type="file" id="upWfs" hidden></label>
+          <label class="act">Add the BBC's ROMs… <input type="file" id="upRomsEnet" multiple hidden></label>
+        </div>
+        <h2>Winchester</h2>
+        <p class="note">A new one has the manager, user 00, with the password you give (4 letters).</p>
+        <form id="enetDiscForm" class="row">
+          <select id="enetSize" aria-label="Winchester size"><option value="20">20 MB</option><option value="40">40 MB</option><option value="60">60 MB</option></select>
+          <input type="text" id="enetPw" maxlength="4" placeholder="Password" aria-label="Manager's password" required style="width:8em;text-transform:uppercase">
+          <button class="act danger">Make a new Winchester…</button>
+        </form>
+      </div>
+    </div>
+    <h2>Users</h2>
+    <p class="note">Numbers are hex, as E-Net shows them. A new user gets a home area of their own on the Winchester: WFS makes it on the server's console (with the manager's password), then the user is written in. E-Net restarts for a moment while a user is added, changed or removed.</p>
+    <table>
+      <thead><tr><th>User</th><th>Name</th><th>Priority</th><th>Home</th><th>Size</th><th></th></tr></thead>
+      <tbody id="enetUsers"><tr><td colspan="6" class="hint">Open this page with E-Net running to see its users.</td></tr></tbody>
+    </table>
+    <form id="enetAddUser" class="row" style="margin-top:10px;flex-wrap:wrap">
+      <input type="text" id="auNum" maxlength="2" placeholder="User (01-47)" aria-label="User number" required style="width:8em;text-transform:uppercase">
+      <input type="text" id="auName" maxlength="8" placeholder="Name" aria-label="Name" style="width:9em;text-transform:uppercase">
+      <input type="text" id="auPw" maxlength="4" placeholder="Password" aria-label="Password" required style="width:8em;text-transform:uppercase">
+      <label class="hint" style="display:flex;align-items:center;gap:6px">Priority <input type="text" id="auPri" maxlength="2" aria-label="Priority (hex)" value="40" title="Each school chose its own levels. One used 20 for software areas, 40 for students, 60 for staff, C0 for IT teachers. *IAM needs C0 or more" style="width:4em;text-transform:uppercase"></label>
+      <label class="hint" style="display:flex;align-items:center;gap:6px">Home &amp;K <input type="text" id="auSize" maxlength="4" aria-label="Home size in K (hex)" value="20" style="width:4em;text-transform:uppercase"></label>
+      <input type="password" id="auMgr" maxlength="4" placeholder="Manager's password" aria-label="Manager's password" required style="width:12em">
+      <button class="act">Add the user</button>
+    </form>
+    <p class="hint" id="enetUserMsg"></p>
+  </section>
+
+  <section id="stations" hidden>
+    <h2>Stations on the network</h2>
+    <p class="note">Every station the server knows: the ones it runs, machines that reach it over AUN (BeebEm, b-em, Kilobyte, RISC OS, other bridges) and real BBCs heard on the Econet.</p>
+    <table>
+      <thead><tr><th>Station</th><th>Where</th><th>Name</th><th>Address</th><th>Last heard</th><th></th></tr></thead>
+      <tbody id="stTable"></tbody>
+    </table>
+    <div class="row" style="margin-top:12px"><button class="act primary" id="addStation">Add an AUN station…</button></div>
+
+    <h2>Reaching this server over AUN</h2>
+    <p class="note">Each station here has a UDP port of its own on this machine's address. Give these to the machine that's connecting (in BeebEm, its <code>Econet.cfg</code>).</p>
+    <table><thead><tr><th>Station</th><th>What</th><th>UDP port</th></tr></thead><tbody id="ourPorts"></tbody></table>
+
+    <h2>Machines that aren't listed</h2>
+    <form class="fields" id="dynForm">
+      <label for="dynOn">Give them a station</label>
+      <div><input type="checkbox" id="dynOn"> <span class="hint">A number from the range below, freed after an hour's silence</span></div>
+      <label for="dynFrom">Range</label>
+      <div class="row"><input type="number" id="dynFrom" min="1" max="254"> to <input type="number" id="dynTo" min="1" max="254"></div>
+      <span></span><div><button class="act primary">Save</button></div>
+    </form>
+  </section>
+
+  <section id="econet" hidden>
+    <h2>The real Econet</h2>
+    <p class="note">On a Raspberry Pi with a Pi Econet Bridge HAT, real BBCs, Masters and Archimedes join the network here. The server uses the HAT's kernel module (econet-gpio); its own bridge program must be stopped.</p>
+    <div class="card" style="margin-bottom:16px"><h3>Status</h3><div class="big"><span id="wireState" class="state">…</span></div></div>
+    <form class="fields" id="wireForm">
+      <label for="wOn">Use the HAT</label>
+      <div><input type="checkbox" id="wOn"></div>
+      <label for="wDev">Device</label>
+      <input type="text" id="wDev" style="max-width:20em">
+      <label for="wClock">Network clock</label>
+      <div><input type="checkbox" id="wClock"> <span class="hint">Set it from here (boards from v2 r2a)</span></div>
+      <label for="wPeriod">Period</label>
+      <div class="row">
+        <select id="wPeriod"><option>3</option><option>3.5</option><option>4</option><option>4.5</option><option>5</option><option>5.5</option></select>
+        <span class="hint">µs. 5 is usual; Acorn recommended 5.5 with second processors on the network.</span>
+      </div>
+      <label for="wMark">Mark</label>
+      <div class="row"><select id="wMark"><option>1</option><option>1.5</option><option>2</option><option>3</option></select> <span class="hint">µs</span></div>
+      <label for="wExpose">AUN to the wire</label>
+      <div><input type="checkbox" id="wExpose"> <span class="hint">Every real station gets a UDP port (10000 + its number), so AUN machines can reach it</span></div>
+      <span></span><div><button class="act primary">Save</button></div>
+    </form>
+    <h2>Termination</h2>
+    <p class="note">Termination is set with the DIP switches on the HAT, not from here. An Econet is terminated at each end of the cable and nowhere else; with the HAT and a hub in one box, that's normally on at the HAT. There must be exactly one clock on the network.</p>
+  </section>
+
+  <section id="settings" hidden>
+    <h2>Level 3 file server</h2>
+    <form class="fields" id="l3Form">
+      <label for="l3On">Run it</label><div><input type="checkbox" id="l3On"></div>
+      <label for="l3Stn">Station</label><div class="row"><input type="number" id="l3Stn" min="1" max="254"> <span class="hint">254 is the usual file server</span></div>
+      <label for="l3Users">Stations it serves</label><input type="number" id="l3Users" min="1" max="99">
+      <label for="l3Name">Disc name</label><div class="row"><input type="text" id="l3Name" maxlength="16"> <span class="hint">For a new disc</span></div>
+      <span></span><div><button class="act primary">Save</button> <span class="hint">Level 3 restarts</span></div>
+    </form>
+    <h2>SJ Research MDFS</h2>
+    <form class="fields" id="mdfsForm">
+      <label for="mdOn">Run it</label><div><input type="checkbox" id="mdOn"></div>
+      <label for="mdStn">Station</label><input type="number" id="mdStn" min="1" max="254">
+      <span></span><div><button class="act primary">Save</button> <span class="hint">The MDFS restarts</span></div>
+    </form>
+    <h2>Amcom E-Net</h2>
+    <form class="fields" id="enetForm">
+      <label for="enOn">Run it</label><div><input type="checkbox" id="enOn"></div>
+      <label for="enStn">Station</label><input type="number" id="enStn" min="1" max="254">
+      <span></span><div><button class="act primary">Save</button> <span class="hint">E-Net restarts</span></div>
+    </form>
+    <h2>Built-in file server</h2>
+    <p class="note">A simpler file server that keeps its files as ordinary files in a folder on this machine.</p>
+    <form class="fields" id="fsForm">
+      <label for="fsOn">Run it</label><div><input type="checkbox" id="fsOn"></div>
+      <label for="fsStn">Station</label><input type="number" id="fsStn" min="1" max="254">
+      <label for="fsDir">Folder</label><input type="text" id="fsDir">
+      <span></span><div><button class="act primary">Save</button></div>
+    </form>
+    <h2>This page</h2>
+    <form class="fields" id="webForm">
+      <label for="webPort">Port</label><div class="row"><input type="number" id="webPort" min="1" max="65535"> <span class="hint">Takes effect when the server restarts</span></div>
+      <label for="webPw">New password</label><input type="password" id="webPw" autocomplete="new-password">
+      <label for="webNoPw">No password</label><div><input type="checkbox" id="webNoPw"> <span class="hint">Anyone on the network can change the settings</span></div>
+      <span></span><div><button class="act primary">Save</button></div>
+    </form>
+  </section>
+</main>
+</div>
+
+<dialog id="stDialog">
+  <form method="dialog" id="stForm" class="fields">
+    <h2 style="grid-column:1/3;margin:0 0 6px">AUN station</h2>
+    <label for="sNum">Station</label><input type="number" id="sNum" min="1" max="254" required>
+    <label for="sName">Name</label><input type="text" id="sName" placeholder="e.g. BeebEm on the laptop">
+    <label for="sHost">Address</label><input type="text" id="sHost" placeholder="192.168.1.20 or a host name" required>
+    <label for="sPort">UDP port</label><input type="number" id="sPort" min="1" max="65535" value="32768">
+    <span></span>
+    <div class="row">
+      <button class="act primary" value="save">Save</button>
+      <button class="act" value="cancel" formnovalidate>Cancel</button>
+      <button class="act danger" value="delete" id="sDelete" formnovalidate>Remove</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+let cfg = null, status = null, editing = null;
+
+async function api(path, opts = {}) {
+  const o = Object.assign({ headers: {} }, opts);
+  if (o.method === "POST") o.headers["X-RetroBeeb"] = "1";
+  if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(path, o);
+  if (r.status === 401) { showSignin(); throw new Error("Sign in first"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function flash(text, bad) {
+  const f = $("#flash");
+  f.textContent = text; f.className = "msg" + (bad ? " bad" : ""); f.hidden = !text;
+  if (text && !bad) setTimeout(() => { if (f.textContent === text) f.hidden = true; }, 4000);
+}
+
+// ---- tabs
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll("main section").forEach(s => s.hidden = s.id !== b.dataset.tab);
+  location.hash = b.dataset.tab;
+  if (b.dataset.tab === "enet" && typeof loadUsers === "function") loadUsers();
+}));
+if (location.hash) { const b = document.querySelector(`nav button[data-tab="${location.hash.slice(1)}"]`); if (b) b.click(); }
+
+// ---- signing in
+function showSignin() { $("#app").hidden = true; $("#signin").hidden = false; $("#pw").focus(); }
+$("#signinForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { await api("/api/signin", { method: "POST", json: { password: $("#pw").value } }); start(); }
+  catch (err) { $("#signinMsg").textContent = err.message; }
+});
+
+// ---- showing the state
+function ago(s) {
+  if (s < 0) return "Never";
+  if (s < 5) return "Just now";
+  if (s < 90) return Math.round(s) + " seconds ago";
+  if (s < 5400) return Math.round(s / 60) + " minutes ago";
+  return Math.round(s / 3600) + " hours ago";
+}
+const WHERE = { here: "This server", aun: "AUN", wire: "Econet" };
+
+function whatIs(n) {
+  if (!cfg) return "";
+  if (cfg.level3.enabled && cfg.level3.station === n) return "Level 3 file server";
+  if (cfg.fileserver.enabled && cfg.fileserver.station === n) return "Built-in file server";
+  if (cfg.mdfs.enabled && cfg.mdfs.station === n) return "SJ Research MDFS";
+  if (cfg.enet.enabled && cfg.enet.station === n) return "Amcom E-Net";
+  return "";
+}
+
+function drawStatus() {
+  const needs = status.level3.missing.length || status.mdfs.missing.length || status.enet.missing.some(m => m.indexOf("enet/") == 0 || m.indexOf("roms/") == 0);
+  $("#setupAll").hidden = !(status.bundled && needs);
+  document.querySelectorAll("[data-bundled]").forEach(e => e.hidden = !status.bundled);
+  if (!status) return;
+  const l3 = status.level3;
+  $("#version").textContent = "Version " + status.version + " · running since " + status.started;
+  const cls = { Running: "ok", Starting: "warn", Installing: "warn", Stopped: "", "Needs files": "bad", Failed: "bad" }[l3.state] || "";
+  for (const id of ["#ovL3"]) { $(id).textContent = l3.state; $(id).className = "state " + cls; }
+  $("#ovL3msg").textContent = l3.message;
+  $("#l3State").textContent = l3.state + (l3.message ? ": " + l3.message : "");
+  const wireOn = status.wire.startsWith("Connected");
+  for (const id of ["#ovWire", "#wireState"]) {
+    $(id).textContent = wireOn ? "Connected" : (cfg && cfg.wire.enabled ? "Not connected" : "Not used");
+    $(id).className = "state " + (wireOn ? "ok" : cfg && cfg.wire.enabled ? "bad" : "");
+  }
+  $("#ovWiremsg").textContent = wireOn ? status.wire.replace(/^Connected: /, "") : (status.hasHat ? "A HAT is fitted" : "No HAT found on this machine");
+  const recent = status.stations.filter(s => s.ago >= 0 && s.ago < 3600 && s.where !== "here");
+  $("#ovSeen").textContent = recent.length;
+  $("#ovSeenmsg").textContent = recent.length ? (recent.length === 1 ? "Station " : "Stations ") + recent.map(s => s.station).join(", ") : "None yet";
+  $("#log").textContent = status.log.slice().reverse().join("\n") || "Nothing yet.";
+  const pe = $("#portErrors");
+  pe.hidden = !status.portErrors.length;
+  pe.textContent = status.portErrors.join(". ");
+  // the consoles
+  drawMode7($("#screen"), l3);
+  drawMode7($("#enetScreen"), status.enet);
+  const md = status.mdfs, en = status.enet;
+  const cl = st => ({ Running: "ok", Starting: "warn", Installing: "warn", "Utility mode": "warn", Stopped: "", "Needs files": "bad", Failed: "bad" }[st] || "");
+  $("#ovMdfs").textContent = md.state; $("#ovMdfs").className = "state " + cl(md.state); $("#ovMdfsmsg").textContent = md.message;
+  $("#ovEnet").textContent = en.state; $("#ovEnet").className = "state " + cl(en.state); $("#ovEnetmsg").textContent = en.message;
+  $("#mdfsState").textContent = md.state + (md.message ? ": " + md.message : "");
+  $("#enetState").textContent = en.state + (en.message ? ": " + en.message : "");
+  showUserJob(en);
+  $("#mdfsMissing").hidden = !md.missing.length; $("#mdfsMissing").textContent = md.missing.length ? "Still needed: " + md.missing.join(", ") : "";
+  $("#enetMissing").hidden = !en.missing.length; $("#enetMissing").textContent = en.missing.length ? "Still needed: " + en.missing.join(", ") : "";
+  $("#mdfsHdNote").textContent = md.hardDisc ? "It has a SCSI hard disc on ID 0 (drive E). A new one replaces it (the old one is kept as hd.img.old)." :
+    "No hard disc yet. A SCSI hard disc goes on ID 0 (drive E); making one restarts the box in utility mode to format it.";
+  const miss = $("#missing");
+  miss.hidden = !l3.missing.length;
+  miss.textContent = l3.missing.length ? "Still needed: " + l3.missing.join(", ") : "";
+  // stations
+  const tb = $("#stTable");
+  tb.textContent = "";
+  const remotes = cfg ? cfg.aun.remotes : [];
+  const rows = status.stations.slice().sort((a, b) => a.station - b.station);
+  for (const s of rows) {
+    const tr = document.createElement("tr");
+    const listed = remotes.find(r => r.station === s.station);
+    const name = s.where === "here" ? whatIs(s.station) : (s.name || "");
+    tr.innerHTML = `<td class="num"></td><td><span class="tag ${s.where}"></span></td><td></td><td></td><td></td><td></td>`;
+    tr.children[0].textContent = s.station;
+    tr.children[1].firstChild.textContent = WHERE[s.where] + (s.dynamic ? " (dynamic)" : "");
+    tr.children[2].textContent = name;
+    tr.children[3].textContent = s.addr || (s.where === "here" ? "Port " + portFor(s.station) : "");
+    tr.children[4].textContent = s.where === "here" ? "" : ago(s.ago);
+    if (listed) {
+      const b = document.createElement("button"); b.className = "act"; b.textContent = "Edit";
+      b.onclick = () => editStation(listed);
+      tr.children[5].append(b);
+    } else if (s.dynamic || s.where === "wire") {
+      const b = document.createElement("button"); b.className = "act"; b.textContent = s.dynamic ? "Keep this number" : "";
+      if (s.dynamic) { b.onclick = () => { const [h, p] = s.addr.split(":"); editStation({ station: s.station, host: h, port: +p, name: "" }, true); }; tr.children[5].append(b); }
+    }
+    tb.append(tr);
+  }
+}
+
+function drawMode7(scr, src) {
+  scr.textContent = "";
+  if (!src.screen || !src.screen.length) { scr.textContent = "\n\n          It's stopped.\n"; return; }
+  src.screen.forEach((ln, y) => {
+    const line = (ln + " ".repeat(40)).slice(0, 40);
+    if (y === src.cursorRow) {
+      const x = Math.min(line.trimEnd().length, 39);
+      scr.append(line.slice(0, x));
+      const c = document.createElement("span"); c.className = "cur"; c.textContent = line[x] || " "; scr.append(c);
+      scr.append(line.slice(x + 1));
+    } else scr.append(line);
+    if (y < 24) scr.append("\n");
+  });
+}
+
+// The MDFS terminal: what the box's serial port sends.
+let termFrom = 0;
+async function pollTerm() {
+  if ($("#mdfs").hidden) return;
+  try {
+    const t = await api("/api/mdfs/terminal?from=" + termFrom);
+    if (t.text) {
+      const el = $("#mdfsTerm");
+      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+      let text = el.textContent + t.text.replace(/\r\n?/g, "\n").replace(/\f/g, "");
+      while (text.includes("\b")) text = text.replace(/[^\n]\b|\b/, "");
+      el.textContent = text.slice(-20000);
+      if (atEnd) el.scrollTop = el.scrollHeight;
+    }
+    termFrom = t.next;
+  } catch (e) { /* next time */ }
+}
+
+function portFor(n) { const p = cfg && cfg.aun.ports[String(n)]; return p || 10000 + n; }
+
+function drawConfig() {
+  if (!cfg) return;
+  $("#l3On").checked = cfg.level3.enabled; $("#l3Stn").value = cfg.level3.station;
+  $("#l3Users").value = cfg.level3.stations; $("#l3Name").value = cfg.level3.name;
+  $("#mdOn").checked = cfg.mdfs.enabled; $("#mdStn").value = cfg.mdfs.station;
+  $("#enOn").checked = cfg.enet.enabled; $("#enStn").value = cfg.enet.station;
+  $("#fsOn").checked = cfg.fileserver.enabled; $("#fsStn").value = cfg.fileserver.station; $("#fsDir").value = cfg.fileserver.folder;
+  $("#dynOn").checked = cfg.aun.dynamic; $("#dynFrom").value = cfg.aun.dynamicFrom; $("#dynTo").value = cfg.aun.dynamicTo;
+  $("#wOn").checked = cfg.wire.enabled; $("#wDev").value = cfg.wire.device; $("#wClock").checked = cfg.wire.setClock;
+  $("#wPeriod").value = String(cfg.wire.period); $("#wMark").value = String(cfg.wire.mark); $("#wExpose").checked = cfg.wire.exposeAll;
+  $("#webPort").value = cfg.web.port; $("#webNoPw").checked = false; $("#webPw").value = "";
+  const ours = $("#ourPorts"); ours.textContent = "";
+  const mine = [];
+  if (cfg.level3.enabled) mine.push([cfg.level3.station, "Level 3 file server"]);
+  if (cfg.fileserver.enabled) mine.push([cfg.fileserver.station, "Built-in file server"]);
+  if (cfg.mdfs.enabled) mine.push([cfg.mdfs.station, "SJ Research MDFS"]);
+  if (cfg.enet.enabled) mine.push([cfg.enet.station, "Amcom E-Net (Kilobyte and RetroBeeb only)"]);
+  for (const [n, what] of mine) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td class=num></td><td></td><td></td>";
+    tr.children[0].textContent = n; tr.children[1].textContent = what; tr.children[2].textContent = portFor(n);
+    ours.append(tr);
+  }
+  if (cfg.wire.enabled && cfg.wire.exposeAll) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td class=num>1–254</td><td>Real stations on the Econet</td><td>10000 + station</td>";
+    ours.append(tr);
+  }
+}
+
+async function save(change, done) {
+  const next = JSON.parse(JSON.stringify(cfg));
+  change(next);
+  try { await api("/api/config", { method: "POST", json: next }); cfg = await api("/api/config"); drawConfig(); drawStatus(); flash(done || "Saved"); }
+  catch (e) { flash(e.message, true); }
+}
+
+// ---- forms
+$("#l3Form").addEventListener("submit", e => { e.preventDefault(); save(c => {
+  c.level3.enabled = $("#l3On").checked; c.level3.station = +$("#l3Stn").value;
+  c.level3.stations = +$("#l3Users").value; c.level3.name = $("#l3Name").value.trim().toUpperCase() || "LEVEL3";
+}, "Saved. Level 3 is restarting."); });
+$("#mdfsForm").addEventListener("submit", e => { e.preventDefault(); save(c => {
+  c.mdfs.enabled = $("#mdOn").checked; c.mdfs.station = +$("#mdStn").value;
+}, "Saved. The MDFS is restarting."); });
+$("#enetForm").addEventListener("submit", e => { e.preventDefault(); save(c => {
+  c.enet.enabled = $("#enOn").checked; c.enet.station = +$("#enStn").value;
+}, "Saved. E-Net is restarting."); });
+$("#fsForm").addEventListener("submit", e => { e.preventDefault(); save(c => {
+  c.fileserver.enabled = $("#fsOn").checked; c.fileserver.station = +$("#fsStn").value; c.fileserver.folder = $("#fsDir").value.trim();
+}); });
+$("#dynForm").addEventListener("submit", e => { e.preventDefault(); save(c => {
+  c.aun.dynamic = $("#dynOn").checked; c.aun.dynamicFrom = +$("#dynFrom").value; c.aun.dynamicTo = +$("#dynTo").value;
+}); });
+$("#wireForm").addEventListener("submit", e => { e.preventDefault(); save(c => {
+  c.wire.enabled = $("#wOn").checked; c.wire.device = $("#wDev").value.trim(); c.wire.setClock = $("#wClock").checked;
+  c.wire.period = +$("#wPeriod").value; c.wire.mark = +$("#wMark").value; c.wire.exposeAll = $("#wExpose").checked;
+}); });
+$("#webForm").addEventListener("submit", e => { e.preventDefault(); save(c => {
+  c.web.port = +$("#webPort").value;
+  if ($("#webPw").value) c.web.newPassword = $("#webPw").value;
+  if ($("#webNoPw").checked) c.web.clearPassword = true;
+}); });
+
+// ---- AUN stations
+function editStation(r, isNew) {
+  editing = isNew ? null : r;
+  $("#sNum").value = r ? r.station : ""; $("#sName").value = r ? r.name || "" : "";
+  $("#sHost").value = r ? r.host : ""; $("#sPort").value = r ? r.port || 32768 : 32768;
+  $("#sDelete").hidden = !editing;
+  $("#stDialog").showModal();
+}
+$("#addStation").onclick = () => editStation(null);
+$("#stDialog").addEventListener("close", () => {
+  const v = $("#stDialog").returnValue;
+  if (v === "cancel" || !v) return;
+  const entry = { station: +$("#sNum").value, name: $("#sName").value.trim(), host: $("#sHost").value.trim(), port: +$("#sPort").value || 32768 };
+  save(c => {
+    c.aun.remotes = c.aun.remotes.filter(r => !(editing && r.station === editing.station) && r.station !== entry.station);
+    if (v === "save") c.aun.remotes.push(entry);
+    c.aun.remotes.sort((a, b) => a.station - b.station);
+  }, v === "delete" ? "Removed station " + editing.station : "Saved station " + entry.station);
+});
+
+// ---- Level 3
+$("#typeForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { await api("/api/level3/type", { method: "POST", json: { text: $("#typeText").value + "\r" } }); $("#typeText").value = ""; }
+  catch (err) { flash(err.message, true); }
+});
+$("#l3Restart").onclick = () => api("/api/level3/restart", { method: "POST" }).then(() => flash("Level 3 is restarting")).catch(e => flash(e.message, true));
+$("#l3Stop").onclick = () => api("/api/level3/stop", { method: "POST" }).then(() => flash("Level 3 has stopped")).catch(e => flash(e.message, true));
+$("#l3Reinstall").onclick = () => {
+  if (!confirm("Set up a new, empty Level 3 disc? The current one is kept as level3.hdf.old.")) return;
+  api("/api/level3/reinstall", { method: "POST" }).then(() => flash("Setting up a new disc")).catch(e => flash(e.message, true));
+};
+async function upload(files, folder) {
+  for (const f of files) {
+    const to = folder ? folder + "/" + f.name.replace(/\.inf$/i, "") : "level3.hdf";
+    if (/\.inf$/i.test(f.name)) continue;
+    const r = await fetch("/api/upload?to=" + encodeURIComponent(to), { method: "POST", body: f, headers: { "X-RetroBeeb": "1" } });
+    if (!r.ok) { flash("Couldn't add " + f.name, true); return; }
+  }
+  flash(files.length === 1 ? "Added " + files[0].name : "Added " + files.length + " files");
+}
+$("#upRoms").onchange = e => upload(e.target.files, "roms");
+$("#upRomsEnet").onchange = e => upload(e.target.files, "roms");
+$("#upL3").onchange = e => upload(e.target.files, "level3");
+$("#upDisc").onchange = e => upload(e.target.files, "");
+
+// ---- MDFS and E-Net
+const post = (path, json, done) => api(path, { method: "POST", json }).then(() => done && flash(done)).catch(e => flash(e.message, true));
+$("#mdfsTypeForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const ret = e.submitter && e.submitter.value === "return";
+  post("/api/mdfs/type", { text: $("#mdfsText").value + (ret ? "\r" : "") });
+  $("#mdfsText").value = "";
+});
+$("#mdfsRestart").onclick = () => post("/api/mdfs/restart", {}, "The MDFS is restarting");
+$("#mdfsUtility").onclick = () => post("/api/mdfs/utility", {}, "The MDFS is restarting in utility mode");
+$("#mdfsStop").onclick = () => post("/api/mdfs/stop", {}, "The MDFS has stopped");
+$("#mdfsHd").onclick = () => {
+  if (!confirm("Make a new, empty " + $("#mdfsHdSize").value + " MB hard disc for the MDFS?")) return;
+  post("/api/mdfs/harddisc", { mb: +$("#mdfsHdSize").value }, "Made it: format it on the terminal");
+};
+$("#upMdfsRom").onchange = e => uploadAs(e.target.files[0], "mdfs/sj-mdfs103.rom");
+$("#upMdfsDisc").onchange = e => uploadAs(e.target.files[0], "mdfs/system.dsk");
+$("#upWfs").onchange = e => uploadAs(e.target.files[0], "enet/amcom-wfs634b.rom");
+$("#enetTypeForm").addEventListener("submit", e => {
+  e.preventDefault();
+  post("/api/enet/type", { text: $("#enetText").value + "\r" });
+  $("#enetText").value = "";
+});
+$("#enetEscape").onclick = () => post("/api/enet/type", { text: "\x1b" });
+$("#enetRestart").onclick = () => post("/api/enet/restart", {}, "E-Net is restarting");
+$("#enetStop").onclick = () => post("/api/enet/stop", {}, "E-Net has stopped");
+$("#enetDiscForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (!confirm("Make a new, empty Winchester for E-Net?")) return;
+  post("/api/enet/makedisc", { mb: +$("#enetSize").value, password: $("#enetPw").value }, "Made it");
+});
+// ---- E-Net users
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, "0");
+let usersBusy = false;
+async function loadUsers() {
+  let r;
+  try { r = await api("/api/enet/users"); } catch (e) { return; }
+  const tb = $("#enetUsers");
+  tb.textContent = "";
+  for (const u of r.users) {
+    const tr = document.createElement("tr");
+    for (const v of [hex2(u.number), u.name, hex2(u.priority), u.home, u.sizeK + "K"]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    }
+    const td = document.createElement("td");
+    const ed = document.createElement("button"); ed.className = "act"; ed.textContent = "Change…"; ed.type = "button";
+    ed.onclick = () => {
+      const pw = prompt("New password for user " + hex2(u.number) + " (up to 4 characters; blank to keep it)", "");
+      if (pw === null) return;
+      const pri = prompt("Priority (hex, 00-FF)", hex2(u.priority));
+      if (pri === null) return;
+      post("/api/enet/edituser", { number: hex2(u.number), password: pw.toUpperCase(), priority: pri }, "Changed user " + hex2(u.number));
+      setTimeout(loadUsers, 1500);
+    };
+    td.appendChild(ed);
+    if (u.number) {
+      const rm = document.createElement("button"); rm.className = "act danger"; rm.textContent = "Remove…"; rm.type = "button";
+      rm.onclick = () => {
+        if (!confirm("Remove user " + hex2(u.number) + "? Their home area " + u.home + " and its files stay on the Winchester.")) return;
+        post("/api/enet/removeuser", { number: hex2(u.number) }, "Removed user " + hex2(u.number));
+        setTimeout(loadUsers, 1500);
+      };
+      td.appendChild(rm);
+    }
+    tr.appendChild(td);
+    tb.appendChild(tr);
+  }
+}
+$("#enetAddUser").addEventListener("submit", e => {
+  e.preventDefault();
+  post("/api/enet/adduser", { number: $("#auNum").value, name: $("#auName").value, password: $("#auPw").value.toUpperCase(),
+    priority: $("#auPri").value, size: $("#auSize").value, manager: $("#auMgr").value.toUpperCase() });
+  $("#auMgr").value = "";
+});
+function showUserJob(en) {
+  $("#enetUserMsg").textContent = en.userMessage || "";
+  if (usersBusy && !en.userBusy) loadUsers();
+  usersBusy = en.userBusy;
+}
+async function setup(which) {
+  try {
+    const r = await api("/api/setup", { method: "POST", json: { server: which } });
+    flash(r.added ? "Set up with " + r.added + " file" + (r.added == 1 ? "" : "s") + " that came with the server" : "Already set up: nothing more to add");
+    poll();
+  } catch (e) { flash(e.message, true); }
+}
+$("#setupAllBtn").onclick = () => setup("all");
+document.querySelectorAll("[data-setup]").forEach(b => b.onclick = () => setup(b.dataset.setup));
+
+async function uploadAs(f, to) {
+  if (!f) return;
+  const r = await fetch("/api/upload?to=" + encodeURIComponent(to), { method: "POST", body: f, headers: { "X-RetroBeeb": "1" } });
+  flash(r.ok ? "Added " + f.name : "Couldn't add " + f.name, !r.ok);
+}
+
+// ---- running
+async function poll() {
+  try { status = await api("/api/status"); drawStatus(); } catch (e) { /* shown by sign-in, or try again */ }
+}
+async function start() {
+  const who = await (await fetch("/api/whoami")).json();
+  if (!who.signedIn) { showSignin(); return; }
+  $("#signin").hidden = true; $("#app").hidden = false;
+  cfg = await api("/api/config");
+  drawConfig();
+  await poll();
+  if (!window.polling) { window.polling = setInterval(poll, 1000); setInterval(pollTerm, 500); }
+}
+start();
+</script>
+</body>
+</html>

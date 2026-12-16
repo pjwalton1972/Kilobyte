@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
+set -e
+if [ "$1" = configure ]; then
+    getent group econet >/dev/null || addgroup --system econet >/dev/null
+    getent passwd retrobeeb >/dev/null || adduser --system --group --home /var/lib/retrobeeb-server --no-create-home retrobeeb >/dev/null
+    adduser retrobeeb econet >/dev/null 2>&1 || true
+    mkdir -p /var/lib/retrobeeb-server
+    chown retrobeeb:retrobeeb /var/lib/retrobeeb-server
+    # The Pi Econet Bridge's own programs use the HAT: this server replaces them.
+    for s in econet-hpbridge econetfs; do
+        if systemctl list-unit-files "$s.service" >/dev/null 2>&1 && systemctl is-enabled --quiet "$s.service" 2>/dev/null; then
+            systemctl disable --now "$s.service" >/dev/null 2>&1 || true
+            echo "RetroBeeb Server: stopped and disabled $s (this server replaces it)"
+        fi
+    done
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl enable retrobeeb-server.service >/dev/null 2>&1 || true
+        systemctl restart retrobeeb-server.service || true
+    fi
+    IP=$(hostname -I 2>/dev/null | cut -d' ' -f1)
+    echo "RetroBeeb Server: to set it up, open http://${IP:-this-machine}:8080/ in a web browser"
+fi
+exit 0

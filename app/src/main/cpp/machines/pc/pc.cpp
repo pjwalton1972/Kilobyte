@@ -4,6 +4,7 @@
 #include "pc_hdrom.h"
 #include "pcdisk.h"
 #include "../../core/state.h"
+#include "../../core/stateio.h"
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
@@ -37,14 +38,43 @@ int scanFor(char ch) {
 }
 }
 
-Pc::Pc(const uint8_t* roms, size_t romLen) : cpu(this) {
+Pc::Pc(const uint8_t* roms, size_t romLen, int ams) : amstrad(ams != 0), pc1640(ams == 1640), cpu(this) {
     memset(biosXt, 0xFF, sizeof biosXt);
     memset(biosTandy, 0xFF, sizeof biosTandy);
     memset(font, 0, sizeof font);
-    if (romLen >= 0x10000) memcpy(biosXt, roms, 0x10000);
-    if (romLen >= 0x20000) memcpy(biosTandy, roms + 0x10000, 0x10000);
-    if (romLen >= 0x20000 + sizeof font) memcpy(font, roms + 0x20000, sizeof font);
-    if (romLen > 0x20800) freedos.assign(roms + 0x20800, roms + romLen);
+    memset(bios1512, 0xFF, sizeof bios1512);
+    memset(font1512, 0, sizeof font1512);
+    memset(egaRom, 0xFF, sizeof egaRom);
+    if (pc1640) {
+        if (romLen >= 0x4000) memcpy(bios1512, roms, 0x4000);
+        if (romLen >= 0xC000) memcpy(egaRom, roms + 0x4000, 0x8000);
+        if (romLen > 0xC000) freedos.assign(roms + 0xC000, roms + romLen);
+        vga = std::make_unique<Vga>();
+        vga->ega = true;
+    } else if (amstrad) {
+        if (romLen >= 0x4000) memcpy(bios1512, roms, 0x4000);
+        if (romLen >= 0x6000) memcpy(font1512, roms + 0x4000, 0x2000);
+        if (romLen > 0x6000) freedos.assign(roms + 0x6000, roms + romLen);
+    }
+    if (amstrad) {
+        cpuHz = CLOCK_1512;
+        // The NVR as the BIOS leaves it after its first start (its default
+        // options), so a new machine keeps the host's time instead of being
+        // reset to 1980 and asking for the date; with a 64K RAM disk (byte 37,
+        // in 2K blocks), the C: drive GEM's start-up files expect. Byte 20 is
+        // the checksum: bytes 20-63 add up to AAh.
+        static const uint8_t NVR[64 - 10] = {
+            0x20, 0x02, 0x00, 0x80, 0x00, 0x00,
+            0x01, 0x01, 0x01, 0x78, 0x45, 0x0D, 0x1C, 0x07, 0x22, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            0xFF, 0x0A, 0x0A, 0x60, 0x07, 0x20, 0xE3, 0xE3, 0xBA,
+        };
+        memcpy(rtcRam + 10, NVR, sizeof NVR);
+    } else {
+        if (romLen >= 0x10000) memcpy(biosXt, roms, 0x10000);
+        if (romLen >= 0x20000) memcpy(biosTandy, roms + 0x10000, 0x10000);
+        if (romLen >= 0x20000 + sizeof font) memcpy(font, roms + 0x20000, sizeof font);
+        if (romLen > 0x20800) freedos.assign(roms + 0x20800, roms + romLen);
+    }
     memset(hdRom, 0, sizeof hdRom);
     memcpy(hdRom, PC_HDROM_BODY, sizeof PC_HDROM_BODY);
     hdRom[sizeof hdRom - 1] = PC_HDROM_SUM;
@@ -57,9 +87,17 @@ Pc::Pc(const uint8_t* roms, size_t romLen) : cpu(this) {
 }
 
 void Pc::powerOn() {
+    if (vga) { vga->reset(); vga->ega = true; }
     bios = tandy ? biosTandy : biosXt;
     memset(ram, 0, sizeof ram);
     memset(cgaRam, 0, sizeof cgaRam);
+    memset(amsVram, 0, sizeof amsVram);
+    amsPlane = 0x0F; amsRdsel = 0; amsBorder = 0; amsToggle = false;
+    status1 = status2 = 0;
+    amsMouseX = amsMouseY = 0;
+    rtcIndex = 0;
+    if (!rtcTime) rtcTime = time(nullptr);
+    rtcCycles = 0; rtcPeriodic = 0;
     pic = Pic{};
     pic.imr = 0xFF;
     for (auto& p : pit) { p = PitCh{}; p.gate = true; p.out = true; }
@@ -119,6 +157,28 @@ const uint8_t* Pc::vram(uint32_t off) const {
 
 uint8_t Pc::read(uint32_t a) {
     a &= 0xFFFFF;
+    if (pc1640) {
+        if (a < 0xA0000) return ram[a];                     // 640K
+        if (a < 0xC0000) return vga->memRead(a);
+        if (a < 0xC8000) return egaRom[a - 0xC0000];
+        if (hdRomMapped && a >= 0xC8000 && a < 0xC8800) return hdRom[a - 0xC8000];
+        if (a >= 0xF0000) return bios1512[a & 0x3FFF];       // 16K, repeated through F0000-FFFFF
+        return 0xFF;
+    }
+    if (amstrad) {
+        if (a < 0x80000) return ram[a];                     // 512K
+        if (a >= 0xB8000 && a < 0xBC000) {
+            uint32_t o = a - 0xB8000;
+            switch (amsMode()) {
+                case 2: return amsVram[(o << 2) | 3];
+                case 3: return amsVram[(o << 2) | (amsRdsel ^ 3)];
+                default: return amsVram[o];
+            }
+        }
+        if (hdRomMapped && a >= 0xC8000 && a < 0xC8800) return hdRom[a - 0xC8000];
+        if (a >= 0xFC000) return bios1512[a - 0xFC000];
+        return 0xFF;
+    }
     if (a < RAM_SIZE) return ram[a];
     if (a >= 0xB8000 && a < 0xC0000) {
         if (!tandy) return cgaRam[a & 0x3FFF];
@@ -136,6 +196,26 @@ uint8_t Pc::read(uint32_t a) {
 void Pc::write(uint32_t a, uint8_t v) {
     a &= 0xFFFFF;
     if (dbgWatch && (a == dbgWatch || a == dbgWatch + 1)) fprintf(stderr, "W %05X=%02X at %04X:%04X\n", a, v, cpu.sr[1], cpu.ip);
+    if (pc1640) {
+        if (a < 0xA0000) ram[a] = v;
+        else if (a < 0xC0000) vga->memWrite(a, v);
+        return;
+    }
+    if (amstrad) {
+        if (a < 0x80000) { ram[a] = v; return; }
+        if (a >= 0xB8000 && a < 0xBC000) {
+            uint32_t o = a - 0xB8000;
+            switch (amsMode()) {
+                case 2: for (int k = 0; k < 4; k++) amsVram[(o << 2) | k] = v; break;
+                case 3:
+                    // plane write mask: bit 0 blue (byte 3) .. bit 3 intensity (byte 0)
+                    for (int k = 0; k < 4; k++) if (amsPlane & (1 << k)) amsVram[(o << 2) | (3 - k)] = v;
+                    break;
+                default: amsVram[o] = v; break;
+            }
+        }
+        return;
+    }
     if (a < RAM_SIZE) { ram[a] = v; return; }
     if (a >= 0xB8000 && a < 0xC0000) {
         if (!tandy) { cgaRam[a & 0x3FFF] = v; return; }
@@ -737,7 +817,25 @@ bool Pc::bootFrom(int drive) {
 // ------------------------------------------------------------------ I/O ports
 
 uint8_t Pc::in(uint16_t port) {
+    if (pc1640) {
+        // The OPT bit (37Ah bit 5) reports on the previous read: 0 after a port
+        // on the main board with A7 high, else SW9 (A14 low) or SW10 (A14 high)
+        // after a port nothing on the board answers, with A7 low.
+        uint16_t a = port & 0x3FF;
+        bool decoded = a <= 0x0F || a == 0x20 || a == 0x21 || (a >= 0x40 && a <= 0x43) || (a >= 0x60 && a <= 0x6F) ||
+                       a == 0x71 || a == 0x73 || (a >= 0x78 && a <= 0x7F) || (a >= 0x378 && a <= 0x37B) ||
+                       (a >= 0x3B0 && a <= 0x3DF) || a == 0x3F4 || a == 0x3F5 || a >= 0x3F8;
+        bool was = opt;
+        if (decoded) { if (port & 0x80) opt = false; }
+        else if (!(port & 0x80)) opt = (sw1640 >> ((port & 0x4000) ? 9 : 8)) & 1;
+        if (a == 0x37A) return uint8_t(lptCtrl | (was ? 0x20 : 0) | ((sw1640 & 0x60) << 1));
+    }
     port &= 0x3FF;
+    if (amstrad) {
+        bool handled = false;
+        uint8_t v = amsIn(port, handled);
+        if (handled) return v;
+    }
     if (dbgIo && port != 0x3DA && port != 0x61 && port != 0x40 && port != 0x20 && port != 0x21) fprintf(stderr, "IN %03X at %04X:%04X\n", port, cpu.sr[1], cpu.ip);
     if (port < 0x10) {
         int ch = port >> 1;
@@ -812,6 +910,7 @@ uint8_t Pc::in(uint16_t port) {
 
 void Pc::out(uint16_t port, uint8_t v) {
     port &= 0x3FF;
+    if (amstrad && amsOut(port, v)) return;
     if (dbgIo && port != 0x20) fprintf(stderr, "OUT %03X,%02X at %04X:%04X\n", port, v, cpu.sr[1], cpu.ip);
     if (port >= 0x3F8) { uartWrite(port & 7, v); return; }
     if (port >= 0x2F8 && port < 0x300 && serial.enabled) { com2.write(port & 7, v); updateCom2(); return; }
@@ -959,12 +1058,15 @@ double Pc::psgSample() {
 // ------------------------------------------------------------------ video
 
 uint32_t Pc::borderColour() const {
+    if (amstrad) return palette[(amsMode() == 3 ? amsBorder : cgaColor) & 15];
     if (tandy && (vaMode & 0x04)) return palette[vaBorder & 15];
     if ((cgaMode & 0x12) == 0x12) return palette[0];
     return palette[cgaColor & 15];
 }
 
 void Pc::renderLine(int y) {
+    if (vga) return;                                    // the EGA draws its own lines
+    if (amstrad) { amsRenderLine(y); return; }
     int fy = BORDER_Y + y;
     if (fy >= H) return;
     uint32_t* out = fb + fy * W;
@@ -1095,7 +1197,13 @@ void Pc::runCycles(int c) {
         if (fdcIrqDelay <= 0 && (dor & 0x08)) { irq(6, true); irq(6, false); if (dbgFdc) fprintf(stderr, "IRQ6 irr=%02X isr=%02X imr=%02X if=%d\n", pic.irr, pic.isr, pic.imr, (cpu.flags >> 9) & 1); }
     }
     for (auto& t : joyTimer) if (t > 0) t -= c;
+    if (amstrad) rtcTick(c);
     frameCyc += c;
+    if (vga) {
+        // the EGA's scanlines, spread over the bus's frame
+        int target = int(int64_t(frameCyc) * vga->totalLines / FRAME);
+        while (vgaLine < target && vgaLine < vga->totalLines) { vga->beamLine = vgaLine; vga->renderLine(vgaLine); vgaLine++; }
+    }
     while (lineDone < LINES && frameCyc >= (lineDone + 1) * LINE) {
         int rowh = (crtc[9] & 31) + 1;
         int disp = crtc[6] * rowh;
@@ -1117,13 +1225,34 @@ int Pc::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     }
     audioOut = audio; audioN = 0; audioMax = maxSamples;
     runOneFrame();
-    memcpy(pixels, fb, sizeof fb);
+    if (vga) {
+        // sized as the host was told; it learns the new size next frame
+        int w = std::min(curW, vga->outW), h = std::min(curH, vga->outH);
+        for (int y = 0; y < curH; y++) {
+            uint32_t* dst = pixels + size_t(y) * curW;
+            if (y < h) {
+                memcpy(dst, &vga->fb[size_t(y) * vga->outW], size_t(w) * 4);
+                if (w < curW) std::fill(dst + w, dst + curW, 0xFF000000u);
+            } else std::fill(dst, dst + curW, 0xFF000000u);
+        }
+        curW = vga->outW; curH = vga->outH; curAspect = vga->aspect;
+    } else memcpy(pixels, fb, sizeof fb);
     audioOut = nullptr;
     return audioN;
 }
 
 void Pc::runOneFrame() {
     typeStep();
+    if (vga) { vga->beginFrame(); vgaLine = 0; }
+    if (amstrad && joy != amsJoy) {
+        // the joystick socket on the keyboard: Fire 2 77h, Fire 1 78h, right 79h, left 7Ah, down 7Bh, up 7Ch
+        static const uint8_t bitsFor[5][2] = {{JOY_FIRE, 0x78}, {JOY_RIGHT, 0x79}, {JOY_LEFT, 0x7A}, {JOY_DOWN, 0x7B}, {JOY_UP, 0x7C}};
+        for (auto& b : bitsFor) {
+            bool now = joy & b[0], was = amsJoy & b[0];
+            if (now != was) kbQueue.push_back(uint8_t(now ? b[1] : (b[1] | 0x80)));
+        }
+        amsJoy = joy;
+    }
     // ... until something has been waiting for a key for a second (the DOS prompt, a game's title).
     if (booting) {
         keyWaits = keyPolled ? keyWaits + 1 : 0;
@@ -1152,6 +1281,7 @@ void Pc::runOneFrame() {
     }
     frameCyc -= FRAME;
     lineDone = 0;
+    if (vga) while (vgaLine < vga->totalLines) { vga->beamLine = vgaLine; vga->renderLine(vgaLine); vgaLine++; }
     // Top and bottom border
     uint32_t border = borderColour();
     if (!(cgaMode & 0x08)) border = palette[0];
@@ -1237,8 +1367,8 @@ bool Pc::load(const uint8_t* data, size_t len, const std::string& ext, bool auto
 
 void Pc::setOption(int id, int value) {
     if (id == OPT_FAST_LOAD) fastDisk = value != 0;
-    if (id == OPT_CPU_KHZ) { cpuHz = value >= 4800 ? int64_t(value) * 1000 : CLOCK; busFrac = 0; }
-    if (id == OPT_MODEL) {
+    if (id == OPT_CPU_KHZ) { cpuHz = value >= 4800 ? int64_t(value) * 1000 : amstrad ? CLOCK_1512 : CLOCK; busFrac = 0; }
+    if (id == OPT_MODEL && !amstrad) {
         bool t = value == MODEL_TANDY;
         if (t != tandy) { tandy = t; powerOn(); }
     }
@@ -1259,7 +1389,7 @@ int Pc::getOption(int id) const {
 std::vector<uint8_t> Pc::saveState() {
     StateWriter w;
     w.u8('D'); w.u8('8'); w.u8('S'); w.u8(1);
-    w.u8(MACHINE_PC);
+    w.u8(amstrad ? MACHINE_PC1512 : MACHINE_PC);
     w.u8(tandy);
     for (auto x : cpu.r) w.u16(x);
     for (auto x : cpu.sr) w.u16(x);
@@ -1279,13 +1409,25 @@ std::vector<uint8_t> Pc::saveState() {
     w.u8(tandyA0);
     w.u8(uint8_t(gameDrive)); w.u8(hdOnly);
     w.bytes(reinterpret_cast<const uint8_t*>(&uart), sizeof uart);
+    if (amstrad) {
+        w.bytes(amsVram, sizeof amsVram);
+        w.u8(amsPlane); w.u8(amsRdsel); w.u8(amsBorder); w.u8(status1); w.u8(status2);
+        w.u8(amsMouseX); w.u8(amsMouseY); w.u8(rtcIndex); w.bytes(rtcRam, sizeof rtcRam);
+    }
+    if (vga) {
+        std::vector<uint8_t> blob;
+        StateIO io(blob);
+        vga->serialize(io);
+        w.u32(uint32_t(blob.size()));
+        w.bytes(blob.data(), blob.size());
+    }
     return w.v;
 }
 
 bool Pc::loadState(const uint8_t* data, size_t len) {
     StateReader r(data, len);
     if (r.u8() != 'D' || r.u8() != '8' || r.u8() != 'S' || r.u8() != 1) return false;
-    if (r.u8() != MACHINE_PC) return false;
+    if (r.u8() != (amstrad ? MACHINE_PC1512 : MACHINE_PC)) return false;
     bool t = r.u8();
     if (t != tandy) { tandy = t; bios = tandy ? biosTandy : biosXt; }
     for (auto& x : cpu.r) x = r.u16();
@@ -1309,6 +1451,19 @@ bool Pc::loadState(const uint8_t* data, size_t len) {
     // Older saves end here, before the serial port was added.
     if (r.i + sizeof uart <= r.n) r.bytes(reinterpret_cast<uint8_t*>(&uart), sizeof uart);
     else uart = Uart{};
+    if (amstrad) {
+        r.bytes(amsVram, sizeof amsVram);
+        amsPlane = r.u8(); amsRdsel = r.u8(); amsBorder = r.u8(); status1 = r.u8(); status2 = r.u8();
+        amsMouseX = r.u8(); amsMouseY = r.u8(); rtcIndex = r.u8(); r.bytes(rtcRam, sizeof rtcRam);
+    }
+    if (vga) {
+        uint32_t n = r.u32();
+        if (r.i + n <= r.n) {
+            StateIO io(r.p + r.i, n);
+            vga->serialize(io);
+            r.i += n;
+        }
+    }
     uart.lsr = 0x60;
     mouseQueue.clear(); mouseResetTimer = 0; uartRxTimer = 0;
     // On resuming, the game disk goes back in first: if FreeDOS was in A: and
@@ -1334,6 +1489,17 @@ constexpr int MOUSE_BYTE = Pc::CLOCK * 9 / 1200;
 }
 
 void Pc::setMouse(int dx, int dy, int buttons) {
+    if (amstrad) {
+        // the counters at 78h (X) and 7Ah (Y, counting up as the mouse goes up);
+        // the buttons come through the keyboard as codes 7Eh (left) and 7Dh (right)
+        amsMouseX = uint8_t(amsMouseX + dx);
+        amsMouseY = uint8_t(amsMouseY - dy);
+        int changed = (buttons ^ amsButtons) & 3;
+        if (changed & 1) kbQueue.push_back(uint8_t((buttons & 1) ? 0x7E : 0xFE));
+        if (changed & 2) kbQueue.push_back(uint8_t((buttons & 2) ? 0x7D : 0xFD));
+        amsButtons = buttons & 3;
+        return;
+    }
     mouseDx += dx;
     mouseDy += dy;
     mouseButtons = buttons & 3;
@@ -1347,7 +1513,11 @@ void Pc::updateCom2() {
 void Pc::uartIrq() {
     bool line = (uart.ier & 1 && uart.lsr & 1) || (uart.ier & 2 && uart.thrPending) ||
                 (uart.ier & 4 && uart.lsr & 0x1E) || (uart.ier & 8 && uart.msr & 0x0F);
-    irq(4, line && (uart.mcr & 0x08));           // OUT2 gates the interrupt onto the bus
+    line = line && (uart.mcr & 0x08);            // OUT2 gates the interrupt onto the bus
+    irq(4, line);
+    // An 8259 request has to be held until it's acknowledged: one the UART
+    // withdraws (its cause read and cleared) never arrives.
+    if (!line) pic.irr &= uint8_t(~0x10);
 }
 
 uint8_t Pc::uartRead(int reg) {
@@ -1426,6 +1596,7 @@ void Pc::uartWrite(int reg, uint8_t v) {
 }
 
 void Pc::uartTick(int cycles) {
+    if (amstrad) return;                          // the PC1512's mouse has its own port; nothing on COM1
     if (mouseResetTimer > 0 && (mouseResetTimer -= cycles) <= 0) {
         mouseResetTimer = 0;
         mouseQueue.assign(1, 'M');
@@ -1450,4 +1621,248 @@ void Pc::uartTick(int cycles) {
     uart.lsr |= 1;
     uartRxTimer = MOUSE_BYTE;
     uartIrq();
+}
+
+// ------------------------------------------------------------------ Amstrad PC1512
+
+int Pc::amsMode() const {
+    if (cgaMode & 0x02) return (cgaMode & 0x10) ? 3 : 2;
+    return (cgaMode & 0x01) ? 1 : 0;
+}
+
+uint8_t Pc::amsIn(uint16_t port, bool& handled) {
+    handled = true;
+    if (pc1640 && port >= 0x3B0 && port <= 0x3DF) {
+        if (port == 0x3BA || port == 0x3DA) {
+            double pos = double(frameCyc) * vga->totalLines / FRAME;
+            vga->beamLine = int(pos);
+            vga->beamFrac = pos - vga->beamLine;
+        }
+        return vga->in(port);
+    }
+    switch (port) {
+        case 0x60:
+            if (portB & 0x80) return status1;
+            {
+                // reading the code acknowledges it
+                uint8_t v = kbLatch;
+                kbFull = false;
+                irq(1, false);
+                return v;
+            }
+        case 0x62: {
+            uint8_t v = (portB & 0x04) ? uint8_t(status2 & 0x0F) : uint8_t(status2 >> 4);
+            if (pit[2].out) v |= 0x20;
+            return v;
+        }
+        case 0x70: case 0x72: return 0xFF;
+        case 0x71: case 0x73: return rtcRead(rtcIndex);
+        case 0x78: return amsMouseX;
+        case 0x7A: return amsMouseY;
+        case 0x378: return lptData;
+        // links 1-3 (language), then the printer: no error, selected, no paper out, idle
+        case 0x379: return uint8_t((links & 0x07) | 0x08 | 0x10 | 0x40 | 0x80);
+        case 0x37A: return uint8_t(lptCtrl | 0x20);
+        case 0x3DA: {
+            // bit 0 the toggle bit (alternate reads), bit 2 the light pen switch off, bit 3 the frame flyback
+            int line = frameCyc / LINE;
+            bool flyback = line < 6 || line > 222;
+            amsToggle = !amsToggle;
+            return uint8_t((amsToggle ? 0 : 1) | 0x04 | (flyback ? 0x08 : 0));
+        }
+        default: break;
+    }
+    if (port >= 0x78 && port <= 0x7F) return 0;
+    handled = false;
+    return 0xFF;
+}
+
+bool Pc::amsOut(uint16_t port, uint8_t v) {
+    if (pc1640 && port >= 0x3B0 && port <= 0x3DF) { vga->out(port, v); return true; }
+    switch (port) {
+        case 0x64: status1 = (v & 0x80) ? uint8_t(v ^ 0x8D) : v; return true;
+        case 0x65: status2 = v; return true;
+        case 0x66: {                                                // soft reset: RAM survives
+            std::vector<uint8_t> keep(ram, ram + sizeof ram);
+            powerOn();
+            memcpy(ram, keep.data(), keep.size());
+            return true;
+        }
+        case 0x70: case 0x72: rtcIndex = v & 0x3F; return true;
+        case 0x71: case 0x73: rtcWrite(rtcIndex, v); return true;
+        case 0x78: amsMouseX = 0; return true;
+        case 0x7A: amsMouseY = 0; return true;
+        case 0x83: dma[0].page = dma[1].page = v & 0x0F; return true;
+        case 0xA0: case 0xA1: return true;                            // the NMI mask (no 8087 here)
+        case 0x378: lptData = v; return true;
+        case 0x37A: lptCtrl = v & 0x1F; return true;
+        case 0x3D8: {
+            int was = amsMode();
+            cgaMode = v;
+            int now = amsMode();
+            if (now == 3 && was != 3) { amsPlane = 0x0F; amsBorder = 0; }
+            if (now != 3) amsRdsel = 0;
+            return true;
+        }
+        case 0x3DD: if (amsMode() == 3) amsPlane = v & 0x0F; return true;
+        case 0x3DE: if (amsMode() == 3) amsRdsel = v & 0x03; return true;
+        case 0x3DF: amsBorder = v & 0x0F; return true;
+        default: break;
+    }
+    if (port >= 0x78 && port <= 0x7F) return true;
+    return false;
+}
+
+// The MC146818: the time from the host (BCD or binary, 12 or 24 hours, as
+// register B says), registers A-D, and 50 bytes of battery-backed RAM.
+uint8_t Pc::rtcRead(int reg) {
+    reg &= 0x3F;
+    if (reg < 10) {
+        time_t t = rtcTime;
+        struct tm lt;
+        localtime_r(&t, &lt);
+        int v = 0;
+        switch (reg) {
+            case 0: v = lt.tm_sec; break;
+            case 2: v = lt.tm_min; break;
+            case 4: v = lt.tm_hour;
+                if (!(rtcRam[0x0B] & 0x02)) { int h = v % 12; if (h == 0) h = 12; v = h | (v >= 12 ? 0x80 : 0); }
+                break;
+            case 6: v = lt.tm_wday + 1; break;
+            case 7: v = lt.tm_mday; break;
+            case 8: v = lt.tm_mon + 1; break;
+            case 9: v = lt.tm_year % 100; break;
+            default: return rtcRam[reg];                                 // the alarm registers
+        }
+        if (!(rtcRam[0x0B] & 0x04)) {                                    // BCD
+            int pm = v & 0x80;
+            v &= 0x7F;
+            v = ((v / 10) << 4) | (v % 10) | pm;
+        }
+        return uint8_t(v);
+    }
+    switch (reg) {
+        case 0x0A: {
+            // update in progress for the last 244 us before each second
+            bool uip = rtcCycles >= CLOCK - CLOCK / 4096;
+            return uint8_t((rtcRam[0x0A] & 0x7F) | (uip ? 0x80 : 0));
+        }
+        case 0x0C: { uint8_t v = rtcRam[0x0C]; rtcRam[0x0C] = 0; return v; }
+        case 0x0D: return 0x80;                                          // the battery is good
+        default: return rtcRam[reg];
+    }
+}
+
+void Pc::rtcWrite(int reg, uint8_t v) {
+    reg &= 0x3F;
+    if (reg == 0x0C || reg == 0x0D) return;
+    rtcRam[reg] = v;
+    if (reg < 10 && reg != 1 && reg != 3 && reg != 5) {
+        // setting the clock: move its time by the difference in that field
+        int now = rtcRead(reg);
+        auto bin = [&](int x) { return (rtcRam[0x0B] & 0x04) ? x : ((x >> 4) & 7) * 10 + (x & 15); };
+        int want = bin(v & 0x7F), have = bin(now & 0x7F);
+        struct tm lt;
+        localtime_r(&rtcTime, &lt);
+        switch (reg) {
+            case 0: lt.tm_sec = want; break;
+            case 2: lt.tm_min = want; break;
+            case 4: {
+                int h = want;
+                if (!(rtcRam[0x0B] & 0x02)) { h %= 12; if (v & 0x80) h += 12; }
+                lt.tm_hour = h;
+                break;
+            }
+            case 7: lt.tm_mday = want; break;
+            case 8: lt.tm_mon = want - 1; break;
+            case 9: lt.tm_year = want < 80 ? want + 100 : want; break;
+            default: break;
+        }
+        (void)have;
+        lt.tm_isdst = -1;
+        time_t t = mktime(&lt);
+        if (t != time_t(-1)) rtcTime = t;
+    }
+}
+
+// The clock runs in emulated time: a second every CLOCK bus cycles, setting
+// the update-ended flag (UF) and, at register A's rate, the periodic flag (PF).
+void Pc::rtcTick(int cycles) {
+    if (rtcRam[0x0B] & 0x80) return;                                   // SET: the clock is stopped
+    rtcCycles += cycles;
+    if (rtcCycles >= CLOCK) { rtcCycles -= CLOCK; rtcTime++; rtcRam[0x0C] |= 0x10; }
+    int rs = rtcRam[0x0A] & 0x0F;
+    if (rs) {
+        int period = int(int64_t(CLOCK) * (rs <= 2 ? (128 >> (rs - 1)) : (1 << (rs - 1))) / 32768);
+        rtcPeriodic -= cycles;
+        if (rtcPeriodic <= 0) { rtcPeriodic += std::max(period, 1); rtcRam[0x0C] |= 0x40; }
+    }
+    if ((rtcRam[0x0C] & 0x70) & (rtcRam[0x0B] & 0x70)) rtcRam[0x0C] |= 0x80;
+}
+
+void Pc::amsRenderLine(int y) {
+    int fy = BORDER_Y + y;
+    if (fy >= H) return;
+    uint32_t* out = fb + fy * W;
+    uint32_t border = borderColour();
+    for (int x = 0; x < BORDER_X; x++) { out[x] = border; out[W - 1 - x] = border; }
+    uint32_t* px = out + BORDER_X;
+    int rowh = (crtc[9] & 31) + 1;
+    int cols = crtc[1];
+    if (!(cgaMode & 0x08) || cols <= 0 || cols > 100) { for (int x = 0; x < 640; x++) px[x] = palette[0]; return; }
+    uint16_t start = uint16_t((crtc[12] << 8) | crtc[13]);
+    int row = y / rowh, ra = y % rowh;
+    uint16_t ma = uint16_t(start + row * cols);
+    int x0 = 0;
+    auto put = [&](uint32_t col, int n) { for (int i = 0; i < n && x0 < 640; i++) px[x0++] = col; };
+    int mode = amsMode();
+    if (mode <= 1) {
+        int cw = mode == 1 ? 1 : 2;
+        bool blinkOn = (frames >> 4) & 1;
+        uint16_t cursor = uint16_t((crtc[14] << 8) | crtc[15]);
+        int cs = crtc[10] & 0x1F, ce = crtc[11] & 0x1F;
+        bool cursorOn = (crtc[10] & 0x60) != 0x20 && ((frames >> 3) & 1);
+        uint32_t fontOff = uint32_t((links >> 5) & 3) << 11;
+        for (int c = 0; c < cols && x0 < 640; c++) {
+            uint16_t a = uint16_t(ma + c);
+            uint8_t ch = amsVram[(uint32_t(a) * 2) & 0x3FFF], at = amsVram[(uint32_t(a) * 2 + 1) & 0x3FFF];
+            int fg = at & 15, bg = at >> 4;
+            if (cgaMode & 0x20) {
+                bg &= 7;
+                if ((at & 0x80) && !blinkOn) fg = bg;
+            }
+            uint8_t bits = font1512[(fontOff | (ch << 3) | (ra & 7)) & 0x1FFF];
+            if (cursorOn && a == cursor && ra >= cs && ra <= ce) bits = 0xFF;
+            for (int i = 7; i >= 0; i--) put(palette[(bits >> i) & 1 ? fg : bg], cw);
+        }
+    } else if (mode == 2) {
+        // CGA 320 x 200 in 4 colours
+        int p[4];
+        p[0] = cgaColor & 15;
+        int inten = (cgaColor & 0x10) ? 8 : 0;
+        if (cgaColor & 0x20) { p[1] = 3; p[2] = 5; p[3] = 7; }
+        else if (cgaMode & 0x04) { p[1] = 3; p[2] = 4; p[3] = 7; }
+        else { p[1] = 2; p[2] = 4; p[3] = 6; }
+        for (int k = 1; k < 4; k++) p[k] |= inten;
+        for (int c = 0; c < cols; c++) {
+            uint32_t o = (uint32_t(ra & 1) << 15) | (uint32_t(uint16_t(ma + c) & 0xFFF) << 3);
+            uint16_t b = uint16_t((amsVram[o | 3] << 8) | amsVram[o | 7]);
+            for (int x = 0; x < 8; x++, b <<= 2) put(palette[p[b >> 14]], 2);
+        }
+    } else {
+        // 640 x 200 in 16 colours: intensity, red, green and blue planes, each enabled by the colour register
+        for (int c = 0; c < cols; c++) {
+            uint32_t o = (uint32_t(ra & 1) << 15) | (uint32_t(uint16_t(ma + c) & 0xFFF) << 3);
+            uint16_t i = (cgaColor & 8) ? uint16_t((amsVram[o | 0] << 8) | amsVram[o | 4]) : 0;
+            uint16_t r = (cgaColor & 4) ? uint16_t((amsVram[o | 1] << 8) | amsVram[o | 5]) : 0;
+            uint16_t g = (cgaColor & 2) ? uint16_t((amsVram[o | 2] << 8) | amsVram[o | 6]) : 0;
+            uint16_t b = (cgaColor & 1) ? uint16_t((amsVram[o | 3] << 8) | amsVram[o | 7]) : 0;
+            for (int x = 0; x < 16; x++) {
+                int col = ((i >> 12) & 8) | ((r >> 13) & 4) | ((g >> 14) & 2) | (b >> 15);
+                put(palette[col], 1);
+                i <<= 1; r <<= 1; g <<= 1; b <<= 1;
+            }
+        }
+    }
+    while (x0 < 640) px[x0++] = border;
 }

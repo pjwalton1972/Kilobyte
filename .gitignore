@@ -54,6 +54,7 @@ tests/aprtest
 tests/arctest
 tests/aunserve
 tests/bbctest
+tests/l3net
 tests/c64peek
 tests/c64trace
 tests/ciatrace

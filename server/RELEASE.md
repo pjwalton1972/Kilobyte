@@ -1,0 +1,50 @@
+RetroBeeb Server 0.3.0
+
+- The server now comes with what its file servers need: the BBC's ROMs, Acorn's Level 3 software, SJ Research's MDFS boot ROM and Amcom's WFS ROM. "Set up all the file servers" on the Overview page (or "Use the files that came with the server" on each server's page) puts them in place and switches the servers on; files of your own are kept. MDFS still needs its system floppy, and E-Net its Winchester (made on the E-Net page).
+
+RetroBeeb Server 0.2.10
+
+- E-Net's printer: what the server BBC prints goes to enet/printer.txt, with a "Download the printout" button on the E-Net page (and the same for the MDFS's printer port). Printing from a station isn't working yet.
+
+RetroBeeb Server 0.2.9
+
+- E-Net starts with *ASKON, so a station's *ASK message appears in the server's log (as `Sttn 01: HELLO`). With *ASKOFF, *ASK leaves the station waiting.
+
+RetroBeeb Server 0.2.8
+
+- E-Net: logging on took three goes when the client listed more than one of this server's stations (as it does with Level 3, MDFS and E-Net all set up). The client sends E-Net frames to every station it knows, and the server passed each copy to E-Net, so every request arrived three times. It now takes E-Net frames only on E-Net's own port.
+
+RetroBeeb Server 0.2.7
+
+- E-Net Users: new users start at priority 40, with a hint on the levels schools used (*IAM needs C0 or more).
+
+RetroBeeb Server 0.2.6
+
+- E-Net Users: the E-Net page lists the Winchester's users and adds, changes and removes them. A new user gets a home area of their own (&20K by default), made by WFS itself on the server's console with the manager's password, and owned by them; they log on with *NET, their number and password, and land there. Removing a user keeps their home area and files.
+
+RetroBeeb Server 0.2.5
+
+- E-Net: a new Winchester gets a proper root catalogue (its header at sector &4020, owned by user 0000), so *CAT shows the disc's length and *DEFSUB works from the start.
+- E-Net: an ESCAPE button beside the server's keyboard. The server starts in *REPORT, which takes no commands, and ESCAPE (which couldn't be typed before) leaves it.
+
+RetroBeeb Server 0.2.4
+
+- A new E-Net Winchester gives the manager (user 00) priority FF, as *WHO should show. It was 00, so the manager couldn't set file priorities with *ACCESS. A Winchester made with an earlier version can be fixed by making a new one (or ask for a fix-up for an existing one).
+
+RetroBeeb Server 0.2.3
+
+- Adding files updates a waiting server straight away: its "Missing" list used to stay as it was when it last tried to start (so files that had arrived still showed as missing until Restart), and it now starts by itself once it has everything.
+- The E-Net page has its own button for adding the BBC's ROMs (the same ones Level 3 uses), and says which it needs.
+
+RetroBeeb Server 0.2.2
+
+- MDFS utility mode now reaches SJ's utility program (format, initialise, list and verify discs, station number...). It used to stop at SJ's monitor, because the box was sent RETURN before its ROM had finished starting. So making a new hard disc and formatting it from the page works now.
+- The MDFS 1.05 boot ROM works as well as 1.03.
+
+RetroBeeb Server 0.2.0
+
+- SJ Research's MDFS file server: the MDFS box emulated as hardware, running SJ's software from its system floppy (your MDFS 1.03 boot ROM and system floppy), with its serial terminal (SJ's monitor and utility program) on the web page, its station number set from the page, and a SCSI hard disc made from the page.
+- Amcom's E-Net file server: a BBC running Amcom's WFS with its Winchester, its *REPORT console on the web page, and a new Winchester made from the page. Over AUN it reaches Kilobyte and RetroBeeb with Amcom's E-Net client, which carry its frames whole.
+- Level 3, MDFS, E-Net and the built-in file server run together, each on its own station (254, 252, 251 and 250 to start with).
+
+Packages: amd64 (PCs and VMs), arm64 (64-bit Raspberry Pi OS), armhf (32-bit Raspberry Pi OS).

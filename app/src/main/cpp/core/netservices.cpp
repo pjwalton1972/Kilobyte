@@ -56,8 +56,9 @@ void econetServe(const std::string& folder) {
     if (folder != fs.folder()) fs.serve(folder);
 }
 
+static EconetAun link;
+
 bool aun(int port, int local, int fs, const std::string& text) {
-    static EconetAun link;
     if (port <= 0) { link.stop(); return true; }
     std::vector<EconetAun::Host> list;
     size_t p = 0;
@@ -168,6 +169,8 @@ bool mdfsTerminal(const std::string& typed, std::string& out) {
 void mdfsFlush() { std::lock_guard<std::mutex> g(enetLock); mdfsFlushLocked(); }
 
 int runFrame(Machine* m, uint32_t* px, size_t pixelCount, int16_t* au, int maxSamples) {
+    // A BBC with Amcom's E-Net client: its frames cross AUN whole.
+    if (link.running()) link.setRaw(dynamic_cast<Bbc*>(m) && m->getOption(OPT_ECONET_ROM) == 1);
     int n = m->runFrame(px, au, maxSamples);
     std::lock_guard<std::mutex> g(enetLock);
     if (mdfsServer) {

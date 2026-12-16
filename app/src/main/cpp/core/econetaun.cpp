@@ -6,7 +6,10 @@
 
 // AUN packet types
 static constexpr uint8_t AUN_BCAST = 1, AUN_DATA = 2, AUN_ACK = 3, AUN_NAK = 4, AUN_IMM = 5, AUN_IMMREP = 6;
+static constexpr uint8_t AUN_RAW = 0x80;     // a whole frame (Amcom E-Net): RetroBeeb's own
 static constexpr int ACK_TIMEOUT = 40000, TRIES = 50, POLL = 200;
+// How long (in 2 MHz cycles) an answer takes: a real station's turnaround.
+static constexpr int ANSWER = 2000;
 
 bool EconetAun::start(uint16_t port, uint8_t loc, uint8_t fileServer, const std::vector<Host>& hosts) {
     std::lock_guard<std::recursive_mutex> g(Econet::net().lock());
@@ -38,7 +41,7 @@ void EconetAun::stop() {
     Econet::net().detach(this);
     if (sock >= 0) sock::close(sock);
     sock = -1;
-    out.clear(); inq.clear(); inState = IN_IDLE;
+    out.clear(); inq.clear(); later.clear(); inState = IN_IDLE;
 }
 
 void EconetAun::sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl, uint32_t s, const uint8_t* data, size_t n) {
@@ -53,15 +56,20 @@ void EconetAun::sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl,
 // ---------------------------------------------------------------- frames from here
 
 void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
-    if (sock < 0 || f.size() < 4) return;
+    if (sock < 0 || f.empty()) return;
+    if (raw) {                                                // E-Net: the frame as it is
+        for (auto& kv : remote) sendUdp(kv.second, AUN_RAW, 0, 0, seq += 4, f.data(), f.size());
+        return;
+    }
+    if (f.size() < 4) return;
     uint8_t dst = f[0], src = f[2];
     // Acknowledgements for our deliveries to the stations here.
     if (f.size() == 4 && inState != IN_IDLE && !inq.empty() && src == inq.front().to && dst == inq.front().from) {
         if (inState == IN_SCOUT) {
             std::vector<uint8_t> d = {inq.front().to, 0, inq.front().from, 0};
             d.insert(d.end(), inq.front().data.begin(), inq.front().data.end());
-            inState = IN_DATA; inTimer = ACK_TIMEOUT + int(d.size()) * 100;   // (before: the reply can come at once)
-            Econet::net().transmit(this, d);
+            inState = IN_DATA; inTimer = ACK_TIMEOUT + int(d.size()) * 100;
+            sendLater(d, ANSWER);
         } else finishIn(true);
         return;
     }
@@ -75,9 +83,7 @@ void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
     if (o.waiting && o.dst == dst) {                          // the data frame: send it on
         o.waiting = false;
         sendUdp(r->second, AUN_DATA, o.port, o.ctrl, seq += 4, f.data() + 4, f.size() - 4);
-        Econet::net().transmit(this, {src, f[3], dst, 0});
-        return;
-        sendUdp(r->second, AUN_DATA, o.port, o.ctrl, seq += 4, f.data() + 4, f.size() - 4);
+        sendLater({src, f[3], dst, 0}, ANSWER);              // its acknowledgement
         return;
     }
     if (f.size() >= 6 && (f[4] & 0x80)) {                     // a scout
@@ -86,7 +92,7 @@ void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
             return;
         }
         o.waiting = true; o.dst = dst; o.ctrl = f[4]; o.port = f[5]; o.timer = ACK_TIMEOUT * 5;
-        Econet::net().transmit(this, {src, f[3], dst, 0});    // the remote end is "listening"
+        sendLater({src, f[3], dst, 0}, ANSWER);               // the remote end is "listening"
     }
 }
 
@@ -94,6 +100,10 @@ void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
 
 void EconetAun::econetTick(int cycles) {
     if (sock < 0) return;
+    for (auto it = later.begin(); it != later.end();) {
+        if ((it->timer -= cycles) <= 0) { auto f = std::move(it->f); it = later.erase(it); Econet::net().transmit(this, f); }
+        else ++it;
+    }
     for (auto& kv : out) if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
     if ((pollTimer -= cycles) <= 0) { pollTimer = POLL; poll(); }
     if (inState != IN_IDLE && (inTimer -= cycles) <= 0) {
@@ -121,6 +131,10 @@ void EconetAun::poll() {
         uint8_t type = buf[0], port = buf[1], ctrl = uint8_t(buf[2] | 0x80);
         uint32_t s = uint32_t(buf[4]) | uint32_t(buf[5]) << 8 | uint32_t(buf[6]) << 16 | uint32_t(buf[7]) << 24;
         std::vector<uint8_t> data(buf + 8, buf + n);
+        if (type == AUN_RAW) {                                // E-Net: put it on the wire as it is
+            if (raw && !data.empty()) Econet::net().transmit(this, data);
+            continue;
+        }
         switch (type) {
         case AUN_DATA: {
             uint8_t to = (port == 0x99 && fs) ? fs : local;

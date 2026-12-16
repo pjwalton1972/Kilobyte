@@ -115,6 +115,151 @@ object CpcProfile : MachineProfile() {
     }
 }
 
+object PcwProfile : MachineProfile() {
+    override val family = "pcw"
+    override val nativeId = NativeMachine.PCW
+    override val familyName = "Amstrad PCW"
+    // No ROM: the start-up loader the printer controller feeds the Z80 is done by the emulator.
+    override val roms = emptyList<String>()
+    override val models = listOf(
+        ModelInfo(8256, "PCW8256", "Z80, 256K, one 180K 3\" drive"),
+        ModelInfo(8512, "PCW8512", "Z80, 512K, a 180K drive A and a 720K drive B"),
+        // PCW9512 (9512): in the core, untested until a 9512 start-up disc turns up
+    )
+    override val fileTypes = setOf("dsk", "td0", "imd")
+    private val layout8512 by lazy { PcwLayout.layout.rebranded(Themes.AMSTRAD_PCW.copy(brandAccent = "PCW8512")) }
+    override fun layoutFor(model: Int) = if (model == 8512) layout8512 else PcwLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER -> intArrayOf(PcwLayout.RETURN)
+        KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(PcwLayout.ENTER)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(PcwLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(PcwLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(PcwLayout.EXTRA)
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> intArrayOf(PcwLayout.ALT)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(PcwLayout.DEL_LEFT)
+        KeyEvent.KEYCODE_FORWARD_DEL -> intArrayOf(PcwLayout.DEL_RIGHT)
+        KeyEvent.KEYCODE_TAB -> intArrayOf(PcwLayout.TAB)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(PcwLayout.STOP)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(PcwLayout.LOCK)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(PcwLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(PcwLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(PcwLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(PcwLayout.RIGHT)
+        KeyEvent.KEYCODE_F1, KeyEvent.KEYCODE_F2 -> intArrayOf(PcwLayout.F1)
+        KeyEvent.KEYCODE_F3, KeyEvent.KEYCODE_F4 -> intArrayOf(PcwLayout.F3)
+        KeyEvent.KEYCODE_F5, KeyEvent.KEYCODE_F6 -> intArrayOf(PcwLayout.F5)
+        KeyEvent.KEYCODE_F7, KeyEvent.KEYCODE_F8 -> intArrayOf(PcwLayout.F7)
+        else -> byLabel(keyCode, PcwLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.B -> "key:${PcwLayout.SPACE}"
+        PadButton.X -> "key:${PcwLayout.RETURN}"
+        PadButton.Y -> "key:${PcwLayout.EXIT}"
+        else -> commonDefault(b)
+    }
+}
+
+object LynxProfile : MachineProfile() {
+    override val family = "lynx"
+    override val nativeId = NativeMachine.LYNX
+    override val familyName = "Camputers Lynx"
+    // The 48K's 16K, the 96K's 24K, the 128K's 24K and the 8K disc ROM, in one file.
+    override val roms = listOf("lynx.rom")
+    override val models = listOf(
+        ModelInfo(48, "Lynx 48K", "Z80 at 4 MHz, 256 x 248 in eight colours"),
+        ModelInfo(96, "Lynx 96K", "More RAM, and the disc drive (XROM, then EXT DIR)"),
+        ModelInfo(128, "Lynx 128K", "Z80 at 6 MHz, 512 x 248, discs and CP/M 2.2 (XROM, EXT BOOT)"),
+    )
+    override val fileTypes = setOf("tap", "ldf")
+    private val layout96 by lazy { LynxLayout.layout.rebranded(Themes.CAMPUTERS_LYNX.copy(brandAccent = "Lynx 96K")) }
+    private val layout128 by lazy { LynxLayout.layout.rebranded(Themes.CAMPUTERS_LYNX.copy(brandAccent = "Lynx 128K")) }
+    override fun layoutFor(model: Int) = when (model) { 96 -> layout96; 128 -> layout128; else -> LynxLayout.layout }
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(LynxLayout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(LynxLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(LynxLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(LynxLayout.CTRL)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(LynxLayout.ESC)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(LynxLayout.DELETE)
+        KeyEvent.KEYCODE_MOVE_END -> intArrayOf(LynxLayout.END)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(LynxLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(LynxLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(LynxLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(LynxLayout.RIGHT)
+        else -> byLabel(keyCode, LynxLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.B -> "key:${LynxLayout.SPACE}"
+        PadButton.X -> "key:${LynxLayout.RETURN}"
+        PadButton.Y -> "key:${LynxLayout.ESC}"
+        else -> commonDefault(b)
+    }
+
+    /** A Lynx tape (as Pale and Jynx write them): a name in quotes, or a sync byte, first. */
+    fun isLynxTap(d: ByteArray): Boolean {
+        if (d.size < 8) return false
+        var i = 0
+        while (i < d.size && d[i] == 0xA5.toByte()) i++
+        if (i >= d.size || d[i] != 0x22.toByte()) return false
+        var j = i + 1
+        while (j < d.size && j < i + 40 && d[j] != 0x22.toByte()) { if ((d[j].toInt() and 0xFF) !in 0x20..0x7E) return false; j++ }
+        return j + 1 < d.size && d[j] == 0x22.toByte() && d[j + 1].toInt().toChar() in "ABM"
+    }
+}
+
+object NewBrainProfile : MachineProfile() {
+    override val family = "newbrain"
+    override val nativeId = NativeMachine.NEWBRAIN
+    override val familyName = "Grundy NewBrain"
+    // The three 8K system ROMs (Issue 3, v1.91), the character ROM, the COP420's ROM,
+    // then the Expansion Interface Module's three ROMs (e415-3, e416-3, e417-2), the disc
+    // controller's (d413-2, d417-2), and the Datapack's and MicroPage's three sockets, 16K each, and the PI box's EPROM socket.
+    override val roms = listOf("newbrain.rom")
+    override val models = listOf(
+        ModelInfo(1, "NewBrain AD", "Z80 at 4 MHz, 32K, TV and the 16-character display"),
+        ModelInfo(2, "NewBrain AD + EIM", "With the Expansion Interface Module: 64K more RAM, the paged system, two tones and a DAC"),
+        ModelInfo(3, "NewBrain AD + EIM + discs", "With the EIM and the disc controller: CP/M 2.2 and BASIC on disc, two drives"),
+        ModelInfo(4, "NewBrain A", "No TV output: the 16-character display, a window on the line being typed, is the whole screen"),
+        ModelInfo(5, "NewBrain AD + Datapack", "GFG's Datapack: its loader (OPEN#1,10 then LOAD#1 for its menu), Directory II and Chess 2, 8K of RAM"),
+        ModelInfo(6, "NewBrain AD + MicroPage", "GFG's MicroPage: its menu, HiSoft Devpac 3.2, Typing Master and the terminal, 8K of RAM"),
+        ModelInfo(7, "NewBrain AD + PI box", "The NBUG PI box: its EPROM's devices (serial memory 20, Centronics 21 and more) and 8K of battery-backed RAM"))
+    // Tapes: a ZIP of a tape's files (with its _dir.txt), passed on as .nbt, or one file (.bas, .dat).
+    override val fileTypes = setOf("nbt", "bas", "dat", "td0", "imd", "dsk")
+    private val layoutA by lazy { NewBrainLayout.layout.rebranded(Themes.GRUNDY_NEWBRAIN.copy(brandAccent = "NewBrain A")) }
+    override fun layoutFor(model: Int) = if (model == 4) layoutA else NewBrainLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(NewBrainLayout.NEWLINE)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(NewBrainLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(NewBrainLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(NewBrainLayout.CONTROL)
+        KeyEvent.KEYCODE_ALT_LEFT -> intArrayOf(NewBrainLayout.GRAPHICS)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(NewBrainLayout.STOP)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(NewBrainLayout.LEFT)
+        KeyEvent.KEYCODE_INSERT -> intArrayOf(NewBrainLayout.INSERT)
+        KeyEvent.KEYCODE_MOVE_HOME -> intArrayOf(NewBrainLayout.HOME)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(NewBrainLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(NewBrainLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(NewBrainLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(NewBrainLayout.RIGHT)
+        else -> byLabel(keyCode, NewBrainLayout.layout)
+    }
+    /** A NewBrain tape file: blocks of 00, a 16-bit length, the data and a 12-byte trailer, the first naming the file. */
+    fun isTapeFile(d: ByteArray): Boolean {
+        if (d.size < 16 || d.size > 1_000_000 || d[0] != 0.toByte()) return false
+        val n = (d[1].toInt() and 0xFF) or ((d[2].toInt() and 0xFF) shl 8)
+        if (n == 0 || n > 64 || 3 + n + 12 > d.size) return false
+        for (i in 3 until 3 + n) if ((d[i].toInt() and 0xFF) !in 0x20..0x7E) return false
+        return true
+    }
+
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.B -> "key:${NewBrainLayout.SPACE}"
+        PadButton.X -> "key:${NewBrainLayout.NEWLINE}"
+        PadButton.Y -> "key:${NewBrainLayout.STOP}"
+        else -> commonDefault(b)
+    }
+}
+
 object Zx81Profile : MachineProfile() {
     override val family = "zx81"
     override val nativeId = NativeMachine.ZX81
@@ -541,6 +686,301 @@ object PlexusProfile : MachineProfile() {
         data.size >= 0x30 && data[0x1A] == 'p'.code.toByte() && data[0x1B] == 'd'.code.toByte() && data[0x20] == '/'.code.toByte()
 }
 
+object Osborne1Profile : MachineProfile() {
+    override val family = "osborne1"
+    override val nativeId = NativeMachine.OSBORNE1
+    override val familyName = "Osborne 1"
+    // The 4K boot ROM (1.44), then the 2K character generator.
+    override val roms = listOf("osborne1.rom")
+    override val models = listOf(ModelInfo(1, "Osborne 1", "Z80, 64K, 52-column window on a 128 x 32 screen; CP/M 2.2 from single- or double-density floppies (TD0, IMD, IMG)"))
+    override val fileTypes = setOf("td0", "imd", "img")
+    override fun layoutFor(model: Int) = OsborneLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = osborneKey(keyCode) ?: byLabel(keyCode, OsborneLayout.layout)
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${OsborneLayout.RETURN}"
+        PadButton.B -> "key:${OsborneLayout.LEFT}"
+        PadButton.X -> "key:${OsborneLayout.ESC}"
+        PadButton.Y -> "key:${OsborneLayout.SPACE}"
+        else -> commonDefault(b)
+    }
+    override val joystickTypes = listOf(JoystickType.LK201_ARROWS)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = osborneJoystick(bits)
+}
+
+object OsborneExecProfile : MachineProfile() {
+    override val family = "osbexec"
+    override val nativeId = NativeMachine.OSBEXEC
+    override val familyName = "Osborne Executive"
+    // The 8K boot ROM (V1.2); the character set comes from it.
+    override val roms = listOf("osbexec.rom")
+    override val models = listOf(ModelInfo(1, "Osborne Executive", "Z80, 128K, 80-column screen with attributes; CP/M 3 or CP/M 2.2 from Osborne floppies (TD0, IMD, IMG)"))
+    override val fileTypes = setOf("td0", "imd", "img")
+    override fun layoutFor(model: Int) = OsborneLayout.execLayout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = osborneKey(keyCode) ?: byLabel(keyCode, OsborneLayout.execLayout)
+    override fun defaultAction(b: PadButton) = Osborne1Profile.defaultAction(b)
+    override val joystickTypes = listOf(JoystickType.LK201_ARROWS)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = osborneJoystick(bits)
+}
+
+private fun osborneKey(keyCode: Int): IntArray? = when (keyCode) {
+    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(OsborneLayout.RETURN)
+    KeyEvent.KEYCODE_SPACE -> intArrayOf(OsborneLayout.SPACE)
+    KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(OsborneLayout.SHIFT)
+    KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(OsborneLayout.CTRL)
+    KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(OsborneLayout.ALPHA_LOCK)
+    KeyEvent.KEYCODE_ESCAPE -> intArrayOf(OsborneLayout.ESC)
+    KeyEvent.KEYCODE_TAB -> intArrayOf(OsborneLayout.TAB)
+    KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(OsborneLayout.LEFT)
+    KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(OsborneLayout.UP)
+    KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(OsborneLayout.DOWN)
+    KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(OsborneLayout.RIGHT)
+    KeyEvent.KEYCODE_MINUS -> intArrayOf(50)
+    KeyEvent.KEYCODE_EQUALS -> intArrayOf(55)
+    KeyEvent.KEYCODE_LEFT_BRACKET -> intArrayOf(7)
+    KeyEvent.KEYCODE_BACKSLASH -> intArrayOf(53)
+    KeyEvent.KEYCODE_SEMICOLON -> intArrayOf(52)
+    KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf(6)
+    KeyEvent.KEYCODE_COMMA -> intArrayOf(47)
+    KeyEvent.KEYCODE_PERIOD -> intArrayOf(20)
+    KeyEvent.KEYCODE_SLASH -> intArrayOf(51)
+    KeyEvent.KEYCODE_F12 -> intArrayOf(OsborneLayout.RESET)
+    else -> null
+}
+
+private fun osborneJoystick(bits: Int): List<Int> = buildList {
+    if (bits and NativeMachine.JOY_UP != 0) add(OsborneLayout.UP)
+    if (bits and NativeMachine.JOY_DOWN != 0) add(OsborneLayout.DOWN)
+    if (bits and NativeMachine.JOY_LEFT != 0) add(OsborneLayout.LEFT)
+    if (bits and NativeMachine.JOY_RIGHT != 0) add(OsborneLayout.RIGHT)
+    if (bits and NativeMachine.JOY_FIRE != 0) add(OsborneLayout.SPACE)
+}
+
+object KayproProfile : MachineProfile() {
+    override val family = "kaypro"
+    override val nativeId = NativeMachine.KAYPRO
+    override val familyName = "Kaypro II"
+    // The boot ROM in a 4K slot (81-149C, 2K, padded), then the 81-146 character generator.
+    override val roms = listOf("kayproii.rom")
+    override val models = listOf(ModelInfo(1, "Kaypro II", "Z80, 64K, 80 x 24 green screen; CP/M 2.2 from single-sided double-density floppies (TD0, IMD, IMG)"))
+    override val fileTypes = setOf("td0", "imd", "img")
+    override fun layoutFor(model: Int) = KayproLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(KayproLayout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(KayproLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(KayproLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(KayproLayout.CTRL)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(KayproLayout.CAPS)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(KayproLayout.ESC)
+        KeyEvent.KEYCODE_TAB -> intArrayOf(KayproLayout.TAB)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(KayproLayout.BACKSPACE)
+        KeyEvent.KEYCODE_FORWARD_DEL -> intArrayOf(KayproLayout.DELETE)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(KayproLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(KayproLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(KayproLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(KayproLayout.RIGHT)
+        KeyEvent.KEYCODE_MINUS -> intArrayOf('-'.code)
+        KeyEvent.KEYCODE_EQUALS -> intArrayOf('='.code)
+        KeyEvent.KEYCODE_LEFT_BRACKET -> intArrayOf('['.code)
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> intArrayOf(']'.code)
+        KeyEvent.KEYCODE_BACKSLASH -> intArrayOf('\\'.code)
+        KeyEvent.KEYCODE_SEMICOLON -> intArrayOf(';'.code)
+        KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf('\''.code)
+        KeyEvent.KEYCODE_GRAVE -> intArrayOf('`'.code)
+        KeyEvent.KEYCODE_COMMA -> intArrayOf(','.code)
+        KeyEvent.KEYCODE_PERIOD -> intArrayOf('.'.code)
+        KeyEvent.KEYCODE_SLASH -> intArrayOf('/'.code)
+        else -> byLabel(keyCode, KayproLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${KayproLayout.RETURN}"
+        PadButton.B -> "key:${KayproLayout.BACKSPACE}"
+        PadButton.X -> "key:${KayproLayout.ESC}"
+        PadButton.Y -> "key:${KayproLayout.SPACE}"
+        else -> commonDefault(b)
+    }
+    override val joystickTypes = listOf(JoystickType.LK201_ARROWS)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+        if (bits and NativeMachine.JOY_UP != 0) add(KayproLayout.UP)
+        if (bits and NativeMachine.JOY_DOWN != 0) add(KayproLayout.DOWN)
+        if (bits and NativeMachine.JOY_LEFT != 0) add(KayproLayout.LEFT)
+        if (bits and NativeMachine.JOY_RIGHT != 0) add(KayproLayout.RIGHT)
+        if (bits and NativeMachine.JOY_FIRE != 0) add(KayproLayout.SPACE)
+    }
+}
+
+object Rm380zProfile : MachineProfile() {
+    override val family = "rm380z"
+    override val nativeId = NativeMachine.RM380Z
+    override val familyName = "RM 380Z"
+    // COS 4.0 (4K at E000h, 1K at F600h, 512 bytes at 1C00h) and the VDU-80 character generator, one after the other.
+    override val roms = listOf("rm380z.rom")
+    override val models = listOf(ModelInfo(1, "RM 380Z", "Z80, 56K, COS 4.0, 80-column VDU; CP/M from FDS/MDS floppies (IMD, IMG)"))
+    override val fileTypes = setOf("imd", "img")
+    override fun layoutFor(model: Int) = Rm380zLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(Rm380zLayout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(Rm380zLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(Rm380zLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(Rm380zLayout.CTRL)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(Rm380zLayout.CAPS)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(Rm380zLayout.ESC)
+        KeyEvent.KEYCODE_TAB -> intArrayOf(Rm380zLayout.TAB)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(Rm380zLayout.DELETE)
+        KeyEvent.KEYCODE_FORWARD_DEL -> intArrayOf(Rm380zLayout.DELETE)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(Rm380zLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(Rm380zLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(Rm380zLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(Rm380zLayout.RIGHT)
+        KeyEvent.KEYCODE_MINUS -> intArrayOf('-'.code)
+        KeyEvent.KEYCODE_EQUALS -> intArrayOf('='.code)
+        KeyEvent.KEYCODE_LEFT_BRACKET -> intArrayOf('['.code)
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> intArrayOf(']'.code)
+        KeyEvent.KEYCODE_BACKSLASH -> intArrayOf('\\'.code)
+        KeyEvent.KEYCODE_SEMICOLON -> intArrayOf(';'.code)
+        KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf('\''.code)
+        KeyEvent.KEYCODE_COMMA -> intArrayOf(','.code)
+        KeyEvent.KEYCODE_PERIOD -> intArrayOf('.'.code)
+        KeyEvent.KEYCODE_SLASH -> intArrayOf('/'.code)
+        else -> byLabel(keyCode, Rm380zLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${Rm380zLayout.RETURN}"
+        PadButton.B -> "key:${Rm380zLayout.DELETE}"
+        PadButton.X -> "key:${Rm380zLayout.ESC}"
+        PadButton.Y -> "key:${Rm380zLayout.SPACE}"
+        else -> commonDefault(b)
+    }
+    override val joystickTypes = listOf(JoystickType.LK201_ARROWS)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+        if (bits and NativeMachine.JOY_UP != 0) add(Rm380zLayout.UP)
+        if (bits and NativeMachine.JOY_DOWN != 0) add(Rm380zLayout.DOWN)
+        if (bits and NativeMachine.JOY_LEFT != 0) add(Rm380zLayout.LEFT)
+        if (bits and NativeMachine.JOY_RIGHT != 0) add(Rm380zLayout.RIGHT)
+        if (bits and NativeMachine.JOY_FIRE != 0) add(Rm380zLayout.SPACE)
+    }
+}
+
+object Rm480zProfile : MachineProfile() {
+    override val family = "rm480z"
+    override val nativeId = NativeMachine.RM480Z
+    override val familyName = "RM LINK 480Z"
+    // ROS 2.2's two 16K ROMs and the 8K character generator; then the MQ2 disc unit's 8K ROM.
+    override val roms = listOf("rm480z.rom", "rm480z-mq2.rom")
+    override val models = listOf(ModelInfo(1, "RM LINK 480Z", "Z80, 256K, ROS 2.2 with BASIC; CP/M on an MQ2 dual drive (IMD, IMG)"))
+    override val fileTypes = setOf("imd", "img")
+    override fun layoutFor(model: Int) = Rm480zLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(Rm480zLayout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(Rm480zLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(Rm480zLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(Rm480zLayout.CTRL)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(Rm480zLayout.CAPS)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(Rm480zLayout.ESC)
+        KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> intArrayOf(Rm480zLayout.DELETE)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(Rm480zLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(Rm480zLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(Rm480zLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(Rm480zLayout.RIGHT)
+        KeyEvent.KEYCODE_F1 -> intArrayOf(Rm480zLayout.F1)
+        KeyEvent.KEYCODE_F2 -> intArrayOf(Rm480zLayout.F2)
+        KeyEvent.KEYCODE_F3 -> intArrayOf(Rm480zLayout.F3)
+        KeyEvent.KEYCODE_F4 -> intArrayOf(Rm480zLayout.F4)
+        KeyEvent.KEYCODE_MINUS -> intArrayOf(59)
+        KeyEvent.KEYCODE_EQUALS -> intArrayOf(62)
+        KeyEvent.KEYCODE_LEFT_BRACKET -> intArrayOf(26)
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> intArrayOf(28)
+        KeyEvent.KEYCODE_BACKSLASH -> intArrayOf(27)
+        KeyEvent.KEYCODE_SEMICOLON -> intArrayOf(60)
+        KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf(61)
+        KeyEvent.KEYCODE_GRAVE -> intArrayOf(63)
+        KeyEvent.KEYCODE_COMMA -> intArrayOf(1)
+        KeyEvent.KEYCODE_PERIOD -> intArrayOf(56)
+        KeyEvent.KEYCODE_SLASH -> intArrayOf(57)
+        else -> byLabel(keyCode, Rm480zLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${Rm480zLayout.RETURN}"
+        PadButton.B -> "key:${Rm480zLayout.DELETE}"
+        PadButton.X -> "key:${Rm480zLayout.ESC}"
+        PadButton.Y -> "key:${Rm480zLayout.SPACE}"
+        else -> commonDefault(b)
+    }
+    override val joystickTypes = listOf(JoystickType.LK201_ARROWS)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+        if (bits and NativeMachine.JOY_UP != 0) add(Rm480zLayout.UP)
+        if (bits and NativeMachine.JOY_DOWN != 0) add(Rm480zLayout.DOWN)
+        if (bits and NativeMachine.JOY_LEFT != 0) add(Rm480zLayout.LEFT)
+        if (bits and NativeMachine.JOY_RIGHT != 0) add(Rm480zLayout.RIGHT)
+        if (bits and NativeMachine.JOY_FIRE != 0) add(Rm480zLayout.SPACE)
+    }
+}
+
+/** An RM Nimbus floppy: an MS-DOS boot sector with RM's "RML" OEM name (after a .FLP header). */
+fun isNimbusDisk(data: ByteArray?): Boolean {
+    if (data == null || data.size < 600) return false
+    val o = if (data[0] == 'P'.code.toByte() && data[1] == 'C'.code.toByte() && data[2] == 'M'.code.toByte()) 13 else 0
+    return data[o + 3] == 'R'.code.toByte() && data[o + 4] == 'M'.code.toByte() && data[o + 5] == 'L'.code.toByte()
+}
+
+object NimbusProfile : MachineProfile() {
+    override val family = "nimbus"
+    override val nativeId = NativeMachine.NIMBUS
+    override val familyName = "RM Nimbus"
+    // The BIOS (SYS1 then SYS2, 32K each), the 8031's HEXEC ROM, and the configuration EEPROM's defaults.
+    override val roms = listOf("nimbus.rom", "nimbus-hexec.rom", "nimbus-eeprom.bin")
+    override val models = listOf(ModelInfo(1, "RM Nimbus PC-186", "80186, 1 MB; MS-DOS from 3.5-inch 720K floppies (IMG, IMD)"))
+    override val fileTypes = setOf("img", "imd", "flp")
+    override fun layoutFor(model: Int) = NimbusLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(NimbusLayout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(NimbusLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT -> intArrayOf(NimbusLayout.LSHIFT)
+        KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(NimbusLayout.RSHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(NimbusLayout.CTRL)
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> intArrayOf(NimbusLayout.ALT)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(NimbusLayout.CAPS)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(NimbusLayout.ESC)
+        KeyEvent.KEYCODE_TAB -> intArrayOf(NimbusLayout.TAB)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(NimbusLayout.BACKSPACE)
+        KeyEvent.KEYCODE_FORWARD_DEL -> intArrayOf(0x53)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(NimbusLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(NimbusLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(NimbusLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(NimbusLayout.RIGHT)
+        in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F5 -> intArrayOf(NimbusLayout.F1 + keyCode - KeyEvent.KEYCODE_F1)
+        in KeyEvent.KEYCODE_F6..KeyEvent.KEYCODE_F10 -> intArrayOf(NimbusLayout.F6 + keyCode - KeyEvent.KEYCODE_F6)
+        KeyEvent.KEYCODE_MINUS -> intArrayOf(0x0C)
+        KeyEvent.KEYCODE_EQUALS -> intArrayOf(0x0D)
+        KeyEvent.KEYCODE_LEFT_BRACKET -> intArrayOf(0x1A)
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> intArrayOf(0x1B)
+        KeyEvent.KEYCODE_SEMICOLON -> intArrayOf(0x27)
+        KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf(0x28)
+        KeyEvent.KEYCODE_POUND -> intArrayOf(0x29)
+        KeyEvent.KEYCODE_BACKSLASH -> intArrayOf(0x2B)
+        KeyEvent.KEYCODE_COMMA -> intArrayOf(0x33)
+        KeyEvent.KEYCODE_PERIOD -> intArrayOf(0x34)
+        KeyEvent.KEYCODE_SLASH -> intArrayOf(0x35)
+        KeyEvent.KEYCODE_NUM_LOCK -> intArrayOf(0x45)
+        KeyEvent.KEYCODE_SCROLL_LOCK -> intArrayOf(0x46)
+        else -> byLabel(keyCode, NimbusLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${NimbusLayout.RETURN}"
+        PadButton.B -> "key:${NimbusLayout.BACKSPACE}"
+        PadButton.X -> "key:${NimbusLayout.ESC}"
+        PadButton.Y -> "key:${NimbusLayout.SPACE}"
+        else -> commonDefault(b)
+    }
+    override val joystickTypes = listOf(JoystickType.LK201_ARROWS)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+        if (bits and NativeMachine.JOY_UP != 0) add(NimbusLayout.UP)
+        if (bits and NativeMachine.JOY_DOWN != 0) add(NimbusLayout.DOWN)
+        if (bits and NativeMachine.JOY_LEFT != 0) add(NimbusLayout.LEFT)
+        if (bits and NativeMachine.JOY_RIGHT != 0) add(NimbusLayout.RIGHT)
+        if (bits and NativeMachine.JOY_FIRE != 0) add(NimbusLayout.SPACE)
+    }
+}
+
 object Max80Profile : MachineProfile() {
     override val family = "max80"
     override val nativeId = NativeMachine.MAX80
@@ -827,6 +1267,45 @@ object PcProfile : MachineProfile() {
         PadButton.Y -> "key:${PcLayout.ALT}"
         else -> commonDefault(b)
     }
+}
+
+object Pc1512Profile : MachineProfile() {
+    override val family = "pc1512"
+    override val nativeId = NativeMachine.PC1512
+    override val familyName = "Amstrad PC1512"
+    // The 16K BIOS (40044 and 40043 interleaved) + the 8K 40045 character ROM; the FreeDOS boot floppy.
+    override val roms = listOf("pc1512.rom", "pc-freedos.img")
+    override val models = listOf(ModelInfo(1, "PC1512", "8086 at 8 MHz, 512K, CGA plus 640 x 200 in 16 colours, the Amstrad mouse and joystick"))
+    override val fileTypes = PcProfile.fileTypes
+    // The Amstrad mouse, on its own port.
+    override val hasMouse = true
+    private val compact by lazy { PcLayout.xtCompact.rebranded(Themes.AMSTRAD_PC1512, "Amstrad PC1512") }
+    private val classic by lazy { PcLayout.xt.rebranded(Themes.AMSTRAD_PC1512, "Amstrad PC1512") }
+    override fun layoutFor(model: Int) = compact
+    override fun classicLayoutFor(model: Int) = classic
+    override val joystickTypes = listOf(JoystickType.AMSTRAD_PC, JoystickType.BBC_CURSOR)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = PcProfile.joystickKeys(type, bits)
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = PcProfile.physicalKey(keyCode, 1)
+    override fun defaultAction(b: PadButton) = PcProfile.defaultAction(b)
+}
+
+object Pc1640Profile : MachineProfile() {
+    override val family = "pc1640"
+    override val nativeId = NativeMachine.PC1640
+    override val familyName = "Amstrad PC1640"
+    // The 16K BIOS (40044 and 40043 interleaved) + the IGA's 32K EGA BIOS (40100); the FreeDOS boot floppy.
+    override val roms = listOf("pc1640.rom", "pc-freedos.img")
+    override val models = listOf(ModelInfo(1, "PC1640", "8086 at 8 MHz, 640K, EGA (the Paradise IGA), the Amstrad mouse and joystick"))
+    override val fileTypes = PcProfile.fileTypes
+    override val hasMouse = true
+    private val compact by lazy { PcLayout.xtCompact.rebranded(Themes.AMSTRAD_PC1640, "Amstrad PC1640") }
+    private val classic by lazy { PcLayout.xt.rebranded(Themes.AMSTRAD_PC1640, "Amstrad PC1640") }
+    override fun layoutFor(model: Int) = compact
+    override fun classicLayoutFor(model: Int) = classic
+    override val joystickTypes = Pc1512Profile.joystickTypes
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = PcProfile.joystickKeys(type, bits)
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = PcProfile.physicalKey(keyCode, 1)
+    override fun defaultAction(b: PadButton) = PcProfile.defaultAction(b)
 }
 
 object Pc486Profile : MachineProfile() {
@@ -1295,18 +1774,40 @@ object BbcProfile : MachineProfile() {
     // MOS 1.20, BASIC II, Acorn 1770 DFS 2.26, SAA5050 teletext font.
     // Then the Master 128's MOS 3.20 (the MOS and ROMs 9-15) and its default CMOS settings,
     // and ADFS 1.30 for the Model B (fitted while a Winchester is attached); then the network
-    // ROMs for the Econet module: DNFS, ANFS 4.25, and Amcom's E-Net clients for the B and Master.
+    // ROMs for the Econet module: DNFS, ANFS 4.25, and Amcom's E-Net clients for the B and Master;
+    // and the 6502 Second Processor's 2K Tube OS (optional: without it there is no second processor);
+    // the B+'s MOS, the Compact's, and the 32016 Second Processor's Pandora with the Business
+    // Computer's MOS for the Cambridge Workstation; and the Z80 Second Processor's 4K ROM;
+    // the Torch Z80 Communicator's ROM and its MCP for the B, the B+ and the Master;
+    // SJ Research's ZNOS (freeware), for the Z80 on Econet; and the 80186's BIOS (the Master 512).
     override val roms = listOf("bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbc-teletext.rom",
         "bbcmaster-mos320.rom", "bbcmaster-mos320.cmos", "bbc-adfs130.rom",
-        "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom")
+        "bbc-dnfs.rom", "bbcmaster-anfs425.rom", "amcom-enet614b.rom", "amcom-enet623m.rom", "bbc-tube6502.rom", "bbcbplus-mos200.rom", "bbcmc-mos510.rom",
+        "bbc-pandora200.rom", "bbcabc-mos200.rom", "bbc-tubez80.rom",
+        "bbctorch-cccp102.rom", "bbctorch-mcp121abl.rom", "bbctorch-mcp121abw.rom", "bbctorch-mcp122abm.rom", "bbc-znos101.rom", "bbc-m512bios.rom", "bbc-ats30.rom",
+        "bbc-dfs8271.rom", "bbc-tube65c102.rom", "bbc-armeval101.rom")
     override val models = listOf(
         ModelInfo(1, "BBC Micro Model B", "32K with disc drive; SSD, DSD and UEF files"),
+        ModelInfo(2, "BBC Micro Model A", "16K, modes 4 to 7; cassettes (UEF), or discs"),
+        ModelInfo(3, "BBC Micro Model B+", "64K with shadow screen RAM; MOS 2.00 (bbcbplus-mos200.rom)"),
+        ModelInfo(4, "BBC Micro Model B+ 128", "The B+ with 64K of sideways RAM in banks 0, 1, 12 and 13"),
+        ModelInfo(129, "BBC Master Compact", "MOS 5.10 with ADFS on 3.5\" discs (ADL, ADF); bbcmc-mos510.rom"),
+        ModelInfo(6, "Torch CF240", "A Model B with Torch's Z80 card, starting CPN; bbctorch-cccp102.rom, bbctorch-mcp121abw.rom"),
+        ModelInfo(5, "Acorn Cambridge Workstation", "A 32016 with 4MB running Panos from its hard disc; bbc-pandora200.rom, bbcabc-mos200.rom"),
         ModelInfo(128, "BBC Master 128", "MOS 3.20, BASIC IV, shadow screen, 1770 DFS and ADFS"),
     )
-    override val fileTypes = setOf("ssd", "dsd", "uef")
-    private val masterCompact by lazy { BbcLayout.layout.rebranded(Themes.BBC_MASTER, "BBC Master 128") }
-    override fun layoutFor(model: Int) = if (model == 128) masterCompact else BbcLayout.layout
-    override fun classicLayoutFor(model: Int) = if (model == 128) BbcLayout.master else BbcLayout.classic
+    override val fileTypes = setOf("ssd", "dsd", "adl", "adf", "uef", "imd", "t42")
+    // The Master's keyboard (it came from the ABC's, so the Cambridge Workstation shares it);
+    // the Compact's has no keypad; the Torch CF240 has the Model B's.
+    private val master by lazy { BbcLayout.layout.rebranded(Themes.BBC_MASTER, "BBC Master 128") }
+    private val compact by lazy { BbcLayout.layout.rebranded(Themes.BBC_COMPACT, "BBC Master Compact") }
+    private val compactClassic by lazy { BbcLayout.classic.rebranded(Themes.BBC_COMPACT, "BBC Master Compact") }
+    private val acw by lazy { BbcLayout.layout.rebranded(Themes.ACORN_ACW, "Acorn Cambridge Workstation") }
+    private val acwClassic by lazy { BbcLayout.master.rebranded(Themes.ACORN_ACW, "Acorn Cambridge Workstation") }
+    private val torch by lazy { BbcLayout.layout.rebranded(Themes.TORCH, "Torch CF240") }
+    private val torchClassic by lazy { BbcLayout.classic.rebranded(Themes.TORCH, "Torch CF240") }
+    override fun layoutFor(model: Int) = when (model) { 128 -> master; 129 -> compact; 5 -> acw; 6 -> torch; else -> BbcLayout.layout }
+    override fun classicLayoutFor(model: Int) = when (model) { 128 -> BbcLayout.master; 129 -> compactClassic; 5 -> acwClassic; 6 -> torchClassic; else -> BbcLayout.classic }
     override val joystickTypes = listOf(JoystickType.BBC_ZX_RETURN, JoystickType.BBC_ZX_SPACE, JoystickType.BBC_CURSOR, JoystickType.BBC_ANALOGUE)
     override fun joystickKeys(type: JoystickType, bits: Int): List<Int> {
         val (up, down, left, right, fire) = when (type) {
@@ -1347,6 +1848,11 @@ object BbcProfile : MachineProfile() {
         KeyEvent.KEYCODE_F9 -> intArrayOf(0x77)
         KeyEvent.KEYCODE_F10 -> intArrayOf(0x20)
         KeyEvent.KEYCODE_F12 -> intArrayOf(BbcLayout.BREAK)
+        // BBC keys a PC or Mac keyboard has no matching label for, by position:
+        // ' is where the BBC's : (and * shifted) is, = is ^ (~), and ` (§ on a Mac) is @
+        KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf(0x48)
+        KeyEvent.KEYCODE_EQUALS -> intArrayOf(0x18)
+        KeyEvent.KEYCODE_GRAVE -> intArrayOf(0x47)
         else -> if (model == 128) MASTER_PAD[keyCode]?.let { intArrayOf(it) } ?: byLabel(keyCode, BbcLayout.layout)
             else byLabel(keyCode, BbcLayout.layout)
     }
@@ -1810,10 +2316,20 @@ object Machines {
      * that are only interesting with their original software).
      */
     private val hidden: Set<String> = BuildConfig.HIDDEN_MACHINES.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-    fun isAvailable(p: MachineProfile) = p.family !in hidden
+    private val only: Set<String> = BuildConfig.ONLY_MACHINES.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    fun isAvailable(p: MachineProfile) = p.family !in hidden && (only.isEmpty() || p.family in only)
 
     val all: List<MachineProfile> get() = everything.filter(::isAvailable)
-    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile)
+    // An ImageDisk image of an Acorn disc: its first track has 10 or 16 sectors of 256 bytes (DFS or ADFS).
+    fun isAcornImd(d: ByteArray): Boolean {
+        var p = d.indexOf(0x1A.toByte()) + 1
+        if (p <= 0 || p + 5 > d.size) return false
+        val ns = d[p + 3].toInt() and 0xFF
+        val sz = d[p + 4].toInt()
+        return sz == 1 && (ns == 10 || ns == 16)
+    }
+
+    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile, Rm380zProfile, Rm480zProfile, NimbusProfile, Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, Pc1512Profile, Pc1640Profile, PcwProfile)
 
     fun forFamily(family: String): MachineProfile = all.firstOrNull { it.family == family } ?: SpectrumProfile
 
@@ -1821,7 +2337,8 @@ object Machines {
     class Maker(val name: String, val lineup: String, val machines: List<Pair<MachineProfile, ModelInfo>>)
 
     private fun makerOf(p: MachineProfile, model: Int): String = when (p) {
-        BbcProfile, ElectronProfile, AtomProfile, ArchimedesProfile -> "Acorn"
+        BbcProfile -> if (model == 6) "Torch" else "Acorn"
+        ElectronProfile, AtomProfile, ArchimedesProfile -> "Acorn"
         CpcProfile -> "Amstrad"
         Apple2Profile, MacProfile, Apple2gsProfile, LisaProfile -> "Apple"
         AtariProfile, AtariStProfile -> "Atari"
@@ -1839,6 +2356,12 @@ object Machines {
         Zx81Profile, QlProfile -> "Sinclair"
         Ti99Profile -> "Texas Instruments"
         RainbowProfile -> "DEC"
+        Rm380zProfile, Rm480zProfile, NimbusProfile -> "Research Machines"
+        Osborne1Profile, OsborneExecProfile -> "Osborne"
+        KayproProfile -> "Kaypro"
+        LynxProfile -> "Camputers"
+        NewBrainProfile -> "Grundy"
+        Pc1512Profile, Pc1640Profile, PcwProfile -> "Amstrad"
         else -> "Tandy"                                  // TRS-80, CoCo
     }
 
@@ -1857,21 +2380,27 @@ object Machines {
         "Oric" to "Atmos, Oric-1",
         "PC compatible" to "486 PC (SVGA, Sound Blaster 16, CD-ROM)",
         "Plexus" to "P/20",
+        "Research Machines" to "380Z, LINK 480Z, Nimbus PC-186",
         "Pentagon" to "Pentagon 128 (Spectrum clone with TR-DOS)",
         "Sinclair" to "ZX Spectrum 16K, 48K, 128K, +2, +2A, +3, ZX81, QL",
         "Victor" to "Victor 9000 (ACT Sirius 1)",
         "Tandy" to "TRS-80, Color Computer 2, Tandy 1000",
         "Texas Instruments" to "TI-99/4A, TI-99/4",
+        "Torch" to "CF240 (a BBC Micro with Torch's Z80, running CPN)",
     )
+
+    // Models that need ROMs only the personal edition has (the Cambridge Workstation, the Torch).
+    private fun modelShown(p: MachineProfile, model: Int) = BuildConfig.FLAVOR == "personal" || !(p === BbcProfile && (model == 5 || model == 6))
 
     // Within a maker: families in this order, then each family's own model order.
     private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, AtariProfile, AtariStProfile,
-        C64Profile, C128Profile, Vic20Profile, Plus4Profile, PetProfile, AmigaProfile, DragonProfile, PcProfile, Pc486Profile, MsxProfile, OricProfile, SpectrumProfile, Zx81Profile, QlProfile,
-        Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile)
+        C64Profile, C128Profile, Vic20Profile, Plus4Profile, PetProfile, AmigaProfile, DragonProfile, PcProfile, Pc1512Profile, Pc1640Profile, PcwProfile, Pc486Profile, MsxProfile, OricProfile, SpectrumProfile, Zx81Profile, QlProfile,
+        Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, Rm380zProfile, Rm480zProfile, NimbusProfile,
+        Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile)
 
     /** Every computer grouped by manufacturer, alphabetically. */
     val makers: List<Maker> by lazy {
-        ORDER.filter(::isAvailable).flatMap { p -> p.models.map { p to it } }
+        ORDER.filter(::isAvailable).flatMap { p -> p.models.filter { modelShown(p, it.id) }.map { p to it } }
             .groupBy { makerOf(it.first, it.second.id) }
             .toSortedMap()
             .map { (name, list) -> Maker(name, (LINEUPS[name] ?: "").let { if (isAvailable(LisaProfile)) it else it.replace(", Lisa", "") }, list) }
@@ -1894,7 +2423,9 @@ object Machines {
             "rpk" -> Ti99Profile
             "vdk" -> DragonProfile
             "jv1", "jv3" -> Trs80Profile
-            "dsk" -> if (hint === MsxProfile || hint === AtomProfile || hint === ApricotProfile || hint === Ti99Profile || hint === DragonProfile || hint === CocoProfile || hint === Trs80Profile || hint === OricProfile) hint
+            "dsk" -> if (hint === NewBrainProfile) NewBrainProfile
+                else if (hint === PcwProfile || isPcwBootDisk(data)) PcwProfile
+                else if (hint === MsxProfile || hint === AtomProfile || hint === ApricotProfile || hint === Ti99Profile || hint === DragonProfile || hint === CocoProfile || hint === Trs80Profile || hint === OricProfile) hint
                 else if (isOricDisk(data)) OricProfile
                 else if (Ti99Profile.isTiDisk(data)) Ti99Profile
                 else if (data.size >= 22 && String(data, 0, 22, Charsets.ISO_8859_1) == "ACT Apricot disk image") ApricotProfile
@@ -1911,12 +2442,17 @@ object Machines {
             "do", "woz" -> if (hint === Apple2gsProfile) Apple2gsProfile else Apple2Profile
             "atm", "40t", "atd" -> AtomProfile
             "ssd", "dsd" -> if (hint === ElectronProfile) ElectronProfile else BbcProfile
+            "t42" -> BbcProfile
             "adf" -> if (hint === ElectronProfile) ElectronProfile
                 else if (hint === ArchimedesProfile || (hint !== AmigaProfile && ArchimedesProfile.isArchimedesDisk(data.size))) ArchimedesProfile
                 else AmigaProfile
             "adl" -> if (hint === ElectronProfile) ElectronProfile else ArchimedesProfile
+            "ldf" -> LynxProfile
+            "nbt" -> NewBrainProfile
+            "bas", "dat" -> if (hint === NewBrainProfile || NewBrainProfile.isTapeFile(data)) NewBrainProfile else null
             "tap" -> when {
                 hint === AtomProfile -> AtomProfile
+                hint === LynxProfile || LynxProfile.isLynxTap(data) -> LynxProfile
                 // Oric tapes start with sync bytes (0x16); Spectrum ones with a block length.
                 data.isNotEmpty() && data[0] == 0x16.toByte() &&
                     !(data.size >= 12 && String(data, 0, 12, Charsets.ISO_8859_1) == "C64-TAPE-RAW") -> OricProfile
@@ -1942,28 +2478,41 @@ object Machines {
             }
             "nib" -> if (hint === Apple2Profile || hint === Apple2gsProfile) hint else cbm
             "g64" -> cbm
-            "td0" -> RainbowProfile
+            "td0" -> if (hint in cpmPortables || hint === PcwProfile || hint === NewBrainProfile) hint!! else RainbowProfile
             "iso", "cue" -> Pc486Profile
-            "img", "ima", "vfd", "flp", "hdd", "vhd", "hdf" -> if (hint === Pc486Profile) Pc486Profile else forFileRest(ext, data, hint)
+            "img", "ima", "vfd", "flp", "hdd", "vhd", "hdf" -> when {
+                hint === Pc486Profile -> Pc486Profile
+                hint === Pc1512Profile || hint === Pc1640Profile -> hint!!
+                hint === NimbusProfile && ext in setOf("img", "flp") -> NimbusProfile
+                isNimbusDisk(data) -> NimbusProfile
+                else -> forFileRest(ext, data, hint)
+            }
             else -> forFileRest(ext, data, hint)
         }
     }
 
+    // The Osborne and Kaypro floppies are only told apart by the browser tab.
+    private val cpmPortables = setOf<MachineProfile?>(Osborne1Profile, OsborneExecProfile, KayproProfile)
+
     private fun forFileRest(ext: String, data: ByteArray, hint: MachineProfile?): MachineProfile? {
         val cbm = if (hint === Vic20Profile || hint === Plus4Profile || hint === C128Profile || hint === PetProfile) hint else C64Profile
         return when (ext) {
-            "img", "ima" -> if (ext == "img" && hint === RainbowProfile) RainbowProfile
+            "img", "ima" -> if (hint === Pc1512Profile || hint === Pc1640Profile) hint!!
+                else if (ext == "img" && (hint === RainbowProfile || hint === Rm380zProfile || hint === Rm480zProfile || hint === NimbusProfile || hint in cpmPortables)) hint!!
                 else if (ext == "img" && (hint === PlexusProfile || PlexusProfile.isPlexusDisk(data))) PlexusProfile
                 else if ((hint === Victor9kProfile || hint === ApricotProfile) && ext == "img") hint
                 else if (hint === MacProfile || isMacDisk(data) || MacProfile.isHardDisk(ext, data, data.size.toLong())) MacProfile else PcProfile
             "hda" -> MacProfile
             "hd" -> AtariStProfile
             "image", "dc42", "dc4", "diskcopy", "dc" -> if (hint === LisaProfile || (hint !== MacProfile && LisaProfile.isLisaDisk(data))) LisaProfile else MacProfile
-            "hdd" -> if (hint === Victor9kProfile || hint === ApricotProfile) hint else PcProfile
+            "hdd" -> if (hint === Victor9kProfile || hint === ApricotProfile || hint === Pc1512Profile || hint === Pc1640Profile) hint else PcProfile
             "hdf" -> if (hint === AmigaProfile || (hint !== ArchimedesProfile && hint !== PcProfile && AmigaProfile.isAmigaHardFile(data))) AmigaProfile
                 else if (hint === ArchimedesProfile || (hint !== PcProfile && ArchimedesProfile.isArchimedesHardDisc(data))) ArchimedesProfile
+                else if (hint === Pc1512Profile || hint === Pc1640Profile) hint!!
                 else PcProfile
-            "imd" -> if (hint === RainbowProfile) RainbowProfile else Max80Profile
+            "imd" -> if (hint === PcwProfile || hint === NewBrainProfile) hint!!
+                else if (hint === RainbowProfile || hint === Rm380zProfile || hint === Rm480zProfile || hint === NimbusProfile || hint in cpmPortables) hint!!
+                else if (hint === BbcProfile || isAcornImd(data)) BbcProfile else Max80Profile
             "dmk" -> Max80Profile
             // Atari tapes have a "FUJI" header; Dragon ones are the raw tape bytes. Dragon and
             // CoCo tapes look the same, so only the browser's tab picks the CoCo.
@@ -1994,6 +2543,29 @@ object Machines {
 
     private fun isCpcDsk(d: ByteArray) = d.size >= 0x200 &&
         (String(d, 0, 8, Charsets.ISO_8859_1) == "MV - CPC" || String(d, 0, 8, Charsets.ISO_8859_1) == "EXTENDED")
+
+    /** A PCW start-up disc: an Amstrad DSK whose track 0 sector 1 adds up to FFh, as the PCW's loader wants. */
+    fun isPcwBootDisk(d: ByteArray): Boolean {
+        if (!isCpcDsk(d) || d.size < 0x300) return false
+        val ext = String(d, 0, 8, Charsets.ISO_8859_1) == "EXTENDED"
+        val t = 0x100
+        if (String(d, t, 10, Charsets.ISO_8859_1) != "Track-Info") return false
+        val n = d[t + 0x15].toInt() and 0xFF
+        var off = t + 0x100
+        for (i in 0 until minOf(n, 29)) {
+            val e = t + 0x18 + i * 8
+            val size = if (ext) (d[e + 6].toInt() and 0xFF) or ((d[e + 7].toInt() and 0xFF) shl 8)
+                else 128 shl minOf(d[t + 0x14].toInt() and 7, 6)
+            if ((d[e + 2].toInt() and 0xFF) == 1) {
+                if (size < 512 || off + 512 > d.size) return false
+                var sum = 0
+                for (k in 0 until 512) sum += d[off + k].toInt() and 0xFF
+                return (sum and 0xFF) == 0xFF
+            }
+            off += size
+        }
+        return false
+    }
 
     /** A +3 disk: Amstrad DSK whose first track numbers its sectors from 1 (CPC formats use &41 or &C1). */
     private fun isPlus3Disk(d: ByteArray): Boolean {
@@ -2125,6 +2697,211 @@ object CpcLayout {
         ),
         theme = theme,
     )
+}
+
+/**
+ * Amstrad PCW8256/8512 keyboard. Key code = the keyboard byte (3FF0h + n) x 8 + bit.
+ */
+object PcwLayout {
+    const val RETURN = 2 * 8 + 2
+    const val ENTER = 10 * 8 + 5
+    const val SPACE = 5 * 8 + 7
+    const val SHIFT = 2 * 8 + 5
+    const val EXTRA = 10 * 8 + 1
+    const val ALT = 10 * 8 + 7
+    const val DEL_LEFT = 9 * 8 + 7
+    const val DEL_RIGHT = 2 * 8 + 0
+    const val TAB = 8 * 8 + 4
+    const val STOP = 8 * 8 + 2
+    const val LOCK = 8 * 8 + 6
+    const val EXIT = 1 * 8 + 0
+    const val UP = 1 * 8 + 6
+    const val DOWN = 10 * 8 + 6
+    const val LEFT = 1 * 8 + 7
+    const val RIGHT = 0 * 8 + 6
+    const val F1 = 0 * 8 + 2
+    const val F3 = 0 * 8 + 0
+    const val F5 = 10 * 8 + 0
+    const val F7 = 10 * 8 + 4
+
+    val layout by lazy {
+        KeyboardLayout(
+            "Amstrad PCW",
+            listOf(
+                listOf(
+                    KeyDef("F1\nF2", F1, style = KeyDef.FUNCTION), KeyDef("F3\nF4", F3, style = KeyDef.FUNCTION),
+                    KeyDef("F5\nF6", F5, style = KeyDef.FUNCTION), KeyDef("F7\nF8", F7, style = KeyDef.FUNCTION),
+                    KeyDef("EXIT", EXIT, style = KeyDef.SPECIAL), KeyDef("PTR", 1 * 8 + 1, style = KeyDef.SPECIAL),
+                    KeyDef("CUT", 1 * 8 + 2, style = KeyDef.SPECIAL), KeyDef("COPY", 1 * 8 + 3, style = KeyDef.SPECIAL),
+                    KeyDef("PASTE", 0 * 8 + 3, style = KeyDef.SPECIAL), KeyDef("CAN", 10 * 8 + 2, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("STOP", STOP, style = KeyDef.SPECIAL), KeyDef("1", 8 * 8 + 0, symbol = "!"), KeyDef("2", 8 * 8 + 1, symbol = "\""),
+                    KeyDef("3", 7 * 8 + 1, symbol = "£"), KeyDef("4", 7 * 8 + 0, symbol = "$"), KeyDef("5", 6 * 8 + 1, symbol = "%"),
+                    KeyDef("6", 6 * 8 + 0, symbol = "'"), KeyDef("7", 5 * 8 + 1, symbol = "&"), KeyDef("8", 5 * 8 + 0, symbol = "*"),
+                    KeyDef("9", 4 * 8 + 1, symbol = "("), KeyDef("0", 4 * 8 + 0, symbol = ")"), KeyDef("-", 3 * 8 + 1, symbol = "_"),
+                    KeyDef("=", 3 * 8 + 0, symbol = "+"), KeyDef("←DEL", DEL_LEFT, weight = 1.5f, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("TAB", TAB, weight = 1.5f, style = KeyDef.SPECIAL),
+                    KeyDef("Q", 8 * 8 + 3), KeyDef("W", 7 * 8 + 3), KeyDef("E", 7 * 8 + 2), KeyDef("R", 6 * 8 + 2), KeyDef("T", 6 * 8 + 3),
+                    KeyDef("Y", 5 * 8 + 3), KeyDef("U", 5 * 8 + 2), KeyDef("I", 4 * 8 + 3), KeyDef("O", 4 * 8 + 2), KeyDef("P", 3 * 8 + 3),
+                    KeyDef("[", 3 * 8 + 2, symbol = "{"), KeyDef("]", 2 * 8 + 1, symbol = "}"),
+                    KeyDef("DEL→", DEL_RIGHT, weight = 1.5f, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("LOCK", LOCK, weight = 1.75f, style = KeyDef.SPECIAL),
+                    KeyDef("A", 8 * 8 + 5), KeyDef("S", 7 * 8 + 4), KeyDef("D", 7 * 8 + 5), KeyDef("F", 6 * 8 + 5), KeyDef("G", 6 * 8 + 4),
+                    KeyDef("H", 5 * 8 + 4), KeyDef("J", 5 * 8 + 5), KeyDef("K", 4 * 8 + 5), KeyDef("L", 4 * 8 + 4),
+                    KeyDef(";", 3 * 8 + 5, symbol = ":"), KeyDef("#", 2 * 8 + 3, symbol = ">"),
+                    KeyDef("RETURN", RETURN, weight = 1.75f, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("SHIFT", SHIFT, weight = 1.5f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("<", 3 * 8 + 4, symbol = "§"),
+                    KeyDef("Z", 8 * 8 + 7), KeyDef("X", 7 * 8 + 7), KeyDef("C", 7 * 8 + 6), KeyDef("V", 6 * 8 + 7), KeyDef("B", 6 * 8 + 6),
+                    KeyDef("N", 5 * 8 + 6), KeyDef("M", 4 * 8 + 6), KeyDef(",", 4 * 8 + 7), KeyDef(".", 3 * 8 + 7),
+                    KeyDef("/", 3 * 8 + 6, symbol = "?"), KeyDef("½", 2 * 8 + 6, symbol = "@"),
+                    KeyDef("SHIFT", SHIFT, weight = 1.5f, modifier = true, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("EXTRA", EXTRA, weight = 1.5f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("ALT", ALT, weight = 1.25f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("[+]", 2 * 8 + 7, style = KeyDef.FUNCTION),
+                    KeyDef("SPACE", SPACE, weight = 5f),
+                    KeyDef("[-]", 10 * 8 + 3, style = KeyDef.FUNCTION),
+                    KeyDef("◀", LEFT, style = KeyDef.FUNCTION), KeyDef("▲", UP, style = KeyDef.FUNCTION),
+                    KeyDef("▼", DOWN, style = KeyDef.FUNCTION), KeyDef("▶", RIGHT, style = KeyDef.FUNCTION),
+                    KeyDef("ENTER", ENTER, weight = 1.5f, style = KeyDef.FUNCTION),
+                ),
+            ),
+            theme = Themes.AMSTRAD_PCW,
+        )
+    }
+}
+
+/**
+ * Camputers Lynx keyboard. Key code = line (0-9) x 8 + bit, the line read at port (line << 8) | 80h.
+ */
+object LynxLayout {
+    const val SHIFT = 0 * 8 + 7
+    const val ESC = 0 * 8 + 6
+    const val DOWN = 0 * 8 + 5
+    const val UP = 0 * 8 + 4
+    const val CTRL = 2 * 8 + 6
+    const val SPACE = 4 * 8 + 3
+    const val RIGHT = 9 * 8 + 5
+    const val END = 9 * 8 + 4
+    const val RETURN = 9 * 8 + 3
+    const val LEFT = 9 * 8 + 2
+    const val DELETE = 9 * 8 + 0
+
+    val layout by lazy {
+        KeyboardLayout(
+            "Camputers Lynx",
+            listOf(
+                listOf(
+                    KeyDef("ESC", ESC, style = KeyDef.SPECIAL), KeyDef("1", 0 * 8 + 0, symbol = "!"), KeyDef("2", 2 * 8 + 0, symbol = "\""),
+                    KeyDef("3", 1 * 8 + 0, symbol = "#"), KeyDef("4", 1 * 8 + 1, symbol = "$"), KeyDef("5", 3 * 8 + 0, symbol = "%"),
+                    KeyDef("6", 4 * 8 + 0, symbol = "&"), KeyDef("7", 5 * 8 + 0, symbol = "'"), KeyDef("8", 5 * 8 + 1, symbol = "("),
+                    KeyDef("9", 6 * 8 + 0, symbol = ")"), KeyDef("0", 7 * 8 + 0), KeyDef("-", 8 * 8 + 0, symbol = "="),
+                    KeyDef("DEL", DELETE, weight = 1.5f, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("CTRL", CTRL, weight = 1.5f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("Q", 2 * 8 + 1, keyword = "REM"), KeyDef("W", 2 * 8 + 2, keyword = "WHILE"), KeyDef("E", 1 * 8 + 2, keyword = "DATA"),
+                    KeyDef("R", 3 * 8 + 1, keyword = "REPEAT"), KeyDef("T", 3 * 8 + 2, keyword = "TRACE"), KeyDef("Y", 4 * 8 + 1, keyword = "RUN"),
+                    KeyDef("U", 5 * 8 + 2, keyword = "UNTIL"), KeyDef("I", 6 * 8 + 1, keyword = "INPUT"), KeyDef("O", 6 * 8 + 2, keyword = "ENDPROC"),
+                    KeyDef("P", 7 * 8 + 1, keyword = "PROC"), KeyDef("@", 8 * 8 + 1, symbol = "\\"), KeyDef("[", 8 * 8 + 2, symbol = "^"),
+                ),
+                listOf(
+                    KeyDef("A", 2 * 8 + 5, keyword = "AUTO"), KeyDef("S", 2 * 8 + 4, keyword = "STOP"), KeyDef("D", 1 * 8 + 4, keyword = "DEL"),
+                    KeyDef("F", 3 * 8 + 5, keyword = "DEFPROC"), KeyDef("G", 3 * 8 + 4, keyword = "GOTO"), KeyDef("H", 4 * 8 + 2, keyword = "GOSUB"),
+                    KeyDef("J", 5 * 8 + 5, keyword = "LABEL"), KeyDef("K", 6 * 8 + 5, keyword = "MON"), KeyDef("L", 7 * 8 + 2, keyword = "LIST"),
+                    KeyDef(";", 7 * 8 + 5, symbol = "+"), KeyDef(":", 8 * 8 + 5, symbol = "*"), KeyDef("]", 9 * 8 + 1),
+                    KeyDef("RETURN", RETURN, weight = 1.75f, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("SHIFT", SHIFT, weight = 1.75f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("Z", 2 * 8 + 3, keyword = "RESTORE"), KeyDef("X", 1 * 8 + 3, keyword = "WEND"), KeyDef("C", 1 * 8 + 5, keyword = "CONT"),
+                    KeyDef("V", 3 * 8 + 3, keyword = "VERIFY"), KeyDef("B", 4 * 8 + 5, keyword = "BEEP"), KeyDef("N", 4 * 8 + 4, keyword = "NEXT"),
+                    KeyDef("M", 5 * 8 + 3, keyword = "RETURN"), KeyDef(",", 6 * 8 + 3, symbol = "<"), KeyDef(".", 7 * 8 + 3, symbol = ">"),
+                    KeyDef("/", 8 * 8 + 3, symbol = "?"),
+                    KeyDef("SHIFT", SHIFT, weight = 1.75f, modifier = true, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("SPACE", SPACE, weight = 6f),
+                    KeyDef("◀", LEFT, style = KeyDef.FUNCTION), KeyDef("▲", UP, style = KeyDef.FUNCTION),
+                    KeyDef("▼", DOWN, style = KeyDef.FUNCTION), KeyDef("▶", RIGHT, style = KeyDef.FUNCTION),
+                    KeyDef("END", END, style = KeyDef.FUNCTION),
+                ),
+            ),
+            theme = Themes.CAMPUTERS_LYNX,
+        )
+    }
+}
+
+/**
+ * Grundy NewBrain keyboard. Key code = row (Y0-Y15) x 4 + bit, as the COP420 scans it.
+ */
+object NewBrainLayout {
+    const val STOP = 0 * 4 + 1
+    const val DOWN = 1 * 4 + 0
+    const val RIGHT = 1 * 4 + 1
+    const val LEFT = 1 * 4 + 2
+    const val UP = 1 * 4 + 3
+    const val VIDEO = 8 * 4 + 1
+    const val INSERT = 12 * 4 + 3
+    const val NEWLINE = 13 * 4 + 1
+    const val SPACE = 14 * 4 + 2
+    const val HOME = 14 * 4 + 3
+    const val SHIFT = 15 * 4 + 0
+    const val GRAPHICS = 15 * 4 + 1
+    const val REPEAT = 15 * 4 + 2
+    const val CONTROL = 15 * 4 + 3
+
+    val layout by lazy {
+        KeyboardLayout(
+            "Grundy NewBrain",
+            listOf(
+                listOf(
+                    KeyDef("STOP", STOP, style = KeyDef.SPECIAL), KeyDef("1", 8 * 4 + 2, symbol = "!"), KeyDef("2", 7 * 4 + 2, symbol = "\""),
+                    KeyDef("3", 6 * 4 + 2, symbol = "#"), KeyDef("4", 5 * 4 + 2, symbol = "$"), KeyDef("5", 4 * 4 + 2, symbol = "%"),
+                    KeyDef("6", 3 * 4 + 2, symbol = "&"), KeyDef("7", 2 * 4 + 2, symbol = "'"), KeyDef("8", 2 * 4 + 1),
+                    KeyDef("9", 3 * 4 + 1), KeyDef("0", 4 * 4 + 1), KeyDef("(", 5 * 4 + 1, symbol = "["),
+                    KeyDef(")", 6 * 4 + 1, symbol = "]"), KeyDef("*", 7 * 4 + 1, symbol = "£"),
+                ),
+                listOf(
+                    KeyDef("Q", 13 * 4 + 2), KeyDef("W", 12 * 4 + 2), KeyDef("E", 11 * 4 + 2), KeyDef("R", 10 * 4 + 2), KeyDef("T", 9 * 4 + 2),
+                    KeyDef("Y", 4 * 4 + 0), KeyDef("U", 2 * 4 + 0), KeyDef("I", 3 * 4 + 0), KeyDef("O", 5 * 4 + 0), KeyDef("P", 9 * 4 + 1),
+                    KeyDef("=", 10 * 4 + 1, symbol = "@"), KeyDef("-", 11 * 4 + 1, symbol = "\\"), KeyDef("+", 12 * 4 + 1, symbol = "^"),
+                    KeyDef("INS", INSERT, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("A", 13 * 4 + 0), KeyDef("S", 12 * 4 + 0), KeyDef("D", 11 * 4 + 0), KeyDef("F", 10 * 4 + 0), KeyDef("G", 9 * 4 + 0),
+                    KeyDef("H", 8 * 4 + 0), KeyDef("J", 2 * 4 + 3), KeyDef("K", 13 * 4 + 3), KeyDef("L", 6 * 4 + 0),
+                    KeyDef(";", 7 * 4 + 0, symbol = ":"), KeyDef("NEW\nLINE", NEWLINE, weight = 1.75f, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("SHIFT", SHIFT, weight = 1.5f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("Z", 11 * 4 + 3), KeyDef("X", 10 * 4 + 3), KeyDef("C", 9 * 4 + 3), KeyDef("V", 8 * 4 + 3), KeyDef("B", 7 * 4 + 3),
+                    KeyDef("N", 3 * 4 + 3), KeyDef("M", 4 * 4 + 3), KeyDef(",", 5 * 4 + 3, symbol = "<"), KeyDef(".", 6 * 4 + 3, symbol = ">"),
+                    KeyDef("/", 14 * 4 + 0, symbol = "?"),
+                    KeyDef("SHIFT", SHIFT, weight = 1.5f, modifier = true, style = KeyDef.SPECIAL),
+                ),
+                listOf(
+                    KeyDef("CTRL", CONTROL, weight = 1.25f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("GRAPH", GRAPHICS, weight = 1.25f, modifier = true, style = KeyDef.SPECIAL),
+                    KeyDef("RPT", REPEAT, style = KeyDef.SPECIAL),
+                    KeyDef("SPACE", SPACE, weight = 4f),
+                    KeyDef("HOME", HOME, style = KeyDef.FUNCTION), KeyDef("VIDEO", VIDEO, style = KeyDef.FUNCTION),
+                    KeyDef("◀", LEFT, style = KeyDef.FUNCTION), KeyDef("▲", UP, style = KeyDef.FUNCTION),
+                    KeyDef("▼", DOWN, style = KeyDef.FUNCTION), KeyDef("▶", RIGHT, style = KeyDef.FUNCTION),
+                ),
+            ),
+            theme = Themes.GRUNDY_NEWBRAIN,
+        )
+    }
 }
 
 /**

@@ -35,6 +35,7 @@ bool SectorDisk::loadRaw(const uint8_t* p, size_t n, std::string& err) {
 }
 
 bool SectorDisk::fromSectors(const std::vector<Sec>& secs, std::string& err) {
+    if (keepSectors) sectors = secs;
     int maxC = 0, maxH = 0, maxS = 0, sz = 512;
     for (auto& s : secs) {
         maxC = std::max(maxC, s.c); maxH = std::max(maxH, s.h); maxS = std::max(maxS, s.s);

@@ -38,7 +38,7 @@ void Econet::transmit(EconetStation* from, const std::vector<uint8_t>& f) {
         if (s == from) continue;
         // Everyone on the wire hears every frame (Amcom's E-Net doesn't use
         // Econet's addressing); each station decides what's for it.
-        if (s->econetId() != 0) s->econetReceive(f);
+        if (s->econetId() != 0) s->econetReceiveFrom(from, f);
     }
 }
 

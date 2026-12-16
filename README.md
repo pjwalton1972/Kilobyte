@@ -32,8 +32,8 @@ Atari ST (EmuTOS) and the QL (Minerva). Other computers need your own copies of 
 |---|---|
 | Sinclair | ZX81 (1K, 16K RAM pack); ZX Spectrum 16K, 48K, 128K, +2, +2A/+2B, +3; QL (also with 512K, or Minerva) |
 | Pentagon | Pentagon 128 (the Russian Spectrum clone, with TR-DOS) |
-| Amstrad | CPC 464, CPC 6128 |
-| Acorn | Atom; BBC Micro Model B; BBC Master 128; Electron; Archimedes A3000 |
+| Amstrad | CPC 464, CPC 6128; PC1512 (DOS Plus and GEM, MS-DOS 3.2; the 640 x 200 16-colour mode, the Amstrad mouse and joystick); PC1640 (EGA, MS-DOS 3.2 and GEM); PCW8256 and PCW8512 (CP/M Plus, Mallard BASIC) |
+| Acorn | Atom; BBC Micro Models A, B, B+ and B+ 128; BBC Master 128 and Master Compact (the B, B+ and Master 128 with an optional 6502, 32016, Z80 or 80186 Second Processor (the Master 512, DOS Plus), or Torch's Z80; Acorn's Teletext Adapter, from .T42 captures or a live packet server; discs also as ImageDisk .IMD); Acorn Cambridge Workstation (32016, 4MB, Panos); Electron; Archimedes A3000; and, under Torch, the CF240 (a BBC Micro with Torch's Z80, running CPN) |
 | Commodore | PET 2001, 3032, 4032, CBM 8032, 8096, 8296, SuperPET; VIC-20 (unexpanded to +24K); Commodore 64; Commodore 16 and Plus/4; Commodore 128; Amiga 500, 500+ and 1200 |
 | Apple | Apple ][, ][ plus, //e, enhanced //e, //c; Apple IIGS; Macintosh 512Ke and Plus; Lisa 2/5 |
 | Atari | 800XL; 520 ST, 520 STFM, 1040 STF (TOS or EmuTOS) |
@@ -47,8 +47,12 @@ Atari ST (EmuTOS) and the QL (Minerva). Other computers need your own copies of 
 | ACT | Apricot PC / Xi; Victor 9000 / Sirius 1 |
 | Lobo | MAX-80 |
 | Plexus | P/20 |
+| Research Machines | 380Z, LINK 480Z, Nimbus PC-186 |
+| Osborne and Kaypro | Osborne 1, Osborne Executive; Kaypro II |
+| Camputers | Lynx 48K, 96K, 128K |
+| Grundy | NewBrain AD (alone, with the Expansion Interface Module, with the EIM and discs, with a Datapack, a MicroPage or the PI box), NewBrain A |
 
-The Android app leaves out the Lisa, Apricot, Victor 9000, Rainbow, Plexus and MAX-80, which are only of interest
+The Android app leaves out the Lisa, Apricot, Victor 9000, Rainbow, Plexus, MAX-80 and the RM machines, which are only of interest
 with their original business software and suit a computer better; the desktop versions have them all.
 
 ## What it does
@@ -134,6 +138,14 @@ The notices for all of these are in `app/src/main/assets/licenses/NOTICES.txt`, 
 | TRS-80 character sets | xtrs (Tim Mann), via lkesteloot/trs80 | MIT-style, MIT |
 | Plexus P/20 hardware model | plexus_20_emu (Sprite_tm and contributors) | MIT |
 | LOBO MAX-80 device logic | lobo_max80 | MIT |
+| RM 380Z, 480Z, MQ2 and Nimbus hardware details | MAME's rm380z, rm480z, rm_mq2 and rmnimbus drivers (read for reference) | BSD-3-Clause |
+| Amstrad PC1512 and PC1640 hardware details | MAME's pc1512, ams40041 and pc1640_iga drivers (read for reference) | BSD-3-Clause |
+| Amstrad PCW hardware details | MAME's pcw driver; John Elliott's PCW hardware and keyboard notes (read for reference) | BSD-3-Clause; documentation |
+| Camputers Lynx hardware details | MAME's camplynx driver and formats (read for reference) | BSD-3-Clause |
+| Grundy NewBrain and COP420 details | MAME's newbrain driver and cop400 core (read for reference) | BSD-3-Clause |
+| NewBrain Datapack and MicroPage paging | Chris Despoinidis' NB-Emulator V.3 (read for reference) | BSD-3-Clause |
+| NewBrain PI box ports and paging | The NBUG PI box documentation (N.C.Bane, GFG, 1986-87) | Documentation |
+| Osborne 1, Osborne Executive and Kaypro II hardware details | MAME's osborne1, osbexec and kaypro drivers (read for reference) | BSD-3-Clause |
 | PET 6702 dongle, Lisa video PROM walk, Rainbow DC012 video, Victor 9000 floppy motor speed | MAME's mos6702, lisavideo, vtvideo and victor9k_fdc files | BSD-3-Clause |
 | DMS disk unpacking | xDMS (Andre Rodrigues de la Rocha) | Public domain |
 | AndroidX, Kotlin standard library | Google, JetBrains | Apache 2.0 |
@@ -171,12 +183,14 @@ NOTICES.txt has the exact links. The licences screen shows the full GNU GPL v2, 
 |---|---|---|
 | ZX Spectrum 48K, 128K, +2 and +3; Interface 1 (edition 2); ZX81 (edition 3); QL JS ROM and IPC firmware | © Sinclair Research, now Amstrad | Amstrad allows them to be distributed for use with emulators, provided the copyright messages are not changed |
 | Amstrad CPC 464 and 6128, AMSDOS, the RS232C interface ROM (v1.01) | © Amstrad (CPC BASIC © Locomotive Software) | The same permission from Amstrad |
+| Amstrad PC1512 BIOS (40044/40043, V1) and character ROM (40045) | © Amstrad | The same permission from Amstrad |
+| Amstrad PC1640 BIOS (40044/40043, 88xx) and IGA EGA BIOS (40100) | © Amstrad (the EGA BIOS © Paradise Systems and Amstrad) | The same permission from Amstrad |
 | Open ROMs, EmuTOS, Minerva, SeaBIOS, FreeDOS | Free software | See *Programs shipped beside the app* |
 
 ### ROMs for other computers
 
 Other computers' ROMs aren't included. When a computer needs ROMs it doesn't have, it says which files and where to add them: that computer's settings → **ROM files**. Free replacements are built in for the Commodore 64 (Open ROMs), the Atari ST (EmuTOS) and the Sinclair QL (Minerva).
 
-The Android app leaves out the Apple Lisa, ACT Apricot, Victor 9000, DEC Rainbow, Plexus P/20 and LOBO MAX-80, which are only of interest with their original software (HIDDEN_MACHINES in app/build.gradle.kts).
+The Android app leaves out the Apple Lisa, ACT Apricot, Victor 9000, DEC Rainbow, Plexus P/20, LOBO MAX-80 and the RM 380Z, 480Z and Nimbus, which are only of interest with their original software (HIDDEN_MACHINES in app/build.gradle.kts).
 
 SJ Research's MDFS boot ROM and system floppy aren't included: you supply them (**Econet → SJ Research MDFS file server**).

@@ -25,7 +25,9 @@ enum class AppLook(
     BLUE("Midnight blue", R.style.LookBlue, false, 0xFF0B1226.toInt(), 0xFF22386A.toInt(), 0xFFE3EAFF.toInt(), 0xFFC9D4F2.toInt()),
     BEIGE("Home computer beige", R.style.LookBeige, true, 0xFFD3C7AC.toInt(), 0xFFEFE7D4.toInt(), 0xFF2B2118.toInt(), 0xFFCFCFD8.toInt()),
     GREEN("Green screen", R.style.LookGreen, false, 0xFF040A04.toInt(), 0xFF0E2A12.toInt(), 0xFF57FF7A.toInt(), 0xFF57FF7A.toInt()),
-    AMBER("Amber screen", R.style.LookAmber, false, 0xFF0C0701.toInt(), 0xFF2E1D04.toInt(), 0xFFFFB000.toInt(), 0xFFFFB000.toInt());
+    AMBER("Amber screen", R.style.LookAmber, false, 0xFF0C0701.toInt(), 0xFF2E1D04.toInt(), 0xFFFFB000.toInt(), 0xFFFFB000.toInt()),
+    // The BBC Micro: its black keyboard surround, red function keys and cream case.
+    BBC("BBC Micro", R.style.LookBbc, true, 0xFF1E1B19.toInt(), 0xFFC23B22.toInt(), 0xFFFFFFFF.toInt(), 0xFFE9E0CB.toInt());
 
     companion object {
         var current = DARK

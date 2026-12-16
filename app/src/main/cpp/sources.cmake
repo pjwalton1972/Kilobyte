@@ -32,6 +32,7 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/machines/dragon/dragon.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/trs80/trs80.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/i8088.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/teletext.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/pc/pc.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/pc/pcdisk.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/m68000.cpp
@@ -47,6 +48,16 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/machines/c128/vdc8563.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/victor9k/victor9k.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/max80/max80.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/rm/rm380z.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/rm/rm480z.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/rm/nimbus.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/cpm/osborne1.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/cpm/osbexec.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/cpm/kaypro.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/pcw/pcw.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/lynx/lynx.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/newbrain/newbrain.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/mcs51.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/apricot/apricot.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/plexus/plexus.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/archimedes/archimedes.cpp
@@ -70,6 +81,9 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/core/netstack.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/econet.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/econetfs.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/tube.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/ns32016.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/torchz80.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/econetaun.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/tms9900.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/sn76489.cpp

@@ -17,8 +17,8 @@ cd "$src"
 list=$(mktemp)
 git ls-files | while IFS= read -r f; do
   case "$f" in
-    app/src/personal/*|keystore/*|.github/workflows/*) continue ;;
-    tests/roms/*) readlink "$f" | grep -q "/personal/" && continue ;;
+    app/src/personal/*|app/src/retrobeeb/assets/*|keystore/*|.github/workflows/*) continue ;;
+    tests/roms/*) readlink "$f" | grep -q "/personal/\|/retrobeeb/assets/" && continue ;;
   esac
   [ -f "$f" ] || [ -L "$f" ] || continue
   if [ -f "$f" ] && head -c 4 "$f" | grep -q "ELF"; then continue; fi

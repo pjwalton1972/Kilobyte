@@ -42,6 +42,7 @@ static constexpr int ACK_TIMEOUT = 40000;      // 20 ms for the other station to
 static constexpr int SCOUT_TRIES = 100;        // ...for up to 2 s (it may be busy)
 static constexpr int DATA_TRIES = 5;
 static constexpr int GAP = 3000;               // between our transmissions
+static constexpr int ANSWER = 2000;            // before acknowledging a scout (1 ms)
 static constexpr uint8_t PORT_FS = 0x99, BULK_FIRST = 0xA0;
 static constexpr uint32_t BLOCK = 1280;        // the largest data packet
 static constexpr uint32_t DEF_LOAD = 0xFFFF1900, DEF_EXEC = 0xFFFF8023;
@@ -105,12 +106,14 @@ void EconetFileServer::econetReceive(const std::vector<uint8_t>& f) {
         }
         if (!listening) return;
         in.waiting = true; in.ctrl = f[4]; in.port = port; in.timer = ACK_TIMEOUT * 5;
-        send({src, f[3], id, 0});
+        later.push_back({ANSWER, {src, f[3], id, 0}});
     }
 }
 
 void EconetFileServer::econetTick(int cycles) {
     if (root.empty()) return;
+    for (auto& l : later) l.first -= cycles;
+    while (!later.empty() && later.front().first <= 0) { send(later.front().second); later.pop_front(); }
     for (auto& kv : incoming)
         if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
     if (txGap > 0) txGap -= cycles;
@@ -1059,6 +1062,19 @@ void EconetFileServer::cli(Session& s, uint8_t stn, uint8_t port, const std::vec
         return;
     }
     if (word("SDISC", 2, rest)) {
+        // Selecting the (one) disc goes back to its defaults: the directory to
+        // the user's home, the library to $.Library, as a real server does.
+        std::string home = s.home.empty() ? root : s.home;
+        std::string libDir = findIn(root, "Library", false);
+        struct stat lst;
+        if (libDir.empty() || stat(libDir.c_str(), &lst) != 0 || !S_ISDIR(lst.st_mode)) libDir = root;
+        for (int* slot : {&s.csd, &s.lib}) {
+            int old = *slot;
+            int h = newHandle(s, slot == &s.csd ? home : libDir, true, nullptr, false);
+            if (!h) break;
+            *slot = h;
+            if (old && old != s.urd && old != s.csd && old != s.lib) closeHandle(s, old);
+        }
         ok(stn, port, {handleMask(s.urd), handleMask(s.csd), handleMask(s.lib)}, 0x80, 6);
         return;
     }

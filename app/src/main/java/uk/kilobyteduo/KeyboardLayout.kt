@@ -147,6 +147,10 @@ object Themes {
         brandAccentColor = 0xFF7A746A.toInt(),
         leds = listOf("cassette\nmotor", "caps\nlock", "shift\nlock"),
     )
+    // The Master Compact, the Cambridge Workstation (the ABC's keyboard) and the Torch CF240.
+    val BBC_COMPACT = BBC_MASTER.copy(brandAccent = "Master Compact")
+    val ACORN_ACW = BBC_MASTER.copy(brand = "Acorn ", brandAccent = "Cambridge Workstation")
+    val TORCH = BBC.copy(brand = "Torch ", brandAccent = "CF240")
     // Apple: beige case, dark brown keys with cream legends, the rainbow stripes.
     val APPLE_STRIPES = listOf(0xFF61BB46.toInt(), 0xFFFDB827.toInt(), 0xFFF5821F.toInt(), 0xFFE03A3E.toInt(), 0xFF963D97.toInt(), 0xFF009DDC.toInt())
     // The ][ plus: dark brown keys with cream legends.
@@ -362,6 +366,97 @@ object Themes {
         keyword = 0xFF5A554E.toInt(), symbol = 0xFF5A554E.toInt(),
         brand = "PLEXUS ", brandColor = 0xFF2A2622.toInt(), brandAccent = "P/20",
         brandAccentColor = 0xFF9C3B26.toInt(),
+    )
+    // Amstrad PC1512 and PC1640: light grey case, off-white keys, grey control keys.
+    val AMSTRAD_PC1512 = KeyTheme(
+        case = 0xFFD6D3CC.toInt(), key = 0xFFECE9E1.toInt(), label = 0xFF262626.toInt(),
+        special = 0xFFAAA69D.toInt(), specialLabel = 0xFF262626.toInt(),
+        function = 0xFF7D7A73.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A5852.toInt(), symbol = 0xFF5A5852.toInt(),
+        brand = "AMSTRAD ", brandColor = 0xFF262626.toInt(), brandAccent = "PC1512",
+        brandAccentColor = 0xFFC8282D.toInt(),
+    )
+    val AMSTRAD_PC1640 = AMSTRAD_PC1512.copy(brandAccent = "PC1640")
+    // Amstrad PCW8256: cream keyboard, off-white keys, grey and dark grey special keys.
+    val AMSTRAD_PCW = KeyTheme(
+        case = 0xFFDAD6CC.toInt(), key = 0xFFEEEBE3.toInt(), label = 0xFF2A2A2A.toInt(),
+        special = 0xFF8E8B84.toInt(), specialLabel = 0xFFFFFFFF.toInt(),
+        function = 0xFF4A4A4C.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A5852.toInt(), symbol = 0xFF5A5852.toInt(),
+        brand = "AMSTRAD ", brandColor = 0xFF2A2A2A.toInt(), brandAccent = "PCW8256",
+        brandAccentColor = 0xFFC8282D.toInt(),
+    )
+    // Camputers Lynx: black case, dark grey keys, red control keys.
+    val CAMPUTERS_LYNX = KeyTheme(
+        case = 0xFF161616.toInt(), key = 0xFF3A3A3C.toInt(), label = 0xFFF2F2F2.toInt(),
+        special = 0xFF7E2424.toInt(), specialLabel = 0xFFFFFFFF.toInt(),
+        function = 0xFF55555A.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFFBDBDBD.toInt(), symbol = 0xFFE36A5E.toInt(),
+        brand = "CAMPUTERS ", brandColor = 0xFFEDEDED.toInt(), brandAccent = "Lynx 48K",
+        brandAccentColor = 0xFFE04848.toInt(),
+    )
+    // Grundy NewBrain: charcoal case, black keys with cream legends.
+    val GRUNDY_NEWBRAIN = KeyTheme(
+        case = 0xFF1E1E20.toInt(), key = 0xFF101012.toInt(), label = 0xFFEAE5D8.toInt(),
+        special = 0xFF4F4840.toInt(), specialLabel = 0xFFF3EEE2.toInt(),
+        function = 0xFF34322F.toInt(), functionLabel = 0xFFF3EEE2.toInt(),
+        keyword = 0xFFB8B2A4.toInt(), symbol = 0xFFE8A13A.toInt(),
+        brand = "Grundy ", brandColor = 0xFFC2BBAB.toInt(), brandAccent = "NewBrain",
+        brandAccentColor = 0xFFE8A13A.toInt(),
+    )
+    // Osborne 1: putty-coloured case, beige keys with dark legends.
+    val OSBORNE1 = KeyTheme(
+        case = 0xFFB9B3A3.toInt(), key = 0xFFE6DFCC.toInt(), label = 0xFF2B2A28.toInt(),
+        special = 0xFF8A8475.toInt(), specialLabel = 0xFFF6F2E6.toInt(),
+        function = 0xFF3F5E8C.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A554E.toInt(), symbol = 0xFF55524B.toInt(),
+        brand = "OSBORNE ", brandColor = 0xFF2B2A28.toInt(), brandAccent = "1",
+        brandAccentColor = 0xFF3F5E8C.toInt(),
+    )
+    // Osborne Executive: tan case, beige keys.
+    val OSBEXEC = KeyTheme(
+        case = 0xFFC7B796.toInt(), key = 0xFFEDE4CF.toInt(), label = 0xFF2B2A28.toInt(),
+        special = 0xFF8E7E60.toInt(), specialLabel = 0xFFF8F3E6.toInt(),
+        function = 0xFF3F5E8C.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A554E.toInt(), symbol = 0xFF55524B.toInt(),
+        brand = "OSBORNE ", brandColor = 0xFF2B2A28.toInt(), brandAccent = "EXECUTIVE",
+        brandAccentColor = 0xFF3F5E8C.toInt(),
+    )
+    // Kaypro II: blue-grey metal case, dark keys with light legends.
+    val KAYPRO = KeyTheme(
+        case = 0xFF5F6F7E.toInt(), key = 0xFF2C2F33.toInt(), label = 0xFFEDEBE4.toInt(),
+        special = 0xFF4A5058.toInt(), specialLabel = 0xFFEDEBE4.toInt(),
+        function = 0xFF7A8C9C.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A554E.toInt(), symbol = 0xFFC9C6BC.toInt(),
+        brand = "KAYPRO ", brandColor = 0xFFEDEBE4.toInt(), brandAccent = "II",
+        brandAccentColor = 0xFF9FD7A8.toInt(),
+    )
+    // Research Machines 380Z: grey case, black keys, white legends.
+    val RM380Z = KeyTheme(
+        case = 0xFF8E9092.toInt(), key = 0xFF26272A.toInt(), label = 0xFFF2F2EE.toInt(),
+        special = 0xFF4A4C50.toInt(), specialLabel = 0xFFF2F2EE.toInt(),
+        function = 0xFFB0332B.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A554E.toInt(), symbol = 0xFFCFCFC8.toInt(),
+        brand = "RM ", brandColor = 0xFF1E1F22.toInt(), brandAccent = "380Z",
+        brandAccentColor = 0xFFB0332B.toInt(),
+    )
+    // Research Machines LINK 480Z: beige case, dark brown keys.
+    val RM480Z = KeyTheme(
+        case = 0xFFD6CDB8.toInt(), key = 0xFF3A322B.toInt(), label = 0xFFF4EFE4.toInt(),
+        special = 0xFF6B5E50.toInt(), specialLabel = 0xFFF4EFE4.toInt(),
+        function = 0xFFB0332B.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A554E.toInt(), symbol = 0xFFD8D0C0.toInt(),
+        brand = "RM ", brandColor = 0xFF3A322B.toInt(), brandAccent = "LINK 480Z",
+        brandAccentColor = 0xFFB0332B.toInt(),
+    )
+    // RM Nimbus PC-186: light grey case and keys, darker grey edges.
+    val NIMBUS = KeyTheme(
+        case = 0xFFBFC0BC.toInt(), key = 0xFFE9E9E4.toInt(), label = 0xFF26272A.toInt(),
+        special = 0xFF8D8F8C.toInt(), specialLabel = 0xFFF6F6F2.toInt(),
+        function = 0xFF5E6064.toInt(), functionLabel = 0xFFF6F6F2.toInt(),
+        keyword = 0xFF5A554E.toInt(), symbol = 0xFF5A5C60.toInt(),
+        brand = "RM ", brandColor = 0xFF26272A.toInt(), brandAccent = "Nimbus",
+        brandAccentColor = 0xFF2F5FA8.toInt(),
     )
     // Victor 9000: beige case, cream letter keys, brown-grey special keys.
     val VICTOR = KeyTheme(
@@ -910,6 +1005,7 @@ enum class JoystickType(val label: String, val short: String) {
     LK201_ARROWS("Arrow keys + Space", "Arrows"),
     QL_CTL2("CTL2: cursor keys + Space", "CTL2"),
     QL_CTL1("CTL1: F1-F5", "CTL1"),
+    AMSTRAD_PC("Amstrad joystick (keyboard socket)", "Joy"),
 }
 
 /**
@@ -2064,6 +2160,206 @@ object PlexusLayout {
             listOf(s("CAPS LOCK", CAPS, 2f), KeyDef("", SPACE, weight = 10f), s("LINE FEED", LINEFEED, 1.5f), KeyDef.gap(1.5f)),
         ),
         theme = Themes.PLEXUS,
+    )
+}
+
+/**
+ * RM 380Z: the keyboard sends ASCII through a latch. Keys are ASCII (letters
+ * as capitals; the machine applies SHIFT, CTRL and CAPS LOCK) or the codes below.
+ */
+object Rm380zLayout {
+    const val SHIFT = 0x100
+    const val CTRL = 0x101
+    const val CAPS = 0x102
+    const val UP = 0x110
+    const val DOWN = 0x111
+    const val RIGHT = 0x112
+    const val LEFT = 0x113
+    const val ESC = 27
+    const val TAB = 9
+    const val RETURN = 13
+    const val LINEFEED = 10
+    const val DELETE = 127
+    const val SPACE = 32
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun n(label: String, sym: String = "") = KeyDef(label, label[0].code, symbol = sym)
+
+    val layout = KeyboardLayout(
+        "RM 380Z",
+        listOf(
+            listOf(s("ESC", ESC, 1.25f), n("1", "!"), n("2", "\""), n("3", "#"), n("4", "$"), n("5", "%"), n("6", "^"), n("7", "&"),
+                n("8", "*"), n("9", "("), n("0", ")"), n("-", "_"), n("=", "+"), s("DEL", DELETE, 1.25f)),
+            listOf(s("TAB", TAB, 1.5f), n("Q"), n("W"), n("E"), n("R"), n("T"), n("Y"), n("U"), n("I"), n("O"), n("P"),
+                n("[", "{"), n("]", "}"), s("LF", LINEFEED, 1.5f)),
+            listOf(s("CTRL", CTRL, 1.75f, true), n("A"), n("S"), n("D"), n("F"), n("G"), n("H"), n("J"), n("K"), n("L"),
+                n(";", ":"), n("'", "@"), s("RETURN", RETURN, 2.25f)),
+            listOf(s("SHIFT", SHIFT, 2.25f, true), n("Z"), n("X"), n("C"), n("V"), n("B"), n("N"), n("M"),
+                n(",", "<"), n(".", ">"), n("/", "?"), n("\\", "|"), s("SHIFT", SHIFT, 1.75f, true)),
+            listOf(s("CAPS", CAPS, 1.75f), KeyDef("", SPACE, weight = 8f), s("←", LEFT), s("↑", UP), s("↓", DOWN), s("→", RIGHT)),
+        ),
+        theme = Themes.RM380Z,
+    )
+}
+
+/** Osborne 1 and Executive: keys are the keyboard matrix position, row * 8 + bit (MAME's osborne1 rows). */
+object OsborneLayout {
+    const val ESC = 0
+    const val TAB = 1
+    const val CTRL = 2
+    const val SHIFT = 4
+    const val RETURN = 5
+    const val UP = 16
+    const val LEFT = 17
+    const val SPACE = 19
+    const val RIGHT = 48
+    const val DOWN = 49
+    const val ALPHA_LOCK = 59
+    const val RESET = 64
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun k(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+
+    private fun rows(exec: Boolean) = listOf(
+        listOf(s("ESC", ESC), k("1", 8, "!"), k("2", 9, "@"), k("3", 10, "#"), k("4", 11, "$"), k("5", 12, "%"), k("6", 13, "^"),
+            k("7", 14, "&"), k("8", 15, "*"), k("9", 23, "("), k("0", 18, ")"), k("-", 50, "_"), k("=", 55, "+"), s("←", LEFT)),
+        listOf(s("TAB", TAB, 1.5f), k("Q", 24), k("W", 25), k("E", 26), k("R", 27), k("T", 28), k("Y", 29), k("U", 30),
+            k("I", 31), k("O", 22), k("P", 21), k("[", 7, "]"), k("\\", 53, "|"), s("→", RIGHT)),
+        listOf(s("CTRL", CTRL, 1.75f, true), k("A", 32), k("S", 33), k("D", 34), k("F", 35), k("G", 36), k("H", 37), k("J", 38),
+            k("K", 39), k("L", 54), k(";", 52, ":"), k("'", 6, "\""), s("RETURN", RETURN, 1.75f)),
+        listOf(s("SHIFT", SHIFT, 2.25f, true), k("Z", 40), k("X", 41), k("C", 42), k("V", 43), k("B", 44), k("N", 45), k("M", 46),
+            k(",", 47, "<"), k(".", 20, ">"), k("/", 51, "?"), s("SHIFT", SHIFT, 1.25f, true), s("↑", UP)),
+        if (exec) listOf(s("ALPHA LOCK", ALPHA_LOCK, 2f), KeyDef("", SPACE, weight = 9f), s("↓", DOWN))
+        else listOf(s("RESET", RESET, 1.5f), s("ALPHA LOCK", ALPHA_LOCK, 2f), KeyDef("", SPACE, weight = 7.5f), s("↓", DOWN)),
+    )
+
+    val layout = KeyboardLayout("Osborne 1", rows(false), theme = Themes.OSBORNE1)
+    val execLayout = KeyboardLayout("Osborne Executive", rows(true), theme = Themes.OSBEXEC)
+}
+
+/** Kaypro II: keys are ASCII (letters as capitals) or the codes below; the keyboard sends a code per key. */
+object KayproLayout {
+    const val SHIFT = 0x200
+    const val CTRL = 0x201
+    const val CAPS = 0x202
+    const val UP = 0x210
+    const val DOWN = 0x211
+    const val LEFT = 0x212
+    const val RIGHT = 0x213
+    const val ESC = 27
+    const val TAB = 9
+    const val BACKSPACE = 8
+    const val LINEFEED = 10
+    const val RETURN = 13
+    const val DELETE = 127
+    const val SPACE = 32
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun n(label: String, sym: String = "") = KeyDef(label, label[0].code, symbol = sym)
+
+    val layout = KeyboardLayout(
+        "Kaypro II",
+        listOf(
+            listOf(s("ESC", ESC), n("1", "!"), n("2", "@"), n("3", "#"), n("4", "$"), n("5", "%"), n("6", "^"), n("7", "&"),
+                n("8", "*"), n("9", "("), n("0", ")"), n("-", "_"), n("=", "+"), n("`", "~"), s("BACK SPACE", BACKSPACE, 1.5f)),
+            listOf(s("TAB", TAB, 1.5f), n("Q"), n("W"), n("E"), n("R"), n("T"), n("Y"), n("U"), n("I"), n("O"), n("P"),
+                n("[", "{"), n("]", "}"), s("LINE FEED", LINEFEED, 1.25f), s("DELETE", DELETE, 1.25f)),
+            listOf(s("CTRL", CTRL, 1.75f, true), n("A"), n("S"), n("D"), n("F"), n("G"), n("H"), n("J"), n("K"), n("L"),
+                n(";", ":"), n("'", "\""), s("RETURN", RETURN, 1.75f), n("\\", "|")),
+            listOf(s("SHIFT", SHIFT, 2.25f, true), n("Z"), n("X"), n("C"), n("V"), n("B"), n("N"), n("M"),
+                n(",", "<"), n(".", ">"), n("/", "?"), s("SHIFT", SHIFT, 1.75f, true), s("↑", UP)),
+            listOf(s("CAPS LOCK", CAPS, 2f), KeyDef("", SPACE, weight = 8.5f), s("←", LEFT), s("↓", DOWN), s("→", RIGHT)),
+        ),
+        theme = Themes.KAYPRO,
+    )
+}
+
+/** RM LINK 480Z: keys are the keyboard matrix position, row * 8 + bit. */
+object Rm480zLayout {
+    const val SHIFT = 24
+    const val REPEAT = 25
+    const val LINEFEED = 29
+    const val DELETE = 30
+    const val RETURN = 31
+    const val SPACE = 32
+    const val CTRL = 40
+    const val CAPS = 44
+    const val ESC = 47
+    const val DOWN = 49
+    const val RIGHT = 50
+    const val UP = 51
+    const val LEFT = 53
+    const val F1 = 55
+    const val F2 = 54
+    const val F3 = 48
+    const val F4 = 52
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun f(label: String, code: Int, w: Float = 1f) = KeyDef(label, code, weight = w, style = KeyDef.FUNCTION)
+    private fun k(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+
+    val layout = KeyboardLayout(
+        "RM LINK 480Z",
+        listOf(
+            listOf(s("ESC", ESC), k("1", 43, "!"), k("2", 46, "\""), k("3", 11, "#"), k("4", 14, "$"), k("5", 19, "%"), k("6", 22, "&"),
+                k("7", 35, "'"), k("8", 38, "("), k("9", 3, ")"), k("0", 6, "_"), k("-", 59, "="), k("^", 62, "~"), k("\\", 27, "|"), s("DEL", DELETE)),
+            listOf(s("CTRL", CTRL, 1.5f, true), k("Q", 42), k("W", 10), k("E", 15), k("R", 18), k("T", 23), k("Y", 34), k("U", 39),
+                k("I", 2), k("O", 7), k("P", 58), k("@", 63, "`"), k("[", 26, "{"), s("LF", LINEFEED, 1.5f)),
+            listOf(s("CAPS", CAPS, 1.75f), k("A", 45), k("S", 12), k("D", 13), k("F", 20), k("G", 21), k("H", 36), k("J", 37),
+                k("K", 4), k("L", 5), k(";", 60, "+"), k(":", 61, "*"), k("]", 28, "}"), s("RETURN", RETURN, 1.25f)),
+            listOf(s("SHIFT", SHIFT, 2f, true), k("Z", 41), k("X", 8), k("C", 9), k("V", 16), k("B", 17), k("N", 33), k("M", 0),
+                k(",", 1, "<"), k(".", 56, ">"), k("/", 57, "?"), s("SHIFT", SHIFT, 1.5f, true), s("RPT", REPEAT, 1.5f)),
+            listOf(f("F1", F1), f("F2", F2), f("F3", F3), f("F4", F4), KeyDef("", SPACE, weight = 7f),
+                s("←", LEFT), s("↑", UP), s("↓", DOWN), s("→", RIGHT)),
+        ),
+        theme = Themes.RM480Z,
+    )
+}
+
+/** RM Nimbus PC-186: keys are the keyboard's scan codes. */
+object NimbusLayout {
+    const val ESC = 0x01
+    const val BACKSPACE = 0x0E
+    const val TAB = 0x0F
+    const val RETURN = 0x1C
+    const val CTRL = 0x1D
+    const val LSHIFT = 0x2A
+    const val RSHIFT = 0x36
+    const val ALT = 0x38
+    const val SPACE = 0x39
+    const val CAPS = 0x3A
+    const val F1 = 0x3B
+    const val F6 = 0x40
+    const val UP = 0x48
+    const val LEFT = 0x4B
+    const val RIGHT = 0x4D
+    const val DOWN = 0x50
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun f(label: String, code: Int, w: Float = 1f) = KeyDef(label, code, weight = w, style = KeyDef.FUNCTION)
+    private fun k(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+
+    val layout = KeyboardLayout(
+        "RM Nimbus",
+        listOf(
+            listOf(f("F1", F1), f("F2", F1 + 1), f("F3", F1 + 2), f("F4", F1 + 3), f("F5", F1 + 4),
+                f("F6", F6), f("F7", F6 + 1), f("F8", F6 + 2), f("F9", F6 + 3), f("F10", F6 + 4)),
+            listOf(s("ESC", ESC), k("1", 0x02, "!"), k("2", 0x03, "\""), k("3", 0x04, "£"), k("4", 0x05, "$"), k("5", 0x06, "%"), k("6", 0x07, "^"),
+                k("7", 0x08, "&"), k("8", 0x09, "*"), k("9", 0x0A, "("), k("0", 0x0B, ")"), k("-", 0x0C, "_"), k("=", 0x0D, "+"), s("⌫", BACKSPACE, 1.5f)),
+            listOf(s("TAB", TAB, 1.5f), k("Q", 0x10), k("W", 0x11), k("E", 0x12), k("R", 0x13), k("T", 0x14), k("Y", 0x15), k("U", 0x16),
+                k("I", 0x17), k("O", 0x18), k("P", 0x19), k("[", 0x1A, "{"), k("]", 0x1B, "}"), s("ENTER", RETURN, 1.5f)),
+            listOf(s("CTRL", CTRL, 1.75f, true), k("A", 0x1E), k("S", 0x1F), k("D", 0x20), k("F", 0x21), k("G", 0x22), k("H", 0x23),
+                k("J", 0x24), k("K", 0x25), k("L", 0x26), k(";", 0x27, ":"), k("'", 0x28, "@"), k("#", 0x29, "~"), s("↑", UP, 1.25f)),
+            listOf(s("SHIFT", LSHIFT, 1.25f, true), k("\\", 0x2B, "|"), k("Z", 0x2C), k("X", 0x2D), k("C", 0x2E), k("V", 0x2F), k("B", 0x30),
+                k("N", 0x31), k("M", 0x32), k(",", 0x33, "<"), k(".", 0x34, ">"), k("/", 0x35, "?"), s("SHIFT", RSHIFT, 1.25f, true), s("↓", DOWN, 1.25f)),
+            listOf(s("CAPS", CAPS, 1.5f), s("ALT", ALT, 1.5f, true), KeyDef("", SPACE, weight = 8f), s("←", LEFT), s("→", RIGHT)),
+        ),
+        theme = Themes.NIMBUS,
     )
 }
 

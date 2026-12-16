@@ -21,7 +21,7 @@ struct WdDisk {
     bool dirty = false, writeProtect = false;
     // Sectors placed one by one (JV3 and other images with a sector table):
     // when there are any, they're used instead of the fixed layout.
-    struct Sec { int track, side, id, size; long offset; bool deleted; };
+    struct Sec { int track, side, id, size; long offset; bool deleted; int fm = -1; };   // fm: 1 FM, 0 MFM, -1 not known
     std::vector<Sec> secs;
     int deletedTrack = -1;                // a track whose sectors all have the deleted mark (JV1's directory)
     // Raw MFM tracks (Oric MFM_DISK): each track's bytes as they are on the
@@ -67,10 +67,12 @@ struct WdDisk {
         if (off + size + 2 <= long(data.size())) { data[size_t(off + size)] = uint8_t(c >> 8); data[size_t(off + size + 1)] = uint8_t(c); }
     }
     bool present() const { return !data.empty(); }
-    bool find(int track, int side, int sector, long& off, int& size, bool& deleted) const {
+    // fm: the controller's recording mode (1 FM, 0 MFM, -1 any); a sector
+    // recorded the other way isn't seen.
+    bool find(int track, int side, int sector, long& off, int& size, bool& deleted, int fm = -1) const {
         if (!secs.empty()) {
             for (const Sec& s : secs)
-                if (s.track == track && s.side == side && s.id == sector) { off = s.offset; size = s.size; deleted = s.deleted; return true; }
+                if (s.track == track && s.side == side && s.id == sector && (fm < 0 || s.fm < 0 || s.fm == fm)) { off = s.offset; size = s.size; deleted = s.deleted; return true; }
             return false;
         }
         off = offset(track, side, sector);
@@ -78,10 +80,31 @@ struct WdDisk {
         deleted = track == deletedTrack;
         return off >= 0;
     }
-    // the first sector ID on a track (for Read Address)
-    int firstId(int track, int side, int& size) const {
+    // The ID passing under the head at a fraction (0..1) of a turn from the index.
+    int idAt(int track, int side, double frac, int& size, int fm = -1) const {
+        std::vector<const Sec*> on;
+        for (const Sec& s : secs) if (s.track == track && s.side == side && (fm < 0 || s.fm < 0 || s.fm == fm)) on.push_back(&s);
+        if (!on.empty()) {
+            const Sec* s = on[std::min(on.size() - 1, size_t(frac * on.size()))];
+            size = s->size; return s->id;
+        }
+        if (!secs.empty()) return -1;
+        if (track >= tracks || side >= sides || sectors <= 0) return -1;
+        size = secSize;
+        return firstSector + std::min(sectors - 1, int(frac * sectors));
+    }
+    // how many sector IDs a track has (for timing Read Address)
+    int idCount(int track, int side, int fm = -1) const {
         if (!secs.empty()) {
-            for (const Sec& s : secs) if (s.track == track && s.side == side) { size = s.size; return s.id; }
+            int n = 0;
+            for (const Sec& s : secs) if (s.track == track && s.side == side && (fm < 0 || s.fm < 0 || s.fm == fm)) n++;
+            return n;
+        }
+        return (track < tracks && side < sides) ? sectors : 0;
+    }
+    int firstId(int track, int side, int& size, int fm = -1) const {
+        if (!secs.empty()) {
+            for (const Sec& s : secs) if (s.track == track && s.side == side && (fm < 0 || s.fm < 0 || s.fm == fm)) { size = s.size; return s.id; }
             return -1;
         }
         size = secSize;
@@ -101,6 +124,9 @@ public:
     WdDisk* drive = nullptr;              // the selected drive (nullptr = none)
     int side = 0;
     int headTrack = 0;
+    // the drive's last track: the head stops there (a 40-track drive's end
+    // stop is a little past 40, which some disc systems use to tell 40 from 80)
+    int maxHead = 83;
     double cyclesPerByte = 32;            // CPU cycles a byte takes (32 us double density)
     int stepCycles = 6000, settleCycles = 2000;
     bool intrq = false, drq = false;
@@ -109,6 +135,13 @@ public:
     // comes on a while after a type I command that loads the head.
     bool readyWithoutDrive = false;
     int headLoadCycles = 0;
+    // CPU cycles per turn of the disc (300 rpm at 1 MHz by default)
+    int indexCycles = 200000;
+    // Recording mode the controller is set to, for discs that say how each sector
+    // was recorded: 1 FM (single density), 0 MFM, -1 not modelled.
+    int fm = -1;
+    // Read Address gives the ID under the head as the disc turns (else always the first)
+    bool rotatingIds = false;
     uint8_t status = 0, track = 0, sector = 1, data = 0, cmd = 0;
 
     void reset() { status = 0x24 & ~0x20; track = 0; sector = 1; data = 0; intrq = drq = false; phase = 0; timer = 0; headTrack = 0; }
@@ -123,7 +156,7 @@ public:
                     if (headTrack == 0 && (drive || !readyWithoutDrive)) s |= 0x04;
                     if (headLoadCycles) s = uint8_t((s & ~0x20) | ((hld && indexClock - hldStart >= uint64_t(headLoadCycles)) ? 0x20 : 0));
                     if (drive && drive->present()) {
-                        if (indexClock % 200000 < 4000) s |= 0x02;          // the index hole, five times a second
+                        if (indexClock % uint64_t(indexCycles) < uint64_t(indexCycles / 50)) s |= 0x02;   // the index hole, once a turn
                         if (drive->writeProtect) s |= 0x40;
                     }
                 }
@@ -194,9 +227,10 @@ private:
 
     void command(uint8_t v) {
         if ((v & 0xF0) == 0xD0) {                                   // force interrupt
+            // busy: the stopped command's status stays (type I only when idle)
+            if (!(status & 1)) type1 = true;
             phase = 0; drq = false;
             status &= ~0x03;
-            type1 = true;
             if (v & 0x0F) intrq = true;
             return;
         }
@@ -218,7 +252,7 @@ private:
                 case 2: steps = stepDir = 1; if (v & 0x10) track = uint8_t(track + 1); break;
                 default: steps = stepDir = -1; if (v & 0x10) track = uint8_t(track - 1); break;
             }
-            headTrack = std::max(0, std::min(83, headTrack + steps));
+            headTrack = std::max(0, std::min(maxHead, headTrack + steps));
             phase = PH_TYPE1;
             timer = settleCycles + std::abs(steps) * stepCycles;
             return;
@@ -239,7 +273,7 @@ private:
     long sectorOffset() {
         if (!drive || !drive->present() || track != headTrack) return -1;
         long o; int sz; bool del;
-        if (!drive->find(headTrack, side, sector, o, sz, del)) return -1;
+        if (!drive->find(headTrack, side, sector, o, sz, del, fm)) return -1;
         curSize = sz; curDeleted = del;
         return o;
     }
@@ -270,7 +304,9 @@ private:
                 buf.clear(); pos = 0;
                 if (cmd & 0x10) {                                   // multiple sectors: on to the next
                     sector++;
-                    if (sectorOffset() < 0) { finish(0x10); return; }
+                    // past the last sector the chip searches for five turns before giving up
+                    // (time for a DMA controller's terminal count to stop it cleanly)
+                    if (sectorOffset() < 0) { timer += indexCycles * 5; return; }
                     timer += cyclesPerByte * 40;
                     return;
                 }
@@ -298,7 +334,9 @@ private:
                 buf.clear(); pos = 0;
                 if (cmd & 0x10) {
                     sector++;
-                    if (sectorOffset() < 0) { finish(0x10); return; }
+                    // as when reading: past the last sector the chip searches for five
+                    // turns, time for the program to stop it with a force interrupt
+                    if (sectorOffset() < 0) { timer += indexCycles * 5; return; }
                     timer += cyclesPerByte * 40;
                     return;
                 }
@@ -308,12 +346,25 @@ private:
             case PH_ADDR: {
                 if (!drive || !drive->present()) { finish(0x10); return; }
                 if (buf.empty() && pos == 0) {
-                    int sz = 256;
-                    int id = drive->firstId(headTrack, side, sz);
+                    int sz = 256, id;
+                    long wait = 0;
+                    if (rotatingIds) {
+                        // the next ID to come under the head: the chip waits for it, so
+                        // Read Addresses one after another see the sectors in turn
+                        int n = drive->idCount(headTrack, side, fm);
+                        if (n <= 0) { finish(0x10); return; }
+                        double frac = double(indexClock % uint64_t(indexCycles)) / indexCycles;
+                        int k = int(frac * n) + 1;
+                        double at = double(k) / n;
+                        if (k >= n) k = 0;
+                        wait = long((at - frac) * indexCycles);
+                        id = drive->idAt(headTrack, side, (k + 0.5) / n, sz, fm);
+                    } else id = drive->firstId(headTrack, side, sz, fm);
                     if (id < 0) { finish(0x10); return; }
                     int sizeCode = sz == 128 ? 0 : sz == 256 ? 1 : sz == 512 ? 2 : 3;
                     buf = {uint8_t(headTrack), uint8_t(side), uint8_t(id), uint8_t(sizeCode), 0, 0};
                     pos = 0;
+                    if (wait > 0) { timer += wait; return; }
                 }
                 if (waitCpu()) return;
                 if (pos < buf.size()) { data = buf[pos++]; drq = true; status |= 0x02; timer += cyclesPerByte; return; }

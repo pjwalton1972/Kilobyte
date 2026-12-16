@@ -121,7 +121,7 @@ class FileBrowser(
     /** Storage volumes (internal storage, SD cards, USB) with their names. */
     private fun volumes(): List<Pair<String, File>> {
         // Play edition: only Kilobyte's own folder
-        if (BuildConfig.PLAY) return listOf("Kilobyte" to Storage.root)
+        if (BuildConfig.PLAY) return listOf(Product.NAME to Storage.root)
         val out = ArrayList<Pair<String, File>>()
         try {
             val sm = activity.getSystemService(StorageManager::class.java)
@@ -850,7 +850,7 @@ class FileBrowser(
                     val log = File(Storage.root, "boxart-error.txt")
                     log.parentFile?.mkdirs()
                     log.writeText("${java.util.Date()}\n${android.util.Log.getStackTraceString(e)}")
-                    error += " (details in KilobyteDuo/boxart-error.txt)"
+                    error += " (details in ${Product.FOLDER}/boxart-error.txt)"
                 } catch (_: Exception) {
                 }
             }

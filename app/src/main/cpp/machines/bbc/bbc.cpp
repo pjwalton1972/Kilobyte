@@ -37,9 +37,140 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
     m += 0x4000;
     for (int i = 0; i < 4; i++, m += 0x4000)                  // network ROMs
         if (len >= m + 0x4000) netRom[i].assign(roms + m, roms + m + 0x4000);
+    if (len >= m + 0x800) tube.setRom(std::vector<uint8_t>(roms + m, roms + m + 0x800));   // Tube OS
+    m += 0x800;
+    if (len >= m + 0x4000) {                                  // the B+'s MOS 2.00
+        memcpy(mosBplus, roms + m, 0x4000);
+        hasBplus = mosBplus[0x3FFC] || mosBplus[0x3FFD];      // (not a blank)
+    }
+    m += 0x4000;
+    if (len >= m + 0x10000) {                                 // the Master Compact's MOS 5.10: MOS, ADFS, BASIC, UTILS
+        memcpy(mos510, roms + m, 0x4000);
+        for (int b = 13; b < 16; b++) compactRom[b].assign(roms + m + (b - 12) * 0x4000, roms + m + (b - 11) * 0x4000);
+        hasCompact = mos510[0x3FFC] || mos510[0x3FFD];
+    }
+    m += 0x10000;
+    if (len >= m + 0x8000) tube.setPandora(std::vector<uint8_t>(roms + m, roms + m + 0x8000));   // the 32016's Pandora
+    m += 0x8000;
+    if (len >= m + 0x4000) {                                  // the Business Computer's MOS 2.00
+        memcpy(mosAbc, roms + m, 0x4000);
+        hasAcw = (mosAbc[0x3FFC] || mosAbc[0x3FFD]) && tube.hasPandora();
+    }
+    m += 0x4000;
+    if (len >= m + 0x1000) tube.setZ80Rom(std::vector<uint8_t>(roms + m, roms + m + 0x1000));   // the Z80 Second Processor's ROM
+    m += 0x1000;
+    // The Torch Z80: its board's ROM, then MCP for the B, the B+ and the Master.
+    auto blank = [](const std::vector<uint8_t>& v) { for (uint8_t x : v) if (x && x != 0xFF) return false; return true; };
+    if (len >= m + 0x2000) { std::vector<uint8_t> r(roms + m, roms + m + 0x2000); if (!blank(r)) torch.setRom(r); }
+    m += 0x2000;
+    for (auto* v : {&mcpB, &mcpBplus, &mcpMaster}) {
+        if (len >= m + 0x4000) { v->assign(roms + m, roms + m + 0x4000); if (blank(*v)) v->clear(); }
+        m += 0x4000;
+    }
+    if (len >= m + 0x2000) {                                  // SJ Research's ZNOS: 8K, twice over in its bank
+        znos.assign(roms + m, roms + m + 0x2000);
+        if (blank(znos)) znos.clear(); else znos.insert(znos.end(), roms + m, roms + m + 0x2000);
+    }
+    m += 0x2000;
+    if (len >= m + 0x4000) tube.set80186Rom(std::vector<uint8_t>(roms + m, roms + m + 0x4000));   // the 80186's BIOS
+    m += 0x4000;
+    if (len >= m + 0x4000) { ats.assign(roms + m, roms + m + 0x4000); if (blank(ats)) ats.clear(); }   // the Teletext System ROM
+    m += 0x4000;
+    if (len >= m + 0x4000) { dfs8271.assign(roms + m, roms + m + 0x4000); if (blank(dfs8271)) dfs8271.clear(); }   // the 8271's DFS
+    m += 0x4000;
+    if (len >= m + 0x1000) tube.setTurboRom(std::vector<uint8_t>(roms + m, roms + m + 0x1000));   // the 65C102's Tube OS
+    m += 0x1000;
+    if (len >= m + 0x4000) tube.setArmRom(std::vector<uint8_t>(roms + m, roms + m + 0x4000));   // the ARM Evaluation System
+    fdc8271.image = &disc;
+    fdc8271.sector = [this](int drive, int t, int h, int s) {
+        if (drive || disc.empty() || discAdfs || t >= 80 || s >= 10 || (h && !discDouble)) return -1;
+        return sectorOffset(t, h, s);
+    };
+    fdc8271.ready = [this](int drive) { return drive == 0 && !disc.empty(); };
+    fdc8271.written = [this] { discModified = !discFromImd; };
     scsi.disc = &hd;
+    // The Compact's settings as MOS 5.10 sets them after "Options reset" (the rest erased).
+    static const uint8_t EEPROM_DEFAULT[19] = {0x00, 0xFE, 0x00, 0xEB, 0x00, 0xED, 0xFF, 0xFF, 0x00, 0x00, 0xF7, 0xE3, 0x20, 0x08, 0x0A, 0x2C, 0x80, 0x00, 0x03};
+    memset(eeprom, 0xFF, sizeof eeprom);
+    memcpy(eeprom, EEPROM_DEFAULT, sizeof EEPROM_DEFAULT);
+    eeprom[127] = 0x30;
     memset(fb, 0, sizeof fb);
     powerOn();
+}
+
+// An ImageDisk image with 256-byte sectors: its sectors in order of
+// cylinder, then head, then sector number; kind becomes the raw format's
+// extension (ssd/dsd for 10 sectors a track, adf/adl for 16).
+bool Bbc::imdToRaw(const uint8_t* d, size_t n, std::vector<uint8_t>& out, std::string& kind) {
+    if (n < 4 || memcmp(d, "IMD ", 4)) return false;
+    size_t p = 0;
+    while (p < n && d[p] != 0x1A) p++;
+    p++;
+    struct Trk { int spt; std::vector<uint8_t> data; };
+    std::vector<Trk> trk(2 * 84);
+    int cyls = 0, heads = 1, spt = 0;
+    while (p + 5 <= n) {
+        int cyl = d[p + 1], head = d[p + 2], ns = d[p + 3], sz = d[p + 4];
+        p += 5;
+        if (sz != 1 || cyl >= 84 || p + ns > n) return false;
+        const uint8_t* map = d + p;
+        p += ns;
+        if (head & 0x80) p += ns;
+        if (head & 0x40) p += ns;
+        int h = head & 1;
+        Trk& t = trk[cyl * 2 + h];
+        t.spt = ns;
+        t.data.assign(size_t(ns) * 256, 0);
+        int lo = 255;
+        for (int i = 0; i < ns; i++) lo = map[i] < lo ? map[i] : lo;
+        for (int i = 0; i < ns; i++) {
+            if (p >= n) return false;
+            uint8_t type = d[p++];
+            int s = map[i] - lo;
+            if (type == 0) continue;
+            bool whole = type & 1;
+            if (p + (whole ? 256 : 1) > n) return false;
+            if (s >= 0 && s < ns) {
+                if (whole) memcpy(&t.data[size_t(s) * 256], d + p, 256);
+                else memset(&t.data[size_t(s) * 256], d[p], 256);
+            }
+            p += whole ? 256 : 1;
+        }
+        cyls = cyl + 1 > cyls ? cyl + 1 : cyls;
+        if (h) heads = 2;
+        spt = ns > spt ? ns : spt;
+    }
+    if (!cyls || (spt != 10 && spt != 16)) return false;
+    out.clear();
+    for (int c = 0; c < cyls; c++)
+        for (int h = 0; h < heads; h++) {
+            Trk& t = trk[c * 2 + h];
+            t.data.resize(size_t(spt) * 256, 0);
+            out.insert(out.end(), t.data.begin(), t.data.end());
+        }
+    kind = spt == 16 ? (heads == 2 ? "adl" : "adf") : (heads == 2 ? "dsd" : "ssd");
+    return true;
+}
+
+// The second processor fitted: the one asked for, if its ROM is here and the
+// model has a Tube; the Workstation's own 32016 always.
+void Bbc::applyCopro() {
+    int c = acw ? 2 : torchModel ? 4 : compact ? 0 : userCopro;
+    if (c == 1 && !tube.has6502()) c = 0;
+    if (c == 2 && !tube.hasPandora()) c = 0;
+    if (c == 3 && !tube.hasZ80()) c = 0;
+    if (c == 4 && !hasTorch()) c = 0;
+    if (c == 5 && !tube.has80186()) c = 0;
+    if (c == 6 && !tube.has6502()) c = 0;
+    if (c == 7 && !tube.hasArm()) c = 0;
+    if (c < 1 || c > 7) c = 0;
+    copro = c;
+    torchOn = c == 4;
+    tubeOn = c != 0 && !torchOn;
+    tube.setKind(c == 2 ? Tube::CPU32016 : c == 3 ? Tube::CPUZ80 : c == 5 ? Tube::CPU80186 : c == 7 ? Tube::CPUARM : Tube::CPU6502);
+    tube.set32016(acw ? 0x400000 : 0x100000, acw ? 8 : 6);
+    tube.set6502Mhz(c == 6 ? 4 : 3);      // the Master Turbo: a 65C102 at 4 MHz, with its own Tube OS when it's here
+    tube.useTurboRom(c == 6);
 }
 
 // Joining or leaving the network.
@@ -49,22 +180,40 @@ void Bbc::econetPower() {
 }
 
 void Bbc::powerOn() {
+    ttx.reset();
+    tube.clearRam();                      // (the 32016's RAM: Pandora fills it again)
     memset(ram, 0, sizeof ram);
     memset(lynne, 0, sizeof lynne); memset(andy, 0, sizeof andy); memset(hazel, 0, sizeof hazel);
     memset(swram, 0, sizeof swram);
+    m5000.reset();
+    for (int b = 0; b < 16; b++)                 // ROM images loaded into sideways RAM
+        if (!swImage[b].empty() && swBank(b) >= 0) memcpy(swram[swBank(b)], swImage[b].data(), 0x4000);
+    memset(bpRam, 0, sizeof bpRam);
+    i2c = I2c();
     memcpy(cmos, cmosDefault, sizeof cmos);
     if (econetStation) {
         // The Master keeps its station number and file server in CMOS RAM.
         cmos[14] = econetStation; cmos[15] = 254; cmos[16] = 0;
+        // The Compact keeps the same settings in its EEPROM, from byte 0 (the Master's 14).
+        eeprom[0] = econetStation; eeprom[1] = 254; eeprom[2] = 0;
+    }
+    if (torchOn && master) cmos[19] = uint8_t((cmos[19] & 0x0F) | 0x30);   // MCP (bank 3) as the language (location 5)
+    if (acw) {
+        // The Workstation's filing system is ADFS (its floppy too), and it
+        // starts Panos from the Winchester as it powers on.
+        if (hd.present()) { bootShift = true; shiftFrames = 100; }
     }
     reset();
 }
 
 void Bbc::reset() {
+    ttx.reset();
+    fdc8271.reset();
     sysVia.reset(); userVia.reset();
     sysVia.inB = 0xFF; userVia.inA = userVia.inB = 0xFF;
     ic32 = 0xFF;
     romSel = 0;
+    bpShadow = 0;
     acccon = 0;
     cmosCe = cmosAs = cmosDs = false;
     memset(crtc, 0, sizeof crtc);
@@ -84,36 +233,74 @@ void Bbc::reset() {
     scsi.reset();
     adlc.reset();
     econetNmiOn = false;
+    if (tubeOn) tube.reset();             // BREAK resets the Tube and the second processor
+    if (torchOn) torch.reset();
     cpu.cmos = master;
     cpu.rockwell = false;
     cpu.reset();
     cpu.exact = true;
 }
 
+int Bbc::swBank(int b) const {
+    if (master) return b >= 4 && b <= 7 ? b - 4 : -1;
+    if (model == MODEL_BPLUS128) return bpSwram(b);
+    return swOn && !acw && b >= 4 && b <= 7 ? b - 4 : -1;
+}
+
 void Bbc::setOption(int id, int value) {
+    if (id == OPT_SIDEWAYS_RAM && (value != 0) != swOn) { swOn = value != 0; powerOn(); }
+    if (id == OPT_MUSIC5000 && (value != 0) != m5000.fitted && !compact) { m5000.fitted = value != 0; m5000.reset(); }
+    if (id == OPT_FDC_8271 && (value != 0) != want8271) { want8271 = value != 0; powerOn(); }
+    if (id == OPT_ROM_SOCKET) nextSocket = value >= 0 && value < 16 ? value : -1;
     if (id == OPT_FAST_LOAD) fastTape = value != 0;
     if (id == OPT_ECONET) {
         uint8_t s = uint8_t(value < 0 || value > 254 ? 0 : value);
         if (s != econetStation) { econetStation = s; econetPower(); powerOn(); }
     }
+    if (id == OPT_SECOND_PROCESSOR) {
+        int was = copro;
+        userCopro = value;
+        applyCopro();
+        if (copro != was) powerOn();
+    }
+    if (id == OPT_TELETEXT && (value != 0) != ttx.fitted && !compact) {
+        ttx.fitted = value != 0;
+        ttx.reset();
+        powerOn();
+    }
     if (id == OPT_ECONET_ROM && value != econetRomKind) { econetRomKind = value; if (econetStation) powerOn(); }
     if (id == OPT_MODEL) {
-        bool m = value == MODEL_MASTER && hasMaster;
-        if (m != master) { master = m; powerOn(); }
+        int want = value == MODEL_MASTER && hasMaster ? MODEL_MASTER : value == MODEL_A ? MODEL_A
+                 : (value == MODEL_BPLUS || value == MODEL_BPLUS128) && hasBplus ? value
+                 : value == MODEL_COMPACT && hasCompact ? MODEL_COMPACT
+                 : value == MODEL_ACW && hasAcw ? MODEL_ACW
+                 : value == MODEL_TORCH && hasTorch() ? MODEL_TORCH : MODEL_B;
+        if (want != model) {
+            setModel(want);
+            applyCopro();
+            powerOn();
+        }
     }
 }
 
 int Bbc::getOption(int id) const {
     switch (id) {
         case OPT_FAST_LOAD: return fastTape ? 1 : 0;
-        case OPT_MODEL: return master ? MODEL_MASTER : MODEL_B;
+        case OPT_MODEL: return model;
+        case OPT_TELETEXT: return compact ? -1 : ttx.fitted ? 1 : 0;
         case OPT_DISK_LOADED: return disc.empty() ? 0 : 1;
         case OPT_DISK_MODIFIED: return discModified ? 1 : 0;
-        case OPT_DRIVE_BUSY: return motorOn ? 1 : 0;
+        case OPT_DRIVE_BUSY: return motorOn || (on8271() && fdc8271.busy()) ? 1 : 0;
         case OPT_TAPE_MODIFIED: return tapeDirty ? 1 : 0;
         case OPT_HD_MODIFIED: return hd.dirty ? 1 : 0;
         case OPT_ECONET: return econetStation;
         case OPT_ECONET_ROM: return econetRomKind;
+        case OPT_SECOND_PROCESSOR: return (tube.has6502() || tube.hasPandora() || tube.hasZ80() || hasTorch() || tube.has80186() || tube.hasArm()) && !compact && !acw && !torchModel ? copro : -1;
+        case OPT_SECOND_PROCESSORS: return compact || acw || torchModel ? 0 : (tube.has6502() ? 1 : 0) | (tube.hasPandora() ? 2 : 0) | (tube.hasZ80() ? 4 : 0) | (hasTorch() ? 8 : 0) | (tube.has80186() ? 16 : 0) | (tube.has6502() ? 32 : 0) | (tube.hasArm() ? 64 : 0);
+        case OPT_SIDEWAYS_RAM: return master || model == MODEL_BPLUS128 || acw ? -1 : swOn ? 1 : 0;
+        case OPT_ROM_SOCKET: return nextSocket;
+        case OPT_MUSIC5000: return compact ? -1 : m5000.fitted ? 1 : 0;
+        case OPT_FDC_8271: return dfs8271.empty() || master || bplus || acw ? -1 : want8271 ? 1 : 0;
         case OPT_LEDS: return (motor ? 1 : 0) | ((ic32 & 0x40) ? 0 : 2) | ((ic32 & 0x80) ? 0 : 4);
         default: return 0;
     }
@@ -140,22 +327,42 @@ bool Bbc::keyDown(int row, int col) const {
 
 uint8_t Bbc::memRead(uint16_t a) {
     if (master) return masterRead(a);
-    if (a < 0x8000) return ram[a];
+    if (a < 0x8000) return (bplus && a >= 0x3000 && bpShadowCpu()) ? lynne[a - 0x3000] : ram[a & ramMask];
     if (a < 0xC000) {
-        const auto& r = romSlot[romSel & 15];
-        if ((romSel & 15) == SLOT_DFS && !dfsFitted) return 0xFF;
-        if ((romSel & 15) == SLOT_ADFS && !hd.present()) return 0xFF;
-        if ((romSel & 15) == 12) { if (auto* n = econetRom()) return (*n)[a & 0x3FFF]; }
+        if (bplus) {
+            if ((romSel & 0x80) && a < 0xB000) return bpRam[a - 0x8000];
+        }
+        int slot = romSel & 15;
+        if (int sw = swBank(slot); sw >= 0) return swram[sw][a & 0x3FFF];
+        if (!userRom[slot].empty()) return userRom[slot][a & 0x3FFF];
+        if (acw && (slot == SLOT_ADFS || slot == SLOT_DFS)) slot ^= SLOT_ADFS ^ SLOT_DFS;   // (the Workstation's ADFS comes first)
+        if (torchOn) { if (slot == 15) return mcp()[a & 0x3FFF]; if (slot == 11) slot = 15; }   // (MCP must come first: BASIC moves to 11)
+        if (znosOn() && slot == (adfsFitted() ? 10 : 13)) return znos[a & 0x3FFF];   // (above NFS, which passes unknown commands on)
+        if (slot == 0 && atsOn()) return ats[a & 0x3FFF];
+        const auto& r = romSlot[slot];
+        if (slot == SLOT_DFS && !dfsFitted) return 0xFF;
+        if (slot == SLOT_DFS && on8271()) return dfs8271[a & 0x3FFF];
+        if (slot == SLOT_ADFS && !adfsFitted()) return 0xFF;   // (fitted for a Winchester or an ADFS floppy)
+        if (slot == 12) { if (auto* n = econetRom()) return (*n)[a & 0x3FFF]; }
         return r.empty() ? 0xFF : r[a & 0x3FFF];
     }
-    if (a < 0xFC00 || a >= 0xFF00) return os[a & 0x3FFF];
+    if (a < 0xFC00 || a >= 0xFF00) return bplus ? (acw ? mosAbc : mosBplus)[a & 0x3FFF] : os[a & 0x3FFF];
     if (a < 0xFE00) return fredRead(a);
     return sheilaRead(a);
 }
 
 void Bbc::memWrite(uint16_t a, uint8_t v) {
     if (master) { masterWrite(a, v); return; }
-    if (a < 0x8000) { ram[a] = v; return; }
+    if (a < 0x8000) {
+        if (bplus && a >= 0x3000 && bpShadowCpu()) lynne[a - 0x3000] = v;
+        else ram[a & ramMask] = v;
+        return;
+    }
+    if (a < 0xC000) {
+        if (bplus && (romSel & 0x80) && a < 0xB000) { bpRam[a - 0x8000] = v; return; }
+        if (int sw = swBank(romSel & 15); sw >= 0) swram[sw][a & 0x3FFF] = v;
+        return;
+    }
     if (a >= 0xFE00 && a < 0xFF00) sheilaWrite(a, v);
     else if (a >= 0xFC00 && a < 0xFE00) fredWrite(a, v);
 }
@@ -168,11 +375,21 @@ uint8_t Bbc::masterRead(uint16_t a) {
         if (a < 0x9000 && (romSel & 0x80)) return andy[a & 0xFFF];
         int b = romSel & 15;
         if (b >= 4 && b <= 7) return swram[b - 4][a & 0x3FFF];
+        if (!userRom[b].empty()) return userRom[b][a & 0x3FFF];
+        if (compact) {
+            // Its Econet module's network ROM goes in bank 8, as on the Master.
+            if (b == 8) { if (auto* n = econetRom()) return (*n)[a & 0x3FFF]; }
+            const auto& r = b >= 8 ? compactRom[b] : masterRom[b];
+            return r.empty() ? 0xFF : r[a & 0x3FFF];
+        }
         if (b == 8) { if (auto* n = econetRom()) return (*n)[a & 0x3FFF]; }
+        if (b == 3 && torchOn) return mcp()[a & 0x3FFF];
+        if (b == 2 && znosOn()) return znos[a & 0x3FFF];
+        if (b == 0 && atsOn()) return ats[a & 0x3FFF];
         return masterRom[b].empty() ? 0xFF : masterRom[b][a & 0x3FFF];
     }
     if (a < 0xE000 && (acccon & 8)) return hazel[a & 0x1FFF];
-    if (a < 0xFC00 || a >= 0xFF00) return mos320[a & 0x3FFF];
+    if (a < 0xFC00 || a >= 0xFF00) return compact ? mos510[a & 0x3FFF] : mos320[a & 0x3FFF];
     if (a < 0xFE00) return fredRead(a);
     return sheilaRead(a);
 }
@@ -194,11 +411,16 @@ void Bbc::masterWrite(uint16_t a, uint8_t v) {
 // FRED (&FC00-&FCFF) and JIM (&FD00-&FDFF): the 1 MHz bus.
 uint8_t Bbc::fredRead(uint16_t a) {
     if (a >= 0xFC40 && a < 0xFC44) return scsi.read(a & 3);
+    if (a >= 0xFC10 && a < 0xFC14 && ttx.fitted) return ttx.read(a & 3);
+    if (m5000.selected()) { if (a == 0xFCFF) return m5000.page; if (a >= 0xFD00) return m5000.read(a); }
     return 0xFF;
 }
 
 void Bbc::fredWrite(uint16_t a, uint8_t v) {
     if (a >= 0xFC40 && a < 0xFC44) scsi.write(a & 3, v);
+    if (a >= 0xFC10 && a < 0xFC14) ttx.write(a & 3, v);
+    if (a == 0xFCFF) m5000.writePage(v);
+    else if (a >= 0xFD00) m5000.write(a, v);
 }
 
 int Bbc::attachHardDiskFile(const std::string& path) {
@@ -280,11 +502,23 @@ void Bbc::write(uint16_t a, uint8_t v) {
 }
 
 uint8_t Bbc::sheilaRead(uint16_t a) {
+#ifdef TUBE_TRACE
+    if (tubeOn && a >= 0xFEE0 && (a & 7) == 5) fprintf(stderr, "@%u PC %04X ", unsigned(cycles), cpu.PC);
+#endif
+    if (tubeOn && a >= 0xFEE0) return tube.hostRead(a & 7);
+    if (torchOn && a >= 0xFEE0) return torch.hostRead(a & 31);
     if (econetStation) {
         if (a >= 0xFEA0 && a < 0xFEC0) return adlc.read(a & 3);
         uint16_t off = master ? 0xFE38 : 0xFE18, on = master ? 0xFE3C : 0xFE20;
-        if ((a & ~3) == off) { econetNmiOn = false; return econetStation; }
+        if ((a & ~3) == off) {
+#ifdef TUBE_TRACE
+            fprintf(stderr, "INTOFF@%04X ", cpu.PC);
+#endif
+            econetNmiOn = false; return econetStation; }
         if ((a & ~3) == on) {
+#ifdef TUBE_TRACE
+            fprintf(stderr, "INTON@%04X ", cpu.PC);
+#endif
             if (!econetNmiOn) { econetNmiOn = true; if (adlc.irq()) cpu.nmi(); }
             if (master) return 0xFE;
         }
@@ -322,7 +556,7 @@ uint8_t Bbc::sheilaRead(uint16_t a) {
             return 0xFE;
         case 0x40: updateSlowBus(); return sysVia.read(a & 15);
         case 0x60: return userVia.read(a & 15);
-        case 0x80: return (a & 4) ? fdcRead(a & 3) : 0xFE;
+        case 0x80: if (on8271()) return fdc8271.read(a & 7); return (a & 4) ? fdcRead(a & 3) : 0xFE;
         case 0xC0:
             switch (a & 3) {
                 case 0: return adcStatus;
@@ -335,6 +569,11 @@ uint8_t Bbc::sheilaRead(uint16_t a) {
 }
 
 void Bbc::sheilaWrite(uint16_t a, uint8_t v) {
+#ifdef TUBE_TRACE
+    if (tubeOn && a >= 0xFEE0) fprintf(stderr, "@%u PC %04X SP %02X I%d ", unsigned(cycles), cpu.PC, cpu.S, (cpu.P & 4) ? 1 : 0);
+#endif
+    if (tubeOn && a >= 0xFEE0) { tube.hostWrite(a & 7, v); return; }
+    if (torchOn && a >= 0xFEE0) { torch.hostWrite(a & 31, v); return; }
     if (econetStation) {
         if (a >= 0xFEA0 && a < 0xFEC0) { adlc.write(a & 3, v); return; }
         if ((a & ~3) == (master ? 0xFE38 : 0xFE18)) econetNmiOn = false;
@@ -398,13 +637,22 @@ void Bbc::sheilaWrite(uint16_t a, uint8_t v) {
             }
             return;
         case 0x20:
-            if (a & 0x10) romSel = v & 15;               // ROMSEL (&FE30)
+            if (a & 0x10) {
+                if (bplus && (a & 4)) bpShadow = v;          // the B+'s shadow RAM (&FE34)
+                else romSel = bplus ? (v & 0x8F) : (v & 15);  // ROMSEL (&FE30); the B+'s bit 7: its RAM at &8000
+            }
             else if (!(a & 1)) ulaCtrl = v;
             else ulaPal[v >> 4] = (v & 0x0F) ^ 7;
             return;
         case 0x40: sysVia.write(a & 15, v); sysViaWritten(a & 15); return;
-        case 0x60: userVia.write(a & 15, v); return;
+        case 0x60:
+            userVia.write(a & 15, v);
+            // The parallel printer on port A: a byte written with the handshake
+            // (register 1) is printed, and the printer's ACK comes back on CA1.
+            if ((a & 15) == 1 && printer) { printer(v); userVia.flagCA1(); }
+            return;
         case 0x80:
+            if (on8271()) { fdc8271.write(a & 7, v); return; }
             if (a & 4) fdcWrite(a & 3, v);
             else {
                 fdcCtrl = v;
@@ -434,9 +682,11 @@ void Bbc::sysViaWritten(int reg) {
         if (pb & 8) ic32 |= 1 << (pb & 7); else ic32 &= ~(1 << (pb & 7));
         updateSlowBus();
         if ((old & 1) && !(ic32 & 1)) snWrite(sysVia.inA);    // sound chip write enable
-        if (master) { cmosUpdate(); updateSlowBus(); }
+        if (compact) i2cUpdate();
+        else if (master) cmosUpdate();
+        if (master) updateSlowBus();
     } else if (reg == 1 || reg == 3 || reg == 15) {
-        if (master) cmosUpdate();
+        if (master && !compact) cmosUpdate();
         updateSlowBus();
     }
 }
@@ -449,7 +699,7 @@ void Bbc::updateSlowBus() {
         if (!(col < (master ? 13 : 10) && keyDown(row, col))) sdb &= 0x7F;
     }
     // Master: the clock chip drives the slow bus while it's being read.
-    if (master && cmosCe && cmosDs && (ic32 & 2)) sdb = cmosRead(cmosAddr);
+    if (master && !compact && cmosCe && cmosDs && (ic32 & 2)) sdb = cmosRead(cmosAddr);
     sysVia.inA = sdb;
     // CA2: any key (rows 1-7) down, in all columns when scanning, else the selected one.
     bool any = false;
@@ -460,7 +710,55 @@ void Bbc::updateSlowBus() {
     }
     sysVia.setCA2(any);
     // Port B: joystick fire buttons (low = pressed), speech not fitted.
+    if (compact) {
+        // PB4: the EEPROM's data line (open collector: low if either end pulls it low); PB5 its clock.
+        sysVia.inB = uint8_t(0xCF | ((i2c.sda && i2c.out) ? 0x10 : 0));
+        // The joystick on the user port: PB0 fire, PB1 left, PB2 down, PB3 up, PB4 right, low when pressed.
+        userVia.inB = uint8_t(0xFF & ~(((joy & JOY_FIRE) ? 1 : 0) | ((joy & JOY_LEFT) ? 2 : 0) | ((joy & JOY_DOWN) ? 4 : 0) |
+                                       ((joy & JOY_UP) ? 8 : 0) | ((joy & JOY_RIGHT) ? 16 : 0)));
+        return;
+    }
     sysVia.inB = (joy & JOY_FIRE) ? 0xEF : 0xFF;
+}
+
+// The Compact's PCD8572: 128 bytes of EEPROM at I2C address &A0. The MOS
+// drives the clock and data lines through PB5 and PB4 (a line is high when
+// both ends let it go); the EEPROM answers on the data line.
+void Bbc::i2cUpdate() {
+    uint8_t pb = (sysVia.orb & sysVia.ddrb) | (~sysVia.ddrb & 0xFF);
+    bool scl = pb & 0x20, sda = pb & 0x10;
+    bool line = sda && i2c.out;
+    enum { IDLE, ADDR, WORD, DATA };
+    if (scl && i2c.scl && i2c.sda != sda) {
+        if (!sda) { i2c.state = ADDR; i2c.bits = 0; i2c.shift = 0; i2c.out = true; }    // start
+        else { i2c.state = IDLE; i2c.out = true; }                                     // stop
+    } else if (scl && !i2c.scl && i2c.state != IDLE) {
+        // A clock rising: the next bit, or the 9th (the acknowledge)
+        if (i2c.bits < 8) {
+            if (!i2c.reading || i2c.state != DATA) i2c.shift = uint8_t(i2c.shift << 1 | (line ? 1 : 0));
+            i2c.bits++;
+        } else {
+            if (i2c.reading && i2c.state == DATA && line) i2c.state = IDLE;            // the computer's "no more"
+            i2c.bits = 0;
+        }
+    } else if (!scl && i2c.scl && i2c.state != IDLE) {
+        // A clock falling: the EEPROM sets the data line for the next bit
+        if (i2c.bits == 8) {
+            // all eight bits in: act on the byte, and acknowledge it
+            if (i2c.state == ADDR) {
+                if ((i2c.shift & 0xFE) != 0xA0) { i2c.state = IDLE; i2c.out = true; }
+                else { i2c.reading = i2c.shift & 1; i2c.state = i2c.reading ? DATA : WORD; i2c.out = false; }
+            } else if (i2c.state == WORD) { i2c.addr = i2c.shift & 0x7F; i2c.state = DATA; i2c.out = false; }
+            else if (!i2c.reading) { eeprom[i2c.addr] = i2c.shift; i2c.addr = (i2c.addr + 1) & 0x7F; i2c.out = false; }
+            else i2c.out = true;                                                        // (reading: the computer acknowledges)
+        } else if (i2c.reading && i2c.state == DATA) {
+            if (i2c.bits == 0) i2c.shift = eeprom[i2c.addr];
+            i2c.out = (i2c.shift >> (7 - i2c.bits)) & 1;
+            if (i2c.bits == 7) i2c.addr = (i2c.addr + 1) & 0x7F;
+        } else i2c.out = true;
+        if (i2c.bits == 0 && !i2c.reading) i2c.shift = 0;
+    }
+    i2c.scl = scl; i2c.sda = sda;
 }
 
 // ---------------------------------------------------------------- timing
@@ -477,15 +775,27 @@ void Bbc::clock() {
     if (adcTime > 0 && --adcTime == 0) adcTick();
     if (serial.enabled && rs423()) rsTick();
     else if (rsTxTime > 0 && --rsTxTime == 0) aciaStatus |= 0x02;   // a byte to the cassette has gone
-    if (fdcTimer > 0 || motorOn) fdcTick();
-    bool n = fdcIntrq || fdcDrq;
+    bool n;
+    if (on8271()) { fdc8271.tick(); n = fdc8271.irq(); }
+    else {
+        if (fdcTimer > 0 || motorOn) fdcTick();
+        n = fdcIntrq || fdcDrq;
+    }
     if (n && !nmiLast) cpu.nmi();
     nmiLast = n;
-    cpu.irqLine = sysVia.irq() || userVia.irq() || aciaIrq() || scsi.irq();
+    if (tubeOn && !(cycles & 7)) tube.run(8);
+    if (torchOn && !(cycles & 7)) torch.run(8);
+    if (ttx.fitted && !(cycles & 7)) ttx.tick(8);
+    cpu.irqLine = sysVia.irq() || userVia.irq() || aciaIrq() || scsi.irq() || (tubeOn && tube.hostIrq()) || (torchOn && torch.hostIrq()) || ttx.irq();
     if (econetStation && !(cycles & 15)) {
         adlc.tick(16);
-        Econet::net().tick(16);
-        if (adlc.takeInterrupt() && econetNmiOn) cpu.nmi();
+        if (keepsNetTime) Econet::net().tick(16);
+        if (adlc.takeInterrupt() && econetNmiOn) {
+#ifdef TUBE_TRACE
+            fprintf(stderr, "NMI@%04X ", cpu.PC);
+#endif
+            cpu.nmi();
+        }
     }
 }
 
@@ -741,6 +1051,7 @@ void Bbc::soundTick() {
         }
     }
     if (snLfsr & 1) sum += VOL[snVol[3]];
+    if (m5000.fitted) { m5000.run(8); sum += m5000.level() * 3.0f; }
     sampleAcc += sum;
     sampleTicks++;
     samplePos += 1.0;
@@ -836,6 +1147,8 @@ void Bbc::tapeRecord(uint8_t b) {
 // ---------------------------------------------------------------- 1770 disc controller
 
 int Bbc::sectorOffset(int track, int side, int sector) const {
+    int spt = discAdfs ? 16 : 10;
+    if (discAdfs) return ((track * (discDouble ? 2 : 1) + side) * spt + sector) * 256;
     if (discDouble) return ((track * 2 + side) * 10 + sector) * 256;
     return (track * 10 + sector) * 256;
 }
@@ -933,8 +1246,8 @@ void Bbc::fdcTick() {
     bool fm = fdcCtrl & 0x08;
     bool drive0 = (fdcCtrl & 3) == 1;
     auto sectorOk = [&]() {
-        return !disc.empty() && drive0 && fm && fdcTrack == headTrack && headTrack < 80 &&
-               fdcSector < 10 && (side == 0 || discDouble);
+        return !disc.empty() && drive0 && fm != discAdfs && fdcTrack == headTrack && headTrack < 80 &&
+               fdcSector < (discAdfs ? 16 : 10) && (side == 0 || discDouble);
     };
     switch (fdcPhase) {
         case 1: {
@@ -945,6 +1258,9 @@ void Bbc::fdcTick() {
         }
         case 2:                                        // read sector
             if (fdcPos < 0) {
+#ifdef FDC_TRACE
+                fprintf(stderr, "read t%d(reg %d) s%d sec%d fm%d drive%d ok%d\n", headTrack, fdcTrack, side, fdcSector, fm, fdcCtrl & 3, sectorOk());
+#endif
                 if (!sectorOk()) { fdcDone(0x10); break; }
                 int off = sectorOffset(headTrack, side, fdcSector);
                 for (int i = 0; i < 256; i++) fdcBuf[i] = (off + i < (int)disc.size()) ? disc[off + i] : 0;
@@ -976,16 +1292,16 @@ void Bbc::fdcTick() {
                 int off = sectorOffset(headTrack, side, fdcSector);
                 if ((int)disc.size() < off + 256) disc.resize(off + 256, 0);
                 memcpy(disc.data() + off, fdcBuf, 256);
-                discModified = true;
+                discModified = !discFromImd;     // an .IMD isn't written back (it's kept as raw sectors here)
             }
             if (fdcCmd & 0x10) { fdcSector++; fdcPos = -1; fdcTimer = 2000; }
             else fdcDone(0);
             break;
         case 4:                                        // read address
             if (fdcPos < 0) {
-                if (disc.empty() || !drive0 || !fm || headTrack >= 80) { fdcDone(0x10); break; }
+                if (disc.empty() || !drive0 || fm == discAdfs || headTrack >= 80) { fdcDone(0x10); break; }
                 static int next = 0;
-                next = (next + 1) % 10;
+                next = (next + 1) % (discAdfs ? 16 : 10);
                 fdcBuf[0] = headTrack; fdcBuf[1] = 0; fdcBuf[2] = (uint8_t)next; fdcBuf[3] = 1;
                 fdcBuf[4] = fdcBuf[5] = 0;
                 fdcPos = 0;
@@ -1032,7 +1348,7 @@ bool Bbc::asciiKey(char c, int& key, bool& shift) {
     const char* s = strchr(SH, c);
     if (c && s) { key = DIGIT[s - SH + 1]; shift = true; return true; }
     struct { char ch; uint8_t k; bool sh; } T[] = {
-        {' ', 0x62, false}, {'\r', 0x49, false}, {'-', 0x17, false}, {'=', 0x17, true}, {'^', 0x18, false},
+        {' ', 0x62, false}, {'\r', 0x49, false}, {'\x1b', 0x70, false}, {'-', 0x17, false}, {'=', 0x17, true}, {'^', 0x18, false},
         {'~', 0x18, true}, {'\\', 0x78, false}, {'|', 0x78, true}, {'@', 0x47, false}, {'[', 0x38, false},
         {'{', 0x38, true}, {'_', 0x28, false}, {':', 0x48, false}, {'*', 0x48, true}, {';', 0x57, false},
         {'+', 0x57, true}, {']', 0x58, false}, {'}', 0x58, true}, {',', 0x66, false}, {'<', 0x66, true},
@@ -1097,18 +1413,30 @@ bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
         if (len != 0x2000 && len != 0x4000) { err = "A sideways ROM is an 8K or 16K file"; return false; }
         std::vector<uint8_t> r(0x4000);
         for (size_t i = 0; i < 0x4000; i++) r[i] = data[i % len];
+        int sock = nextSocket;
+        nextSocket = -1;
+        if (sock >= 0) {
+            // The socket the user chose: a sideways RAM bank takes the image (and
+            // gets it back at power-on); a ROM socket's own ROM is set aside.
+            if (int sw = swBank(sock); sw >= 0) { swImage[sock] = r; memcpy(swram[sw], r.data(), 0x4000); }
+            else userRom[sock] = r;
+            if (autoStart) powerOn();
+            return true;
+        }
         bool placed = false;
-        if (hasMaster) for (int b = 3; b >= 0; b--) if (masterRom[b].empty()) { masterRom[b] = r; placed = true; break; }
+        if (hasMaster) for (int b = 3; b >= 0; b--) if (masterRom[b].empty() && userRom[b].empty()) { masterRom[b] = r; placed = true; break; }
         for (int b = 13; b >= 0; b--)
-            if (romSlot[b].empty() && !(b == 12 && !netRom[0].empty())) { romSlot[b] = r; placed = true; break; }
+            if (romSlot[b].empty() && userRom[b].empty() && !(b >= 4 && b <= 7 && swOn) && !(b == 12 && !netRom[0].empty())) { romSlot[b] = r; placed = true; break; }
         if (!placed) { err = "Every ROM socket is full"; return false; }
         if (autoStart) powerOn();
         return true;
     }
     if (ext == "ssd" || ext == "dsd") {
+        discFromImd = false;
         if (len < 512 || len > 2 * 80 * 10 * 256) { err = "Not a .SSD / .DSD disc image"; return false; }
         disc.assign(data, data + len);
         discDouble = ext == "dsd";
+        discAdfs = false;
         discModified = false;
         headTrack = 0;
         if (autoStart) {
@@ -1118,6 +1446,42 @@ bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
             bootShift = true; shiftFrames = 100;
             typeQueue = discBootCommand();
             typeAtFrame = frameCount + 150;
+        }
+        return true;
+    }
+    if (ext == "t42" || ext == "dat") {
+        // A teletext capture for the Teletext Adapter, on all four channels (fits the adapter).
+        if (compact) { err = "The Master Compact has no 1 MHz bus for the Teletext Adapter"; return false; }
+        if (ext == "t42" ? len < 42 : len < 860) { err = "Not a teletext capture"; return false; }
+        teletext::setFile(-1, data, len, ext == "dat");
+        if (!ttx.fitted) { ttx.fitted = true; ttx.reset(); powerOn(); }
+        return true;
+    }
+    if (ext == "imd") {
+        // An ImageDisk image of an Acorn disc: unpacked into the raw form of
+        // the .ssd/.dsd (10 sectors a track) or .adf/.adl (16) it holds.
+        std::vector<uint8_t> raw;
+        std::string kind;
+        if (!imdToRaw(data, len, raw, kind)) { err = "Not an Acorn ImageDisk (.IMD) image"; return false; }
+        if (!load(raw.data(), raw.size(), kind, autoStart, err)) return false;
+        discFromImd = true;
+        return true;
+    }
+    if (ext == "adf" || ext == "adl") {
+        discFromImd = false;
+        // ADFS floppies: .adf one side of 80 tracks (320K), .adl both sides (640K), each track's
+        // sides one after the other; 16 sectors of 256 bytes a track, double density.
+        if (len < 2048 || len > 2 * 80 * 16 * 256) { err = "Not an .ADF / .ADL disc image"; return false; }
+        disc.assign(data, data + len);
+        discDouble = ext == "adl" || len > 80 * 16 * 256;
+        discAdfs = true;
+        discModified = false;
+        headTrack = 0;
+        if (autoStart) {
+            powerOn();
+            // SHIFT+BREAK boots the disc (the Compact's own filing system is ADFS; the others are told *ADFS).
+            if (!compact) { typeQueue = "*ADFS\r"; typeAtFrame = frameCount + 100; }
+            bootShift = compact; shiftFrames = compact ? 100 : 0;
         }
         return true;
     }
@@ -1175,6 +1539,20 @@ std::vector<uint8_t> Bbc::saveState() {
     StateIO io(hs);
     scsi.serialize(io);
     w.u32(uint32_t(hs.size())); w.bytes(hs.data(), hs.size());
+    w.u8(uint8_t(tubeOn || torchOn ? copro : 0));
+    if (tubeOn) tube.save(w);
+    if (torchOn) torch.save(w);
+    w.u8(uint8_t(model));
+    w.u8(discAdfs);
+    if (compact) { w.bytes(eeprom, sizeof eeprom); w.u8(i2c.scl); w.u8(i2c.sda); w.u8(i2c.out); w.u8(uint8_t(i2c.state)); w.u8(uint8_t(i2c.bits)); w.u8(i2c.shift); w.u8(i2c.addr); w.u8(i2c.reading); }
+    if (bplus) { w.u8(bpShadow); w.bytes(bpRam, sizeof bpRam); w.bytes(lynne, sizeof lynne); if (model == MODEL_BPLUS128) w.bytes(&swram[0][0], sizeof swram); }
+    { std::vector<uint8_t> t; ttx.save(t); w.u32(uint32_t(t.size())); w.bytes(t.data(), t.size()); }   // the Teletext Adapter (newer states)
+    w.u8(swOn && !master && model != MODEL_BPLUS128);                  // a Model B's sideways RAM (newer states)
+    if (swOn && !master && model != MODEL_BPLUS128) w.bytes(&swram[0][0], sizeof swram);
+    w.u8(m5000.fitted);                                                // the Music 5000 (newer states)
+    if (m5000.fitted) { w.u8(m5000.page); w.bytes(m5000.ram, sizeof m5000.ram); for (uint32_t ph : m5000.phase) w.u32(ph); }
+    w.u8(on8271());                                                    // the 8271 (newer states)
+    if (on8271()) { std::vector<uint8_t> f; fdc8271.save(f); w.u32(uint32_t(f.size())); w.bytes(f.data(), f.size()); }
     return w.v;
 }
 
@@ -1218,6 +1596,54 @@ bool Bbc::loadState(const uint8_t* data, size_t len) {
     if (r.i + 4 <= r.n) {                    // the Winchester (newer states)
         uint32_t n = r.u32();
         if (r.i + n <= r.n) { StateIO io(r.p + r.i, n); scsi.serialize(io); r.i += n; if (!io.ok) scsi.reset(); }
+    }
+    int t = r.i < r.n ? r.u8() : 0;              // the second processor (newer states): 1 the 6502, 2 the 32016, 3 the Z80
+    if (t == 1 && !tube.has6502()) return false;
+    if (t == 2 && !tube.hasPandora()) return false;
+    if (t == 3 && !tube.hasZ80()) return false;
+    if (t == 4 && !torch.hasRom()) return false;
+    if (t == 5 && !tube.has80186()) return false;
+    if (t == 6 && !tube.has6502()) return false;
+    if (t == 7 && !tube.hasArm()) return false;
+    copro = t; torchOn = t == 4; tubeOn = t != 0 && !torchOn;
+    tube.setKind(t == 2 ? Tube::CPU32016 : t == 3 ? Tube::CPUZ80 : t == 5 ? Tube::CPU80186 : t == 7 ? Tube::CPUARM : Tube::CPU6502);
+    tube.set6502Mhz(t == 6 ? 4 : 3);
+    if (tubeOn) tube.load(r);
+    if (torchOn) torch.load(r);
+    setModel(r.i < r.n ? r.u8() : (master ? MODEL_MASTER : MODEL_B));
+    tube.set32016(acw ? 0x400000 : 0x100000, acw ? 8 : 6);
+    if (acw && !hasAcw) return false;
+    if (torchModel && !hasTorch()) return false;
+    discAdfs = r.i < r.n ? r.u8() != 0 : false;
+    if (compact) {
+        if (!hasCompact) return false;
+        r.bytes(eeprom, sizeof eeprom); i2c.scl = r.u8(); i2c.sda = r.u8(); i2c.out = r.u8(); i2c.state = r.u8(); i2c.bits = r.u8();
+        i2c.shift = r.u8(); i2c.addr = r.u8(); i2c.reading = r.u8();
+    }
+    if (bplus) {
+        if (!hasBplus && !acw) return false;
+        bpShadow = r.u8(); r.bytes(bpRam, sizeof bpRam); r.bytes(lynne, sizeof lynne);
+        if (model == MODEL_BPLUS128) r.bytes(&swram[0][0], sizeof swram);
+    }
+    ttx.fitted = false;
+    ttx.reset();
+    if (r.i + 4 <= r.n) {                    // the Teletext Adapter (newer states)
+        uint32_t n = r.u32();
+        if (r.i + n <= r.n) { ttx.load(r.p + r.i, n); r.i += n; }
+    }
+    if (r.i < r.n && r.u8()) {               // a Model B's sideways RAM (newer states)
+        if (!swOn) return false;
+        r.bytes(&swram[0][0], sizeof swram);
+    }
+    if (r.i < r.n && r.u8()) {               // the Music 5000 (newer states)
+        if (!m5000.fitted) return false;
+        m5000.reset(); m5000.page = r.u8(); r.bytes(m5000.ram, sizeof m5000.ram); for (auto& ph : m5000.phase) ph = r.u32();
+    }
+    if (r.i < r.n && r.u8()) {               // the 8271 (newer states)
+        if (!on8271()) return false;
+        uint32_t n = r.u32();
+        if (r.i + n > r.n || !fdc8271.load(r.p + r.i, n)) return false;
+        r.i += n;
     }
     memset(keys, 0, sizeof keys);
     typeQueue.clear(); typeState = 0; bootShift = false;

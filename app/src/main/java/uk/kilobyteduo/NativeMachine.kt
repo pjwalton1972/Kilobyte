@@ -40,6 +40,17 @@ object NativeMachine {
     const val RAINBOW = 30
     const val QL = 31
     const val PC486 = 32
+    const val RM380Z = 33
+    const val RM480Z = 34
+    const val NIMBUS = 35
+    const val OSBORNE1 = 36
+    const val OSBEXEC = 37
+    const val KAYPRO = 38
+    const val PC1512 = 39
+    const val PC1640 = 40
+    const val PCW = 41
+    const val LYNX = 42
+    const val NEWBRAIN = 43
     const val TRS80 = 11
 
     const val OPT_FAST_LOAD = 0
@@ -60,6 +71,13 @@ object NativeMachine {
     const val OPT_RAM_MB = 15
     const val OPT_ECONET = 16
     const val OPT_ECONET_ROM = 17
+    const val OPT_SECOND_PROCESSOR = 19  // BBC: the second processor, 0 none, 1 the 6502, 2 the 32016, 3 the Z80, 4 the Torch Z80, 5 the 80186, 6 the Master Turbo's 65C102, 7 the ARM (resets); -1 when it can't be chosen
+    const val OPT_SECOND_PROCESSORS = 20 // BBC, read-only: those whose ROMs are here, bit 0 the 6502, bit 1 the 32016, bit 2 the Z80, bit 3 the Torch, bit 4 the 80186
+    const val OPT_TELETEXT = 21          // BBC: Acorn's Teletext Adapter fitted (resets); -1 when it can't be
+    const val OPT_SIDEWAYS_RAM = 22      // BBC Model A, B, B+: 64K of sideways RAM in banks 4-7 (resets); -1 on models with their own
+    const val OPT_FDC_8271 = 24          // BBC Model A, B: the original 8271 disc interface with Acorn's 8271 DFS (resets); -1 when it can't be
+    const val OPT_MUSIC5000 = 25         // BBC: Hybrid's Music 5000 on the 1 MHz bus; -1 when it can't be
+    const val OPT_ROM_SOCKET = 23        // BBC: the socket for the next sideways ROM loaded, -1 = the highest free
     const val OPT_SECOND_DRIVE = 18      // Amiga: an external DF1: drive (seen from the next reset)
 
     const val JOY_RIGHT = 1
@@ -108,6 +126,8 @@ object NativeMachine {
     @JvmStatic external fun nMax80BlankDisk(): ByteArray
     @JvmStatic external fun nPcTakeHardDisk(h: Long): ByteArray
     @JvmStatic external fun nPcRemoveHardDisk(h: Long)
+    @JvmStatic external fun nNonVolatile(h: Long): ByteArray
+    @JvmStatic external fun nSetNonVolatile(h: Long, data: ByteArray)
     @JvmStatic external fun nAttachHardDiskFile(h: Long, path: String): Int
     /** A CD image (ISO, or a BIN/CUE's CUE sheet) in the drive: null when done, else why not. */
     @JvmStatic external fun nAttachCdFile(h: Long, path: String): String?
@@ -125,6 +145,8 @@ object NativeMachine {
     /** The MDFS box's serial port: send typed text, get back what it has sent (null if it isn't running). */
     @JvmStatic external fun nMdfsTerminal(typed: String?): String?
     @JvmStatic external fun nMdfsFlush()
+    /** The Teletext Adapter's live packet server: channel n on host:port+n; null disconnects. */
+    @JvmStatic external fun nTeletextServer(host: String?, port: Int)
     @JvmStatic external fun nEconetAun(port: Int, local: Int, fs: Int, hosts: String?): Boolean
     @JvmStatic external fun nArcMakeHardDisc(path: String, megabytes: Int, name: String): Int
     /** A new, empty ProDOS volume written to path, for the IIGS's SmartPort hard disk; 0 = done. */

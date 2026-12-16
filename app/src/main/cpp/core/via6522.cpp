@@ -8,12 +8,13 @@ void Via6522::reset() {
     t1latch = 0xFFFF;
     t2latchLo = 0xFF;
     t1armed = t2armed = false;
+    ca2Out = cb2Out = true;
 }
 
 uint8_t Via6522::read(int reg) {
     switch (reg & 15) {
         case 0: ifr &= ((pcr & 0xA0) == 0x20) ? ~0x10 : ~0x18; return (orb & ddrb) | (inB & ~ddrb);
-        case 1: ifr &= ((pcr & 0x0A) == 0x02) ? ~0x02 : ~0x03; return (ora & ddra) | (inA & ~ddra);
+        case 1: ifr &= ((pcr & 0x0A) == 0x02) ? ~0x02 : ~0x03; portAHandshake(); return (ora & ddra) | (inA & ~ddra);
         case 2: return ddrb;
         case 3: return ddra;
         case 4: ifr &= ~0x40; return t1 & 0xFF;
@@ -33,8 +34,13 @@ uint8_t Via6522::read(int reg) {
 
 void Via6522::write(int reg, uint8_t v) {
     switch (reg & 15) {
-        case 0: orb = v; ifr &= ((pcr & 0xA0) == 0x20) ? ~0x10 : ~0x18; break;
-        case 1: ora = v; ifr &= ((pcr & 0x0A) == 0x02) ? ~0x02 : ~0x03; break;
+        case 0: {
+            orb = v; ifr &= ((pcr & 0xA0) == 0x20) ? ~0x10 : ~0x18;
+            int m = (pcr >> 5) & 7;
+            if (m == 4 || m == 5) cb2Out = false;
+            break;
+        }
+        case 1: ora = v; ifr &= ((pcr & 0x0A) == 0x02) ? ~0x02 : ~0x03; portAHandshake(); break;
         case 2: ddrb = v; break;
         case 3: ddra = v; break;
         case 4: case 6: t1latch = (t1latch & 0xFF00) | v; break;
@@ -57,6 +63,8 @@ void Via6522::write(int reg, uint8_t v) {
 }
 
 void Via6522::tick(int n) {
+    if (((pcr >> 1) & 7) == 5) ca2Out = true;               // pulses last a cycle
+    if (((pcr >> 5) & 7) == 5) cb2Out = true;
     t1 -= n;
     while (t1 < 0) {
         if (t1armed) {
@@ -77,7 +85,10 @@ void Via6522::tick(int n) {
 void Via6522::setCA1(bool level) {
     if (level != ca1) {
         bool positive = pcr & 1;
-        if ((positive && level) || (!positive && !level)) ifr |= 0x02;
+        if ((positive && level) || (!positive && !level)) {
+            ifr |= 0x02;
+            if (((pcr >> 1) & 7) == 4) ca2Out = true;         // the handshake answered
+        }
         ca1 = level;
     }
 }
@@ -101,7 +112,10 @@ void Via6522::setCB1(bool level) {
     }
     if (level != cb1) {
         bool positive = pcr & 0x10;
-        if (positive == level) ifr |= 0x10;
+        if (positive == level) {
+            ifr |= 0x10;
+            if (((pcr >> 5) & 7) == 4) cb2Out = true;
+        }
         cb1 = level;
     }
 }

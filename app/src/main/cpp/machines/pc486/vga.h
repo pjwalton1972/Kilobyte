@@ -53,6 +53,11 @@ public:
     int outW = 720, outH = 400;
     double aspect = 1.0;
 
+    // EGA mode (the Amstrad PC1640's IGA): EGA timing, no DAC (the attribute
+    // palette's 6-bit rgbRGB values, or RGBI in 200-line modes for a CGA-type
+    // monitor), and the switch settings read back through 3C2h.
+    bool ega = false;
+    uint8_t egaSwitches = 0x09;      // SW1-4: enhanced colour display, 350 lines
     uint8_t misc = 0x67;
     uint8_t seqIndex = 0, seq[8] = {};
     uint8_t crtcIndex = 0, crtc[32] = {};

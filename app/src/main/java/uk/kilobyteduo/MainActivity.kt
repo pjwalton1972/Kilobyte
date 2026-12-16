@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -74,6 +75,7 @@ class MainActivity : Activity() {
 
         profile = Machines.forFamily(prefs.family)
         emu = Emulator(romsFor(profile), profile.nativeId)
+        loadNonVolatile()
         reportMissingRoms(profile, prefs.model(profile))
         applyModem()
         emu.model = prefs.model(profile)
@@ -140,6 +142,11 @@ class MainActivity : Activity() {
             "coco", "coco2", "coco3", "trs80coco", "colorcomputer", "tandycoco" -> CocoProfile
             "trs80", "trs-80", "trs80model1", "trs80model3" -> Trs80Profile
             "pc", "ibmpc", "dos", "msdos", "pcxt", "ibmxt", "tandy", "tandy1000", "pcdos" -> PcProfile
+            "pc1512", "amstradpc", "amstradpc1512", "1512" -> Pc1512Profile
+            "pc1640", "amstradpc1640", "1640" -> Pc1640Profile
+            "pcw", "pcw8256", "pcw8512", "8256", "8512", "amstradpcw" -> PcwProfile
+            "lynx", "camputers", "camputerslynx", "lynx48", "lynx96", "lynx128" -> LynxProfile
+            "newbrain", "grundy", "grundynewbrain" -> NewBrainProfile
             "atarist", "st", "atari_st", "atari-st", "ataristf", "atari520st", "atari1040st", "tos" -> AtariStProfile
             "mac", "macintosh", "macplus", "mac512", "mac512k", "mac512ke", "macos", "classicmac" -> MacProfile
             "amiga", "amiga500", "a500", "amiga500plus", "a500plus", "a500+", "amigaocs" -> AmigaProfile
@@ -158,6 +165,12 @@ class MainActivity : Activity() {
             "pet", "cbm", "pet2001", "pet4032", "cbm8032", "superpet" -> PetProfile
             "rainbow", "rainbow100", "dec", "pc100" -> RainbowProfile
             "ql", "sinclairql", "qdos" -> QlProfile
+            "rm380z", "380z", "rml380z" -> Rm380zProfile
+            "rm480z", "480z", "link480z", "rml480z" -> Rm480zProfile
+            "nimbus", "rmnimbus", "pc186" -> NimbusProfile
+            "osborne1", "osborne", "osb1", "occ1" -> Osborne1Profile
+            "osbexec", "osborneexec", "executive", "osborneexecutive" -> OsborneExecProfile
+            "kaypro", "kaypro2", "kayproii", "kpro" -> KayproProfile
             else -> Machines.all.firstOrNull { it.family == machine }
         }?.takeIf { Machines.isAvailable(it) }
         val model = i.getStringExtra("model")?.toIntOrNull() ?: i.getIntExtra("model", -1)
@@ -603,6 +616,9 @@ class MainActivity : Activity() {
 
     private fun dialog() = AlertDialog.Builder(this, AppLook.current.style)
 
+    /** For views put in a dialog: its theme, so text takes the dialog's colours, not the activity's. */
+    private fun dialogContext() = android.view.ContextThemeWrapper(this, AppLook.current.style)
+
     private fun confirm(msg: String, yes: () -> Unit) {
         show(dialog().setMessage(msg).setPositiveButton("Yes") { _, _ -> yes() }.setNegativeButton("No", null))
     }
@@ -612,27 +628,207 @@ class MainActivity : Activity() {
 
     private fun showMenu() {
         if (openDialogs > 0) return
-        val items = ArrayList<MenuItem>()
-        items += MenuItem("Open game…") { openFile() }
-        if (prefs.sessionGame.isNotEmpty() && sessionFile().exists() && prefs.gameName != prefs.sessionGame) {
-            items += MenuItem("Resume last game: ${prefs.sessionGame}") { restoreSession() }
-        }
-        if (mediaItems().isNotEmpty()) items += MenuItem("Tapes, disks and drives…") { submenu("Tapes, disks and drives", ::mediaItems) }
-        items += MenuItem("Quick save") { quickSave() }
-        items += MenuItem("Quick load") { quickLoad() }
-        items += MenuItem("Reset") { emu.reset() }
-        items += if (emu.typist != null) MenuItem("Stop typing") { emu.typist = null }
+        showSettingsPanel()
+    }
+
+    // ------------------------------------------------------------ the settings panel
+
+    // The screen and keyboard keep the space; everything else is in a panel that
+    // slides in from the right edge (a swipe in from the edge or down above the
+    // keys, Start or Select on a handheld's controls, Back, or the Menu button), in
+    // tabs. L1 and R1 change tab. RetroBeeb's are Discs, Machine, Expansions,
+    // Controls, Screen and About; Kilobyte's Media, Computer, Controls, Screen and More.
+    private var settingsPanel: android.app.Dialog? = null
+    private var panelTab = 0
+
+    private fun panelTabs(): List<Pair<String, List<MenuItem>>> {
+        val discs = ArrayList<MenuItem>()
+        discs += MenuItem(if (Product.RETROBEEB) "Open a disc, tape or ROM…" else "Open game…") { openFile() }
+        if (prefs.sessionGame.isNotEmpty() && sessionFile().exists() && prefs.gameName != prefs.sessionGame)
+            discs += MenuItem("Resume ${prefs.sessionGame}") { restoreSession() }
+        discs += mediaItems()
+        val machine = ArrayList<MenuItem>()
+        machine += MenuItem("Computer: ${profile.modelName(emu.model)}…") { chooseModel() }
+        machine += MenuItem("Save state") { quickSave() }
+        machine += MenuItem("Load state") { quickLoad() }
+        machine += MenuItem("Reset") { confirm("Reset the computer?") { emu.reset() } }
+        machine += if (emu.typist != null) MenuItem("Stop typing") { emu.typist = null }
             else MenuItem("Type or paste text…") { typeTextDialog() }
-        items += MenuItem("Computer: ${profile.modelName(emu.model)}") { chooseModel() }
-        if (computerItems().isNotEmpty()) items += MenuItem("${profile.familyName} settings…") { submenu("${profile.familyName} settings", ::computerItems) }
-        items += MenuItem("Controls…") { submenu("Controls", ::controlItems) }
-        items += MenuItem("Display…") { submenu("Display", ::displayItems) }
-        items += MenuItem("Themes…") { submenu("Themes", ::themeItems) }
-        items += MenuItem("WiFi modem…") { submenu("WiFi modem", ::modemItems) }
-        items += MenuItem("About") { showAbout() }
-        items += MenuItem("Quit") { finish() }
-        val title = if (prefs.gameName.isNotEmpty()) "Kilobyte — ${prefs.gameName}" else "Kilobyte"
-        show(dialog().setTitle(title).setItems(items.map { it.label }.toTypedArray()) { _, which -> items[which].action() })
+        machine += MenuItem("ROM files…") { romFilesMenu() }
+        val expansions = expansionItems() + MenuItem("WiFi modem…") { submenu("WiFi modem", ::modemItems) }
+        val about = listOf(MenuItem("About ${Product.NAME}") { showAbout() }, MenuItem("Quit") { finish() })
+        if (!Product.RETROBEEB) {
+            val computer = ArrayList<MenuItem>(machine.filter { !it.label.startsWith("ROM files") })
+            computer += computerItems()
+            val more = listOf(MenuItem("WiFi modem…") { submenu("WiFi modem", ::modemItems) }) + about
+            return listOf("Media" to discs, "Computer" to computer, "Controls" to controlItems(),
+                "Screen" to displayItems() + themeItems(), "More" to more).filter { it.second.isNotEmpty() }
+        }
+        return listOf("Discs" to discs, "Machine" to machine, "Expansions" to expansions,
+            "Controls" to controlItems(), "Screen" to displayItems() + themeItems(), "About" to about)
+    }
+
+    private fun showSettingsPanel() {
+        settingsPanel?.let { it.dismiss(); return }
+        val dm = resources.displayMetrics
+        fun dp(v: Int) = (v * dm.density).toInt()
+        fun rounded(color: Int, r: Int, left: Boolean = true, right: Boolean = true) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            val a = r.toFloat(); val l = if (left) a else 0f; val rr = if (right) a else 0f
+            cornerRadii = floatArrayOf(l, l, rr, rr, rr, rr, l, l)
+        }
+        fun pressable(normal: Int, focused: Int, r: Int) = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(focused, r))
+            addState(intArrayOf(android.R.attr.state_focused), rounded(focused, r))
+            addState(intArrayOf(), rounded(normal, r))
+        }
+        // RetroBeeb in the BBC's colours (cream case, red keys); Kilobyte in its app look's.
+        val rb = Product.RETROBEEB
+        fun mix(a: Int, b: Int, t: Float): Int {
+            fun ch(sh: Int) = (((a shr sh) and 255) * (1 - t) + ((b shr sh) and 255) * t).toInt() shl sh
+            return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+        }
+        var ink = 0; var beige = 0; var red = 0; var dark = 0; var cream = 0; var selText = 0; var rowBg = 0; var rowFocus = 0
+        // (taken afresh each time the panel is redrawn, so a new app look shows at once)
+        fun recolour() {
+            val look = AppLook.current
+            ink = if (rb) 0xFF2A231C.toInt() else look.buttonText
+            beige = if (rb) 0xFFEDE5D1.toInt() else look.panel
+            red = if (rb) 0xFFC8402B.toInt() else look.button
+            dark = if (rb) 0xFF2E2722.toInt() else look.buttonText
+            cream = if (rb) 0xFFFFF3DD.toInt() else look.buttonText
+            selText = if (rb) cream else look.panel
+            rowBg = if (rb) 0xFFF8F3E7.toInt() else look.button
+            rowFocus = if (rb) 0xFFF0CFC6.toInt() else mix(look.button, look.buttonText, 0.25f)
+        }
+        recolour()
+        var refresh: () -> Unit = {}
+        var tabBy: (Int) -> Unit = {}
+        val d = object : android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen) {
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                super.onWindowFocusChanged(hasFocus)
+                if (hasFocus) { refresh(); window?.let { hideSystemUi(it) } }
+            }
+            // (closed on the key's release, so the release can't reopen it from the game)
+            override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
+                KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> { dismiss(); true }
+                else -> super.onKeyUp(keyCode, event)
+            }
+            override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
+                KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> true
+                KeyEvent.KEYCODE_BUTTON_L1 -> { tabBy(-1); true }
+                KeyEvent.KEYCODE_BUTTON_R1 -> { tabBy(1); true }
+                else -> super.onKeyDown(keyCode, event)
+            }
+        }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0x66000000)
+            setOnClickListener { d.dismiss() }
+        }
+        val width = minOf(dp(460), (dm.widthPixels * 0.9f).toInt())
+        val sheet = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = rounded(beige, dp(18), left = true, right = false)
+            setPadding(dp(18), dp(16), dp(16), dp(12))
+            isClickable = true
+        }
+        root.addView(sheet, FrameLayout.LayoutParams(width, -1, Gravity.END))
+        val head = android.widget.LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val title = TextView(this)
+        head.addView(title.apply {
+            text = Product.NAME
+            textSize = 22f
+            setTextColor(ink)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        val close = TextView(this)
+        head.addView(close.apply {
+            text = "Close"
+            textSize = 16f
+            setTextColor(ink)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), 0, dp(14), 0)
+            background = pressable(0x00000000, 0x33000000, dp(8))
+            isFocusable = true
+            setOnClickListener { d.dismiss() }
+        }, android.widget.LinearLayout.LayoutParams(-2, dp(48)))
+        sheet.addView(head)
+        val tabRow = android.widget.LinearLayout(this)
+        sheet.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabRow)
+        }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(12) })
+        val list = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        sheet.addView(android.widget.ScrollView(this).apply { addView(list) }, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        refresh = {
+            recolour()
+            sheet.background = rounded(beige, dp(18), left = true, right = false)
+            title.setTextColor(ink)
+            close.setTextColor(ink)
+            val tabs = panelTabs()
+            panelTab = panelTab.coerceIn(0, tabs.size - 1)
+            tabRow.removeAllViews()
+            tabs.forEachIndexed { i, (name, _) ->
+                val on = i == panelTab
+                tabRow.addView(TextView(this).apply {
+                    text = name
+                    textSize = 15f
+                    setTextColor(if (on) selText else cream)
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setPadding(dp(14), 0, dp(14), dp(3))
+                    background = pressable(if (on) dark else red, if (rb) (if (on) 0xFF4A413A.toInt() else 0xFFA8331F.toInt()) else rowFocus, dp(6))
+                    isFocusable = true
+                    setOnClickListener { panelTab = i; refresh() }
+                }, android.widget.LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(6) })
+            }
+            list.removeAllViews()
+            for (item in tabs[panelTab].second) {
+                list.addView(TextView(this).apply {
+                    text = item.label
+                    textSize = 17f
+                    setTextColor(ink)
+                    gravity = Gravity.CENTER_VERTICAL
+                    minHeight = dp(52)
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                    background = pressable(rowBg, rowFocus, dp(8))
+                    isFocusable = true
+                    setOnClickListener { item.action(); ui.post { if (settingsPanel === d) refresh() } }
+                }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            }
+        }
+        tabBy = { step -> val n = panelTabs().size; panelTab = (panelTab + step + n) % n; refresh() }
+        refresh()
+        d.setContentView(root)
+        d.setOnDismissListener {
+            settingsPanel = null
+            if (--openDialogs == 0) { emu.resume(); hideSystemUi(window) }
+        }
+        if (openDialogs++ == 0) { emu.pause(); input.releaseAll() }
+        settingsPanel = d
+        d.show()
+        sheet.translationX = width.toFloat()
+        sheet.animate().translationX(0f).setDuration(180).start()
+    }
+
+    // A swipe in from the right edge of the game's screen opens the settings panel.
+    private var edgeSwipe = false
+    private var edgeStartX = 0f
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        run {
+            val w = resources.displayMetrics.widthPixels
+            val edge = 24 * resources.displayMetrics.density
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { edgeSwipe = e.x > w - edge; edgeStartX = e.x; if (edgeSwipe) return true }
+                MotionEvent.ACTION_MOVE -> if (edgeSwipe) {
+                    if (edgeStartX - e.x > 60 * resources.displayMetrics.density) { edgeSwipe = false; showSettingsPanel() }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (edgeSwipe) { edgeSwipe = false; return true }
+            }
+        }
+        return super.dispatchTouchEvent(e)
     }
 
     /** A second-level menu, rebuilt each time it opens so on/off labels stay current. */
@@ -649,6 +845,11 @@ class MainActivity : Activity() {
     }
 
     private fun onOff(b: Boolean) = if (b) "on" else "off"
+
+    /** After a chooser: back to the settings panel (still open underneath) or, from elsewhere, the Themes menu. */
+    private fun backToSettings() {
+        if (settingsPanel == null) submenu("Themes", ::themeItems)
+    }
 
     private fun themeItems(): List<MenuItem> = listOf(
         MenuItem("App look: ${prefs.appLook.label}") { chooseAppLook() },
@@ -707,7 +908,7 @@ class MainActivity : Activity() {
         val now = emu.diskImage()
         val cat = now.takeIf { it.isNotEmpty() }?.let { DiskCatalog.read(profile.family, emu.model, it) }
             ?: currentFile(prefs.currentExt).takeIf { it.exists() }?.let { DiskCatalog.read(profile.family, emu.model, it.readBytes()) }
-        if (cat == null) { toast("Kilobyte can't read the directory of this kind of disk"); return }
+        if (cat == null) { toast("${Product.NAME} can't read the directory of this kind of disk"); return }
         if (cat.entries.isEmpty()) { toast("The disk ${cat.title.ifBlank { "" }} is empty"); return }
         val labels = cat.entries.map { e -> if (e.command != null) "${e.name}   (${e.kind})" else "${e.name}   (${e.kind}, not runnable)" }
         show(dialog().setTitle(cat.title.ifBlank { "Disk" })
@@ -729,7 +930,7 @@ class MainActivity : Activity() {
     private fun typeTextDialog() {
         val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
         val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this)?.toString() ?: "" else ""
-        val box = android.widget.EditText(this).apply {
+        val box = android.widget.EditText(dialogContext()).apply {
             setText(text)
             hint = "Text to type (RETURN at the end of each line)"
             minLines = 3; maxLines = 10
@@ -757,8 +958,8 @@ class MainActivity : Activity() {
 
     private fun modemAddEntry() {
         val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(48, 16, 48, 0) }
-        val name = android.widget.EditText(this).apply { hint = "Name" }
-        val host = android.widget.EditText(this).apply { hint = "host:port (e.g. bbs.example.com:23)" }
+        val name = android.widget.EditText(dialogContext()).apply { hint = "Name" }
+        val host = android.widget.EditText(dialogContext()).apply { hint = "host:port (e.g. bbs.example.com:23)" }
         box.addView(name); box.addView(host)
         show(dialog().setTitle("Add to the phonebook").setView(box)
             .setPositiveButton("Add") { _, _ ->
@@ -793,9 +994,9 @@ class MainActivity : Activity() {
                 AppLook.current = all[which]
                 panel.applyLook()
                 d.dismiss()
-                ui.post { submenu("Themes", ::themeItems) }
+                ui.post { backToSettings() }
             }
-            .setNegativeButton("Back") { _, _ -> ui.post { submenu("Themes", ::themeItems) } })
+            .setNegativeButton("Back") { _, _ -> ui.post { backToSettings() } })
     }
 
     private fun chooseKeyStyle() {
@@ -805,9 +1006,9 @@ class MainActivity : Activity() {
                 prefs.keyStyle = all[which]
                 panel.setKeyboardLayout(layout)
                 d.dismiss()
-                ui.post { submenu("Themes", ::themeItems) }
+                ui.post { backToSettings() }
             }
-            .setNegativeButton("Back") { _, _ -> ui.post { submenu("Themes", ::themeItems) } })
+            .setNegativeButton("Back") { _, _ -> ui.post { backToSettings() } })
     }
 
     private fun chooseMonitor() {
@@ -852,6 +1053,10 @@ class MainActivity : Activity() {
         if (profile === PcProfile) {
             val hd = prefs.pcHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
             items += MenuItem("Hard disk (C:): $hd") { pcHardDiskMenu() }
+        }
+        if (profile === Pc1512Profile || profile === Pc1640Profile) {
+            val hd = hardDiskPath.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
+            items += MenuItem("Hard disk (C:): $hd") { pc1512HardDiskMenu() }
         }
         if (profile === ApricotProfile) {
             val hd = prefs.apricotHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
@@ -916,11 +1121,6 @@ class MainActivity : Activity() {
         if (profile === C64Profile) items += MenuItem("ROMs: ${if (c64OriginalRoms() != null) "your own" else if (prefs.c64FreeRoms) "Open ROMs" else "built in"}") { chooseC64Roms() }
         items += MenuItem("ROM files…") { romFilesMenu() }
         if (profile === Apple2Profile) items += MenuItem("Apple //c ROM…") { chooseApple2cRom() }
-        if (profile === BbcProfile) items += MenuItem("Sideways ROMs: ${sidewaysRoms().size}…") { sidewaysRomMenu() }
-        if (profile === BbcProfile || profile === AtomProfile || profile === ArchimedesProfile) {
-            val st = prefs.econetStation(profile.family)
-            items += MenuItem("Econet: " + (if (st == 0) "off" else "station $st") + "…") { econetMenu() }
-        }
         if (profile === PcProfile) items += MenuItem("Turbo: ${cpuSpeedName(prefs.cpuKhz(profile, emu.model))}") { chooseCpuSpeed() }
         if (profile.hasTvStandard) {
             val ntsc = emu.getOption(NativeMachine.OPT_VIDEO) == 1
@@ -932,6 +1132,49 @@ class MainActivity : Activity() {
                 }
             }
         }
+        return items + expansionItems()
+    }
+
+    /** What plugs into the computer: second processors, the Teletext Adapter, sideways ROMs, Econet. */
+    private fun expansionItems(): List<MenuItem> {
+        val items = ArrayList<MenuItem>()
+        if (profile === BbcProfile && emu.getOption(NativeMachine.OPT_SECOND_PROCESSOR) >= 0)
+            items += MenuItem("Second Processor: ${COPRO_NAMES[emu.getOption(NativeMachine.OPT_SECOND_PROCESSOR).coerceIn(0, 7)]}") {
+                submenu("Second Processor", ::coproItems)
+            }
+        if (profile === BbcProfile && emu.getOption(NativeMachine.OPT_TELETEXT) >= 0) {
+            items += MenuItem("Teletext Adapter: ${onOff(prefs.bbcTeletext)}") {
+                prefs.bbcTeletext = !prefs.bbcTeletext
+                saveModifiedDisk()
+                emu.setOptionValue(NativeMachine.OPT_TELETEXT, if (prefs.bbcTeletext) 1 else 0)
+                toast(if (prefs.bbcTeletext) "Teletext Adapter fitted (reset): *TELETEXT, then load a .T42 capture or set a server" else "Teletext Adapter removed (reset)")
+            }
+            if (prefs.bbcTeletext) items += MenuItem("Teletext server: ${prefs.teletextServer.ifEmpty { "none" }}") { teletextServerDialog() }
+        }
+        if (profile === BbcProfile) items += MenuItem("Sideways ROMs: ${sidewaysRoms().count { swSetting(it).first }} on…") { sidewaysRomMenu() }
+        if (profile === BbcProfile && emu.getOption(NativeMachine.OPT_MUSIC5000) >= 0)
+            items += MenuItem("Music 5000: ${onOff(prefs.bbcMusic5000)}") {
+                prefs.bbcMusic5000 = !prefs.bbcMusic5000
+                emu.setOptionValue(NativeMachine.OPT_MUSIC5000, if (prefs.bbcMusic5000) 1 else 0)
+                toast(if (prefs.bbcMusic5000) "Music 5000 fitted on the 1 MHz bus" else "Music 5000 removed")
+            }
+        if (profile === BbcProfile && emu.getOption(NativeMachine.OPT_FDC_8271) >= 0)
+            items += MenuItem("Disc interface: " + if (prefs.bbc8271) "8271 (the original)" else "1770") {
+                prefs.bbc8271 = !prefs.bbc8271
+                saveModifiedDisk()
+                emu.setOptionValue(NativeMachine.OPT_FDC_8271, if (prefs.bbc8271) 1 else 0)
+                toast(if (prefs.bbc8271) "The original 8271 disc interface, with Acorn's DFS for it (reset)" else "The 1770 disc interface, with DFS 2.26 (reset)")
+            }
+        if (profile === BbcProfile && emu.getOption(NativeMachine.OPT_SIDEWAYS_RAM) >= 0)
+            items += MenuItem("Sideways RAM: " + if (prefs.bbcSidewaysRam) "64K, banks 4-7" else "none") {
+                prefs.bbcSidewaysRam = !prefs.bbcSidewaysRam
+                restartMachine()
+                toast(if (prefs.bbcSidewaysRam) "Sideways RAM fitted: 64K in banks 4-7 (*SRLOAD with DFS 2.26)" else "Sideways RAM removed")
+            }
+        if (profile === BbcProfile || profile === AtomProfile || profile === ArchimedesProfile) {
+            val st = prefs.econetStation(profile.family)
+            items += MenuItem("Econet: " + (if (st == 0) "off" else "station $st") + "…") { econetMenu() }
+        }
         return items
     }
 
@@ -941,6 +1184,10 @@ class MainActivity : Activity() {
         if (profile.joystickPorts.isNotEmpty()) items += MenuItem("Joystick port: ${prefs.joyPort}", stay = true) {
             prefs.joyPort = if (prefs.joyPort == 2) 1 else 2
             applyFastLoad()
+        }
+        if (profile.hasMouse) {
+            items += MenuItem("Trackpad instead of the keyboard: ${onOff(prefs.trackpad(profile))}", stay = true) { toggleTrackpad() }
+            items += MenuItem("Controls move: ${if (prefs.stickMouse(profile)) "the mouse" else "the joystick"}", stay = true) { toggleStickMouse() }
         }
         items += MenuItem("Button mapping…") { showButtonMapping() }
         if (profile.classicLayoutFor(emu.model) != null) {
@@ -999,15 +1246,28 @@ class MainActivity : Activity() {
         runCatching { assets.open(path).close(); true }.getOrDefault(false)
     private fun bundled(path: String): ByteArray =
         try { assets.open(path).use { it.readBytes() } }
-        catch (e: java.io.IOException) { throw IllegalStateException("${path.substringAfterLast('/')} isn't included in this version of Kilobyte") }
+        catch (e: java.io.IOException) { throw IllegalStateException("${path.substringAfterLast('/')} isn't included in this version of ${Product.NAME}") }
     private fun blankKinds() = BlankDisks.kindsFor(profile).filter { k -> k.asset?.let { hasAsset(it) } ?: true }
 
     private fun asset(name: String): ByteArray {
-        userRom(name).takeIf { it.isFile }?.let { return it.readBytes() }
-        assetOrNull(name)?.let { return it }
+        userRom(name).takeIf { it.isFile }?.let { return fitRom(name, it.readBytes()) }
+        assetOrNull(name)?.let { return fitRom(name, it) }
         FREE_ROMS[name]?.let { f -> assetOrNull(f)?.let { return it } }
         if (name !in OPTIONAL_ROMS) missingRoms += name
         return ByteArray(ROM_SIZES[name] ?: 0)
+    }
+
+    /**
+     * A ROM file of another size than its place in the machine's ROMs is made
+     * to fit, so the ROMs after it stay where they belong: a smaller one that
+     * divides the size is repeated (an 8K DFS in a 16K socket, as the hardware
+     * sees it), anything else is padded or cut.
+     */
+    private fun fitRom(name: String, b: ByteArray): ByteArray {
+        val size = ROM_SIZES[name] ?: return b
+        if (b.size == size || b.isEmpty()) return b
+        if (b.size < size && size % b.size == 0) return ByteArray(size) { b[it % b.size] }
+        return b.copyOf(size)
     }
 
     private enum class RomSource { YOURS, BUILT_IN, FREE, MISSING }
@@ -1018,10 +1278,26 @@ class MainActivity : Activity() {
         else -> RomSource.MISSING
     }
 
+    /** Whether a model needs a ROM to start: the Pentagon's only on the Pentagon; on
+     *  the BBC each model's own (Teletext, ADFS, networks and second processors
+     *  only once they're chosen). The desktop's romUsedBy says the same. */
+    private fun romUsedBy(p: MachineProfile, model: Int, name: String): Boolean = when {
+        p === SpectrumProfile && name in setOf("spectrum-pentagon.rom", "spectrum-trdos.rom") -> model == 5
+        p === BbcProfile -> name in when (model) {
+            3, 4 -> setOf("bbcbplus-mos200.rom", "bbc-basic2.rom", "bbc-dfs226.rom")
+            128 -> setOf("bbcmaster-mos320.rom")
+            129 -> setOf("bbcmc-mos510.rom")
+            6 -> setOf("bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom", "bbctorch-cccp102.rom", "bbctorch-mcp121abw.rom")
+            5 -> setOf("bbc-pandora200.rom", "bbcabc-mos200.rom")
+            else -> setOf("bbc-os12.rom", "bbc-basic2.rom", "bbc-dfs226.rom")
+        }
+        else -> true
+    }
+
     /** After a machine starts: say which ROM files it still needs. */
     private fun reportMissingRoms(p: MachineProfile, model: Int) {
         // ROMs only some models use (the Pentagon's) matter only on those models
-        val needed = missingRoms.filter { p !== SpectrumProfile || model == 5 || it !in setOf("spectrum-pentagon.rom", "spectrum-trdos.rom") }
+        val needed = missingRoms.filter { romUsedBy(p, model, it) }
         missingRoms.clear()
         if (needed.isEmpty()) return
         val names = needed.joinToString("\n") { "• $it" }
@@ -1094,12 +1370,49 @@ class MainActivity : Activity() {
     private fun sidewaysDir() = File(filesDir, "sideways").apply { mkdirs() }
     private fun sidewaysRoms(): List<File> = sidewaysDir().listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList()
 
-    /** Fit the user's sideways ROMs into the BBC's free sockets (highest first), then start it again so the OS finds them. */
+    // Each ROM's switch and socket, a line each: file name, on (1 or 0), socket (-1 = the highest free).
+    private fun swConfig() = File(filesDir, "sideways.cfg")
+    private fun swSettings(): Map<String, Pair<Boolean, Int>> =
+        (if (swConfig().isFile) swConfig().readLines() else emptyList()).mapNotNull { l ->
+            val p = l.split('\t'); if (p.size < 3) null else p[0] to Pair(p[1] != "0", p[2].toIntOrNull() ?: -1)
+        }.toMap()
+    private fun swSetting(f: File) = swSettings()[f.name] ?: Pair(true, -1)
+    private fun setSwSetting(f: File, on: Boolean, socket: Int) {
+        val m = swSettings().toMutableMap()
+        m[f.name] = Pair(on, socket)
+        val names = sidewaysRoms().map { it.name }.toSet()
+        swConfig().writeText(m.filterKeys { it in names }.entries.joinToString("") { "${it.key}\t${if (it.value.first) 1 else 0}\t${it.value.second}\n" })
+    }
+
+    /** The banks that are RAM on the BBC as it is now. */
+    private fun ramBanks(): Set<Int> = when (emu.model) {
+        128, 129 -> (4..7).toSet()
+        4 -> setOf(0, 1, 12, 13)
+        else -> if (emu.getOption(NativeMachine.OPT_SIDEWAYS_RAM) == 1) (4..7).toSet() else emptySet()
+    }
+
+    private fun socketName(s: Int): String {
+        if (s < 0) return "the highest free socket"
+        if (s in ramBanks()) return "sideways RAM bank $s"
+        val master = emu.model == 128 || emu.model == 129
+        val what = if (master) when (s) { in 9..15 -> " (the Master's own ROMs)"; 8 -> " (the network ROM)"; else -> "" }
+            else when (s) { 15 -> " (BASIC)"; 14 -> " (the DFS)"; 13 -> " (ADFS, with a hard disc)"; 12 -> " (the network ROM, with Econet)"; else -> "" }
+        return "socket $s$what"
+    }
+
+    /**
+     * Fit the user's sideways ROMs that are switched on: the ones given a socket
+     * first (a RAM bank takes the ROM's image), the rest in the highest free
+     * sockets; then start the BBC again so the OS finds them.
+     */
     private fun applySidewaysRoms() {
         if (profile !== BbcProfile) return
-        val roms = sidewaysRoms()
+        val roms = sidewaysRoms().map { it to swSetting(it) }.filter { it.second.first }
         if (roms.isEmpty()) return
-        for (f in roms) emu.load(f.readBytes(), "rom", false)?.let { toast("${f.name.substringAfter('-')}: $it") }
+        for ((f, s) in roms.sortedBy { if (it.second.second >= 0) 0 else 1 }) {
+            emu.setOptionValue(NativeMachine.OPT_ROM_SOCKET, s.second)
+            emu.load(f.readBytes(), "rom", false)?.let { toast("${f.name.substringAfter('-')}: $it") }
+        }
         emu.reset()
     }
 
@@ -1160,12 +1473,13 @@ class MainActivity : Activity() {
 
     private fun applyEconet() {
         val st = if (hasEconet(profile)) prefs.econetStation(profile.family) else 0
-        applyEnet()
-        applyMdfs()
-        // The E-Net and MDFS servers are station 254, so the built-in file server steps aside.
-        NativeMachine.nEconetServe(if (st != 0 && prefs.econetServer && !enetOn() && mdfsRunning.isEmpty()) econetDir().absolutePath else null)
+        // The file servers (the built-in one, E-Net, MDFS) are the RetroBeeb Server app's
+        // job now: stations reach one over AUN.
+        if (enetRunning.isNotEmpty()) { NativeMachine.nEnetServer(null, null, null, 0); enetRunning = "" }
+        if (mdfsRunning.isNotEmpty()) { NativeMachine.nMdfsServer(null, null, null, null, null, false); mdfsRunning = "" }
+        NativeMachine.nEconetServe(null)
         if (st != 0 && prefs.aunOn) {
-            if (!NativeMachine.nEconetAun(prefs.aunPort, st, if (prefs.econetServer) 254 else 0, prefs.aunHosts))
+            if (!NativeMachine.nEconetAun(prefs.aunPort, st, 0, prefs.aunHosts))
                 toast("Couldn't open UDP port ${prefs.aunPort} for AUN")
         } else NativeMachine.nEconetAun(0, 0, 0, null)
         if (!hasEconet(profile)) return
@@ -1197,17 +1511,12 @@ class MainActivity : Activity() {
                 toast("This computer is Econet station ${numbers[i]}")
             })
         }
-        add("Built-in file server (station 254): " + onOff(prefs.econetServer)) {
-            prefs.econetServer = !prefs.econetServer
-            applyEconet()
-            toast(if (prefs.econetServer) "File server on: it serves KilobyteDuo/Econet" else "File server off")
-        }
-        add("Internet link (AUN, UDP port ${prefs.aunPort}): " + onOff(prefs.aunOn)) {
+        add("Connect over the internet (AUN, UDP port ${prefs.aunPort}): " + onOff(prefs.aunOn)) {
             prefs.aunOn = !prefs.aunOn
             applyEconet()
             toast(if (prefs.aunOn) "AUN on: other stations reach this one on UDP port ${prefs.aunPort}" else "AUN off")
         }
-        add("Remote stations (AUN)…") { aunHostsDialog() }
+        add("File server and other stations (AUN)…") { aunHostsDialog() }
         if (profile === BbcProfile) {
             add("Network ROM: " + (if (prefs.bbcEconetRom == 0) "Acorn NFS / ANFS" else "Amcom E-Net client") + "…") {
                 val roms = arrayOf("Acorn NFS (Model B: DNFS 3.60) / ANFS 4.25 (Master)", "Amcom E-Net client (6.14B / 6.23M)")
@@ -1217,27 +1526,10 @@ class MainActivity : Activity() {
                     toast(if (i == 0) "Using Acorn's network ROM" else "Using Amcom's E-Net client (it needs an E-Net file server)")
                 })
             }
-            val disk = prefs.enetDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
-            add("E-Net file server (Amcom WFS on a second BBC): " + onOff(prefs.enetServer)) {
-                if (!prefs.enetServer && (prefs.enetDisk.isEmpty() || !File(prefs.enetDisk).exists())) { enetDiskMenu(); return@add }
-                prefs.enetServer = !prefs.enetServer
-                if (prefs.enetServer) prefs.mdfsServer = false
-                if (prefs.enetServer && prefs.bbcEconetRom == 0) prefs.bbcEconetRom = 1
-                applyEconet()
-                toast(if (prefs.enetServer) "E-Net server running (station 254): type *NET on this BBC and log on" else "E-Net server off")
-            }
-            add("E-Net server Winchester: $disk…") { enetDiskMenu() }
-            add(if (enetConsole) "Back to this BBC's screen" else "Show the E-Net server's screen and keyboard") {
-                if (enetRunning.isEmpty()) { toast("The E-Net server isn't running"); return@add }
-                enetConsole = !enetConsole
-                NativeMachine.nEnetConsole(enetConsole)
-                toast(if (enetConsole) "This is the E-Net server: *REPORT shows the network (ESCAPE to stop it)" else "Back to this BBC")
-            }
         }
-        add("SJ Research MDFS file server: " + (if (!prefs.mdfsServer) "off" else if (mdfsUtility) "utility mode" else "on") + "…") { mdfsMenu() }
-        add("Copy a ZIP of Acorn files into the file server…") { installEconetZip() }
+        // (File servers are the RetroBeeb Server's job now: connect to one over AUN.)
         show(dialog().setTitle("Econet").setItems(items.toTypedArray()) { _, which -> actions[which]() }
-            .setNegativeButton("Back") { _, _ -> ui.post { submenu("${profile.familyName} settings", ::computerItems) } })
+            .setNegativeButton("Back") { _, _ -> if (!Product.RETROBEEB) ui.post { submenu("${profile.familyName} settings", ::computerItems) } })
     }
 
     /**
@@ -1322,13 +1614,13 @@ class MainActivity : Activity() {
      * menus take them).
      */
     private fun mdfsTerminal(hint: String? = null) {
-        val text = android.widget.TextView(this).apply {
+        val text = android.widget.TextView(dialogContext()).apply {
             typeface = android.graphics.Typeface.MONOSPACE
             textSize = 11f
             setTextIsSelectable(true)
         }
         val scroll = android.widget.ScrollView(this).apply { addView(text) }
-        val line = android.widget.EditText(this).apply {
+        val line = android.widget.EditText(dialogContext()).apply {
             isSingleLine = true
             this.hint = "Type here"
             typeface = android.graphics.Typeface.MONOSPACE
@@ -1492,7 +1784,7 @@ class MainActivity : Activity() {
      * User 00 (its header) is the manager, with the password given.
      */
     private fun newEnetDisk(megabytes: Int) {
-        val box = android.widget.EditText(this).apply {
+        val box = android.widget.EditText(dialogContext()).apply {
             setText("PASS"); hint = "4 characters"
             filters = arrayOf(android.text.InputFilter.LengthFilter(4), android.text.InputFilter.AllCaps())
         }
@@ -1532,7 +1824,7 @@ class MainActivity : Activity() {
 
     /** The remote AUN stations: one "station host[:port]" a line. */
     private fun aunHostsDialog() {
-        val box = android.widget.EditText(this).apply {
+        val box = android.widget.EditText(dialogContext()).apply {
             setText(prefs.aunHosts)
             hint = "One a line: station host[:port]\ne.g. 254 192.168.1.20\n    101 beebem.local:32768"
             minLines = 4; maxLines = 12
@@ -1541,7 +1833,7 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        val port = android.widget.EditText(this).apply {
+        val port = android.widget.EditText(dialogContext()).apply {
             setText(prefs.aunPort.toString()); hint = "This station's UDP port (AUN uses 32768)"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
@@ -1562,24 +1854,53 @@ class MainActivity : Activity() {
         val roms = sidewaysRoms()
         val items = ArrayList<String>()
         items += "Add a ROM…"
-        roms.forEach { items += "Remove ${it.name.substringAfter('-')}" }
-        show(dialog().setTitle("Sideways ROMs (sockets 13 down; on the Master 3 down)")
+        roms.forEach { f ->
+            val (on, sock) = swSetting(f)
+            items += (if (on) "✓ " else "✗ ") + f.name.substringAfter('-') + ": " + (if (on) socketName(sock) else "off")
+        }
+        show(dialog().setTitle("Sideways ROMs")
             .setItems(items.toTypedArray()) { _, which ->
                 if (which == 0) browseFiles("Choose a sideways ROM (8K or 16K)") { files ->
                     for (f in files) {
                         val bytes = f.readBytes()
                         if (bytes.size != 8192 && bytes.size != 16384) { toast("${f.name} isn't an 8K or 16K ROM"); continue }
-                        File(sidewaysDir(), "%03d-%s".format(sidewaysRoms().size, f.name)).writeBytes(bytes)
+                        val n = (sidewaysRoms().maxOfOrNull { it.name.substringBefore('-').toIntOrNull() ?: 0 } ?: -1) + 1
+                        File(sidewaysDir(), "%03d-%s".format(n, f.name)).writeBytes(bytes)
                     }
                     restartMachine()
-                    toast("The BBC restarted with ${sidewaysRoms().size} sideways ROM(s)")
-                } else {
-                    roms[which - 1].delete()
-                    restartMachine()
-                    toast("Removed ${roms[which - 1].name.substringAfter('-')}")
-                }
+                    toast("The BBC restarted with ${sidewaysRoms().count { swSetting(it).first }} sideways ROM(s)")
+                } else ui.post { sidewaysRomOptions(roms[which - 1]) }
             }
             .setNegativeButton("Back") { _, _ -> ui.post { submenu("${profile.familyName} settings", ::computerItems) } })
+    }
+
+    private fun sidewaysRomOptions(f: File) {
+        val name = f.name.substringAfter('-')
+        val (on, sock) = swSetting(f)
+        val opts = arrayOf(if (on) "Turn off" else "Turn on", "Socket: ${socketName(sock)}…", "Remove")
+        show(dialog().setTitle(name)
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> { setSwSetting(f, !on, sock); restartMachine(); toast("$name turned ${if (on) "off" else "on"}"); ui.post { sidewaysRomMenu() } }
+                    1 -> ui.post { chooseSocket(f) }
+                    else -> { f.delete(); setSwSetting(f, true, -1); restartMachine(); toast("Removed $name"); ui.post { sidewaysRomMenu() } }
+                }
+            }
+            .setNegativeButton("Back") { _, _ -> ui.post { sidewaysRomMenu() } })
+    }
+
+    private fun chooseSocket(f: File) {
+        val name = f.name.substringAfter('-')
+        val sockets = listOf(-1) + (15 downTo 0)
+        show(dialog().setTitle("Socket for $name")
+            .setItems(sockets.map { if (it < 0) "Automatic: the highest free socket" else socketName(it).replaceFirstChar { c -> c.uppercase() } }.toTypedArray()) { _, which ->
+                val (on, _) = swSetting(f)
+                setSwSetting(f, on, sockets[which])
+                restartMachine()
+                toast("$name: ${socketName(sockets[which])}")
+                ui.post { sidewaysRomMenu() }
+            }
+            .setNegativeButton("Back") { _, _ -> ui.post { sidewaysRomOptions(f) } })
     }
 
     private fun installRom(name: String, bytes: ByteArray) {
@@ -1612,7 +1933,7 @@ class MainActivity : Activity() {
             val base = p.roms.map { asset(it) }.reduce { a, b -> a + b }
             return if (apple2cRom().exists()) base + apple2cRom().readBytes() else base
         }
-        if (p !== C64Profile) return p.roms.map { asset(it) }.reduce { a, b -> a + b }
+        if (p !== C64Profile) return p.roms.map { asset(it) }.fold(ByteArray(0)) { a, b -> a + b }
         // C64: built-in ROMs, unless the user installed their own (e.g. JiffyDOS)
         // or chose the free Open ROMs.
         val c64 = c64OriginalRoms()?.map { it.readBytes() }
@@ -1819,9 +2140,11 @@ class MainActivity : Activity() {
         panel.keyboard.releaseAll()
         if (p !== profile) {
             if (hasHardDisks(profile)) saveHardDisk(sync = true)
+            saveNonVolatile()
             emu.switchMachine(p.nativeId, romsFor(p))
             reportMissingRoms(p, model)
             profile = p
+            loadNonVolatile()
             prefs.family = p.family
             input.profile = p
             applyFastLoad()
@@ -1975,7 +2298,8 @@ class MainActivity : Activity() {
     private fun aboutForEdition(text: String): String {
         if (BuildConfig.FLAVOR != "public") return text
         val hiddenWords = mapOf(LisaProfile to "Lisa", ApricotProfile to "Apricot", Victor9kProfile to "Victor",
-            RainbowProfile to "Rainbow", PlexusProfile to "Plexus", Max80Profile to "MAX-80")
+            RainbowProfile to "Rainbow", PlexusProfile to "Plexus", Max80Profile to "MAX-80", Rm380zProfile to "380Z", Rm480zProfile to "480Z", NimbusProfile to "Nimbus",
+            Osborne1Profile to "Osborne", OsborneExecProfile to "Executive", KayproProfile to "Kaypro")
             .filterKeys { !Machines.isAvailable(it) }.values
         val shipped = listOf("Pete Walton", "Amstrad", "Sinclair", "Locomotive", "FreeDOS", "SeaBIOS", "CuteMouse", "xDMS")
         return text.lines()
@@ -1987,17 +2311,61 @@ class MainActivity : Activity() {
                     "Free replacements are built in for the C64 (Open ROMs), Atari ST (EmuTOS) and QL (Minerva).")
     }
 
+    /** RetroBeeb's own About text: its computers, add-ons and files. */
+    private val retrobeebAbout =
+        "An emulator of the BBC Micro and the computers built round it.\n" +
+            "© 2026 Pete Walton\n" +
+            "Free software under the GNU GPL v3 or later: ${Product.SITE}\n" +
+            "Made using AI from Claude\n\n" +
+            "COMPUTERS\n" +
+            "• BBC Micro Model A and Model B\n" +
+            "• BBC Micro Model B+ and B+ 128\n" +
+            "• BBC Master 128 and Master Compact\n" +
+            "• Acorn Cambridge Workstation (32016, Panos)\n" +
+            "• Torch CF240 (Z80, CPN)\n\n" +
+            "SECOND PROCESSORS\n" +
+            "• 6502 Second Processor\n" +
+            "• 32016 Second Processor (Pandora, Panos)\n" +
+            "• Z80 Second Processor (CP/M 2.2, ZNOS on Econet)\n" +
+            "• 80186 Second Processor (Master 512, DOS Plus)\n" +
+            "• Torch Z80 card\n\n" +
+            "EXPANSIONS\n" +
+            "• Econet (Acorn NFS/ANFS, Amcom E-Net), to a RetroBeeb Server over AUN\n" +
+            "• Teletext Adapter (ATS), from T42 captures or a live packet server\n" +
+            "• Sideways ROMs, SCSI hard disc (ADFS), WiFi modem\n\n" +
+            "FILES (also inside ZIP)\n" +
+            "Discs: SSD, DSD (DFS), ADF, ADL (ADFS), IMD\n" +
+            "Tapes: UEF\n" +
+            "Hard discs: HDF and other ADFS images\n" +
+            "Teletext: T42\n" +
+            "Sideways ROMs: ROM\n\n" +
+            "CONTROLS\n" +
+            "D-pad / left stick: joystick   A: fire\n" +
+            "L1: quick save   R1: quick load   R2 (hold): fast forward\n" +
+            "Start, Select or Back: settings (L1 and R1 change tab there)\n" +
+            "Swipe in from the right edge, or down above the keys, for settings\n\n" +
+            "ROMS\n" +
+            "BBC Micro and Master MOS, BASIC, DFS, ADFS, NFS and ANFS © Acorn Computers / the BBC.\n" +
+            "Tube ROMs, Pandora, the Business Computer MOS and the 80186 BIOS © Acorn Computers.\n" +
+            "Torch MCP and CCCP © Torch Computers.\n" +
+            "ZNOS © SJ Research (freeware).\n" +
+            "E-Net ROMs © Amcom.\n" +
+            "Advanced Teletext System © BBC Soft.\n" +
+            "Included for personal use with this emulator."
+
     private fun showAbout() {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
-        show(dialog().setTitle("Kilobyte $version")
-            .setMessage(aboutForEdition(
+        show(dialog().setTitle("${Product.NAME} $version")
+            .setMessage(if (Product.RETROBEEB) retrobeebAbout else aboutForEdition(
                 "A dual-screen emulator of classic home computers.\n" +
                     "© 2026 Pete Walton\n" +
-                    "Free software under the GNU GPL v3 or later: github.com/pjwalton1972/Kilobyte\n" +
+                    "Free software under the GNU GPL v3 or later: ${Product.SITE}\n" +
                     "Made using AI from Claude\n\n" +
                     "COMPUTERS\n" +
                     "• Sinclair ZX Spectrum 48K, 128K and +3\n" +
-                    "• Amstrad CPC 464 and 6128\n" +
+                    "• Amstrad CPC 464 and 6128, PC1512 and PC1640, and PCW8256 and PCW8512\n" +
+                    "• Camputers Lynx 48K, 96K and 128K\n" +
+                    "• Grundy NewBrain\n" +
                     "• Commodore 64 (with 1541 drive) and VIC-20\n" +
                     "• Acorn BBC Micro Model B and BBC Master 128\n" +
                     "• Apple ][, ][ plus, //e, enhanced //e and //c\n" +
@@ -2059,8 +2427,8 @@ class MainActivity : Activity() {
                     "Mouse (Amiga, Mac, Atari ST, PC): drag on the space above the keyboard, or 🖱 Pad for a full trackpad; " +
                     "🕹 or L2 makes the d-pad move the mouse (A/B left and right buttons); the right stick always moves it\n\n" +
                     "ROMS\n" +
-                    "ZX Spectrum and Amstrad CPC ROMs © Amstrad, distributed with their permission for use " +
-                    "with emulators. CPC BASIC © Locomotive Software.\n" +
+                    "ZX Spectrum, Amstrad CPC, PC1512 and PC1640 ROMs © Amstrad, distributed with their permission for use " +
+                    "with emulators. CPC BASIC © Locomotive Software. PC1512 and PC1640 hardware details from MAME's pc1512, ams40041 and pc1640_iga drivers (BSD-3-Clause). The PC1640's EGA BIOS © Paradise Systems and Amstrad.\n" +
                     "Commodore 64, VIC-20 and 1541 ROMs © Commodore Business Machines (now Cloanto).\n" +
                     "BBC Micro MOS, BASIC and DFS © Acorn Computers / the BBC.\n" +
                     "BBC Master MOS 3.20 and its ROMs © Acorn Computers.\n" +
@@ -2088,6 +2456,8 @@ class MainActivity : Activity() {
                     "Apricot PC boot ROM © ACT (Applied Computer Techniques).\n" +
                     "RISC OS 3.11 © Acorn Computers (now RISC OS Developments).\n" +
                     "Plexus P/20 boot ROMs © Plexus Computers; hardware model after plexus-p20 by Sprite_tm (MIT).\n" +
+                    "RM 380Z, LINK 480Z and Nimbus ROMs © Research Machines; hardware details from MAME's RM drivers (BSD-3-Clause).\n" +
+                    "Osborne 1 and Executive ROMs © Osborne Computer Corporation; Kaypro II ROMs © Non-Linear Systems; hardware details from MAME's osborne1, osbexec and kaypro drivers (BSD-3-Clause).\n" +
                     "CuteMouse driver © its authors (GPL).\n" +
                     "Included for personal use with this emulator."
             ))
@@ -2111,13 +2481,15 @@ class MainActivity : Activity() {
             if (body.isNotEmpty()) all.append("\n\n============================================================\n")
                 .append(title).append("\n\n").append(body)
         }
-        val text = android.widget.TextView(this).apply {
+        // (made in the dialog's own theme, so the text takes its colour, not the activity's)
+        val themed = dialogContext()
+        val text = android.widget.TextView(themed).apply {
             this.text = all
             textSize = 11f
             setTextIsSelectable(true)
             setPadding(48, 16, 48, 16)
         }
-        val d = show(dialog().setTitle("Open-source licences").setView(android.widget.ScrollView(this).apply { addView(text) })
+        val d = show(dialog().setTitle("Open-source licences").setView(android.widget.ScrollView(themed).apply { addView(text) })
             .setNeutralButton("Save source code") { _, _ -> saveSources() }
             .setPositiveButton("OK", null))
         d.window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
@@ -2133,7 +2505,7 @@ class MainActivity : Activity() {
             for (z in zips) assets.open("licenses/$z").use { i -> File(dir, z).outputStream().use { o -> i.copyTo(o) } }
             zips.size
         }
-        toast(saved.fold({ "Source code saved to KilobyteDuo/Sources ($it file${if (it == 1) "" else "s"})" }, { "Couldn't save: ${it.message}" }))
+        toast(saved.fold({ "Source code saved to ${Product.FOLDER}/Sources ($it file${if (it == 1) "" else "s"})" }, { "Couldn't save: ${it.message}" }))
     }
 
     private fun swapScreens() {
@@ -2149,6 +2521,14 @@ class MainActivity : Activity() {
         emu.setOptionValue(NativeMachine.OPT_JOY_PORT, prefs.joyPort)
         emu.setOption(NativeMachine.OPT_TRUE_DRIVE, prefs.trueDrive)
         if (profile === AmigaProfile) emu.setOption(NativeMachine.OPT_SECOND_DRIVE, prefs.amigaDf1)
+        if (profile === BbcProfile) emu.setOptionValue(NativeMachine.OPT_SECOND_PROCESSOR, prefs.bbcCopro)
+        if (profile === BbcProfile) {
+            emu.setOptionValue(NativeMachine.OPT_SIDEWAYS_RAM, if (prefs.bbcSidewaysRam) 1 else 0)
+            emu.setOptionValue(NativeMachine.OPT_FDC_8271, if (prefs.bbc8271) 1 else 0)
+            emu.setOptionValue(NativeMachine.OPT_MUSIC5000, if (prefs.bbcMusic5000) 1 else 0)
+            emu.setOptionValue(NativeMachine.OPT_TELETEXT, if (prefs.bbcTeletext) 1 else 0)
+            applyTeletextServer()
+        }
         emu.fastTape = prefs.fastLoad
         restoreDrive1()
     }
@@ -2203,6 +2583,49 @@ class MainActivity : Activity() {
         prefs.setDrive1Path(profile, if (path.isNotEmpty() && ext in WRITABLE_DISKS) path else "")
         lastWrittenDrive1 = null
         toast("$name is in ${driveName()}")
+    }
+
+    // The Teletext Adapter's live source: a packet server (as BeebEm's), channel n on port+n.
+    private fun applyTeletextServer() {
+        val s = prefs.teletextServer.trim()
+        if (!prefs.bbcTeletext || s.isEmpty()) { NativeMachine.nTeletextServer(null, 0); return }
+        val c = s.lastIndexOf(':')
+        val host = if (c > 0) s.substring(0, c) else s
+        val port = if (c > 0) s.substring(c + 1).toIntOrNull() ?: 19761 else 19761
+        Thread { NativeMachine.nTeletextServer(host, port) }.start()     // (looking the name up can take a moment)
+    }
+
+    private fun teletextServerDialog() {
+        val box = android.widget.EditText(dialogContext()).apply {
+            setText(prefs.teletextServer)
+            hint = "host:port (channel 1 on port, 2 on port+1...)"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val frame = android.widget.FrameLayout(this).apply { setPadding(48, 16, 48, 0); addView(box) }
+        show(dialog().setTitle("Teletext packet server")
+            .setMessage("Live teletext from a packet server (the TCP stream BeebEm takes, e.g. from a RetroBeeb Server or vbit2). Leave it empty to use only capture files (.T42, loaded like a disc).")
+            .setView(frame)
+            .setPositiveButton("OK") { _, _ ->
+                prefs.teletextServer = box.text.toString().trim()
+                applyTeletextServer()
+                toast(if (prefs.teletextServer.isEmpty()) "No teletext server" else "Tuning to ${prefs.teletextServer}")
+            }
+            .setNegativeButton("Cancel", null))
+    }
+
+    // The BBC's second processors whose ROMs are here, to choose between.
+    private fun coproItems(): List<MenuItem> {
+        val have = emu.getOption(NativeMachine.OPT_SECOND_PROCESSORS)
+        val now = emu.getOption(NativeMachine.OPT_SECOND_PROCESSOR)
+        return (0..7).filter { it == 0 || have and (1 shl (it - 1)) != 0 }.map { k ->
+            MenuItem((if (k == now) "✓ " else "") + COPRO_NAMES[k]) {
+                prefs.bbcCopro = k
+                saveModifiedDisk()
+                emu.setOptionValue(NativeMachine.OPT_SECOND_PROCESSOR, k)
+                toast(if (k == 0) "No second processor (reset)" else "${COPRO_NAMES[k]} (reset)")
+            }
+        }
     }
 
     private fun drive1Items(): List<MenuItem> {
@@ -2312,7 +2735,7 @@ class MainActivity : Activity() {
         if (Storage.ready()) { then(); return }
         show(dialog().setTitle("Allow access to your games")
             .setMessage(
-                "Kilobyte reads games and ROMs straight from your storage and SD card.\n\n" +
+                "${Product.NAME} reads games and ROMs straight from your storage and SD card.\n\n" +
                     "On the next screen, switch on \"Allow access to manage all files\", then come back."
             )
             .setPositiveButton("Continue") { _, _ ->
@@ -2328,8 +2751,11 @@ class MainActivity : Activity() {
 
     /** Our own game browser, starting on the current computer's games folder. */
     private fun openFile() {
+        // Picked from the settings panel: close it first, then open the browser once it has gone.
+        settingsPanel?.let { it.dismiss(); ui.post { openFile() }; return }
         if (openDialogs > 0) return
         withStorageAccess {
+            installIncludedDiscs()
             FileBrowser(this, prefs, profile, present = { b -> show(b) },
                 onLoad = { f, fam ->
                     currentGameFile = null
@@ -2348,6 +2774,39 @@ class MainActivity : Activity() {
                     FileBrowser.markPlayed(this, f)
                 }).show()
         }
+    }
+
+    /**
+     * The discs (and the odd ROM) that come with the app, in assets/discs:
+     * copied once into an "Included discs" folder in the BBC's games folder
+     * (made, and set as its games folder, when there isn't one), where the
+     * browser shows them with the rest. Files already there are left alone,
+     * so a disc that's been written to keeps its changes.
+     */
+    private fun installIncludedDiscs() {
+        val names = try { assets.list("discs").orEmpty() } catch (e: java.io.IOException) { emptyArray() }
+        if (names.isEmpty() || !Storage.ready()) return
+        if (prefs.includedDiscs == BuildConfig.VERSION_NAME) return
+        val bbc = Machines.forFamily("bbc")
+        var home = prefs.folder(bbc)
+        if (home.isEmpty() || !File(home).isDirectory) {
+            home = Storage.gamesFolder(bbc.familyName).absolutePath
+            prefs.setFolder(bbc, home)
+        }
+        val dir = File(home, "Included discs").apply { mkdirs() }
+        Thread {
+            var n = 0
+            for (name in names) {
+                val f = File(dir, name)
+                if (f.exists()) continue
+                try {
+                    assets.open("discs/$name").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                    n++
+                } catch (e: java.io.IOException) { f.delete() }
+            }
+            prefs.includedDiscs = BuildConfig.VERSION_NAME
+            if (n > 0) ui.post { toast("$n included disc${if (n == 1) "" else "s"} put in ${dir.name}") }
+        }.start()
     }
 
     /** The computer whose tab a game was picked from (decides shared formats). */
@@ -2404,6 +2863,12 @@ class MainActivity : Activity() {
                 loadBytes(name.substringBeforeLast('.'), bytes)
                 return
             }
+            if (name.substringAfterLast('.', "").lowercase() == "zip" && isNewBrainTapeZip(bytes)) {
+                // A NewBrain tape kept as its files and their order (_dir.txt): the computer takes the whole ZIP.
+                mediaSet = emptyList()
+                loadBytes(name.substringBeforeLast('.') + ".nbt", bytes)
+                return
+            }
             if (name.substringAfterLast('.', "").lowercase() == "zip" && isTiCartridgeZip(bytes)) {
                 // A TI-99 cartridge made of several files (C, D and G parts, or an RPK's layout): the computer takes the whole ZIP.
                 mediaSet = emptyList()
@@ -2433,6 +2898,22 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             error(e.message ?: e.toString())
         }
+    }
+
+    /** A ZIP holding a NewBrain tape: a _dir.txt and the tape files it lists. */
+    private fun isNewBrainTapeZip(zip: ByteArray): Boolean {
+        var dir = false; var tapes = 0
+        try {
+            ZipInputStream(ByteArrayInputStream(zip)).use { z ->
+                while (true) {
+                    val e = z.nextEntry ?: break
+                    val n = e.name.substringAfterLast('/').lowercase()
+                    if (n == "_dir.txt") dir = true
+                    else if (n.endsWith(".bas") || n.endsWith(".dat")) tapes++
+                }
+            }
+        } catch (_: Exception) { return false }
+        return dir && tapes > 0
     }
 
     /** A ZIP holding a TI-99 cartridge: an RPK layout, or (with the TI chosen) its C/D/G or banked ROM files. */
@@ -2547,7 +3028,8 @@ class MainActivity : Activity() {
             val loadExt = if (target === Ti99Profile && ext == "bin") Ti99Profile.binType(name) else ext
             val err = emu.load(bytes, loadExt, true)
             if (err != null) throw IllegalStateException(err)
-            val pcHard = (target === PcProfile && (ext in PC_HARD_DISKS || bytes.size > 2949120)) ||
+            if (ext == "t42") { prefs.bbcTeletext = true; toast("$name is on the Teletext Adapter's channels: *TELETEXT"); return }
+            val pcHard = ((target === PcProfile || target === Pc1512Profile || target === Pc1640Profile) && (ext in PC_HARD_DISKS || bytes.size > 2949120)) ||
                 (target === ApricotProfile && ext == "hdd") || target === PlexusProfile ||
                 (target === ArchimedesProfile && ext == "hdf") ||
                 (target === Apple2gsProfile && Apple2gsProfile.isHardDisk(ext, bytes.size)) ||
@@ -2660,13 +3142,13 @@ class MainActivity : Activity() {
     /** The hard disk file of the running computer (PC or Apricot Xi), or "". */
     private var hardDiskPath: String
         get() = when (profile) {
-            PcProfile -> prefs.pcHardDisk; Pc486Profile -> prefs.pc486HardDisk; ApricotProfile -> prefs.apricotHardDisk; PlexusProfile -> prefs.plexusHardDisk
+            PcProfile -> prefs.pcHardDisk; Pc1512Profile -> prefs.pc1512HardDisk; Pc1640Profile -> prefs.pc1640HardDisk; Pc486Profile -> prefs.pc486HardDisk; ApricotProfile -> prefs.apricotHardDisk; PlexusProfile -> prefs.plexusHardDisk
             ArchimedesProfile -> prefs.archimedesHardDisk; Apple2gsProfile -> prefs.apple2gsHardDisk; BbcProfile -> prefs.bbcHardDisk
             AmigaProfile -> prefs.amigaHardDisk; LisaProfile -> prefs.lisaHardDisk; MacProfile -> prefs.macHardDisk; AtariStProfile -> prefs.stHardDisk; Apple2Profile -> prefs.apple2HardDisk; else -> ""
         }
         set(v) {
             when (profile) {
-                PcProfile -> prefs.pcHardDisk = v; Pc486Profile -> prefs.pc486HardDisk = v; ApricotProfile -> prefs.apricotHardDisk = v; PlexusProfile -> prefs.plexusHardDisk = v
+                PcProfile -> prefs.pcHardDisk = v; Pc1512Profile -> prefs.pc1512HardDisk = v; Pc1640Profile -> prefs.pc1640HardDisk = v; Pc486Profile -> prefs.pc486HardDisk = v; ApricotProfile -> prefs.apricotHardDisk = v; PlexusProfile -> prefs.plexusHardDisk = v
                 ArchimedesProfile -> prefs.archimedesHardDisk = v
                 BbcProfile -> prefs.bbcHardDisk = v
                 Apple2gsProfile -> prefs.apple2gsHardDisk = v
@@ -2679,7 +3161,7 @@ class MainActivity : Activity() {
             }
         }
 
-    private fun hasHardDisks(p: MachineProfile) = p === PcProfile || p === Pc486Profile || p === ApricotProfile || p === PlexusProfile || p === ArchimedesProfile || p === Apple2gsProfile || p === BbcProfile ||
+    private fun hasHardDisks(p: MachineProfile) = p === PcProfile || p === Pc1512Profile || p === Pc1640Profile || p === Pc486Profile || p === ApricotProfile || p === PlexusProfile || p === ArchimedesProfile || p === Apple2gsProfile || p === BbcProfile ||
         p === LisaProfile || (p === AmigaProfile && emu.model == 1200) || (p === MacProfile && emu.model == 1) || p === AtariStProfile || (p === Apple2Profile && emu.model != 7)
 
     /** Where Amiga hard files live: KilobyteDuo/Amiga. */
@@ -2723,7 +3205,7 @@ class MainActivity : Activity() {
         var f = File(lisaDir(), "LisaOffice.dc42")
         while (f.exists()) { n++; f = File(lisaDir(), "LisaOffice$n.dc42") }
         try { assets.open("roms/lisa-office.dc42").use { input -> f.outputStream().use { input.copyTo(it) } } }
-        catch (e: java.io.IOException) { throw IllegalStateException("The Lisa Office System disk isn't included in this version of Kilobyte") }
+        catch (e: java.io.IOException) { throw IllegalStateException("The Lisa Office System disk isn't included in this version of ${Product.NAME}") }
         return f
     }
 
@@ -2756,7 +3238,7 @@ class MainActivity : Activity() {
     }
 
     private fun isHardDiskFile(f: File): Boolean = when (profile) {
-        PcProfile -> isPcHardDisk(f)
+        PcProfile, Pc1512Profile, Pc1640Profile -> isPcHardDisk(f)
         Pc486Profile -> Pc486Profile.isHardDisk(f.name.substringAfterLast('.', "").lowercase(), f.length())
         ApricotProfile -> f.name.substringAfterLast('.', "").lowercase() == "hdd"
         PlexusProfile -> f.name.substringAfterLast('.', "").lowercase() == "img"
@@ -3491,6 +3973,45 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The PC1512's or PC1640's hard disk: a blank 10 or 20 MB disk (the HD10 and HD20 geometries) to set up with FDISK and FORMAT C:/S. */
+    private fun pc1512HardDiskMenu() {
+        val items = arrayListOf("Make a new 20 MB hard disk (blank)…", "Make a new 10 MB hard disk (blank)…")
+        val model = if (profile === Pc1640Profile) "PC1640" else "PC1512"
+        val has = hardDiskPath.isNotEmpty() && File(hardDiskPath).exists()
+        if (has) items += "Remove the hard disk"
+        val name = if (has) File(hardDiskPath).name else "none (open an HDD file to use one)"
+        show(dialog().setTitle("Hard disk (C:): $name")
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which) {
+                    0, 1 -> withStorageAccess {
+                        try {
+                            // Tandon TM262 (615 x 4 x 17) or TM252 (306 x 4 x 17), 512-byte sectors
+                            val cyls = if (which == 0) 615 else 306
+                            val img = ByteArray(cyls * 4 * 17 * 512)
+                            var n = 1
+                            while (File(pcDir(), "$model hard disk $n.hdd").exists()) n++
+                            val f = File(pcDir(), "$model hard disk $n.hdd")
+                            f.writeBytes(img)
+                            hardDiskPath = f.absolutePath
+                            val err = emu.load(img, "hdd", true)
+                            if (err != null) throw IllegalStateException(err)
+                            toast("Made ${f.name}: start MS-DOS from floppy, then FDISK and FORMAT C:/S")
+                        } catch (e: Exception) {
+                            error(e.message ?: e.toString())
+                        }
+                    }
+                    2 -> {
+                        saveHardDisk(sync = true)
+                        hardDiskPath = ""
+                        emu.removeHardDisk()
+                        emu.reset()
+                        toast("Hard disk removed")
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null))
+    }
+
     private fun newPcHardDisk() {
         val sizes = intArrayOf(10, 20, 32, 64, 128)
         show(dialog().setTitle("New hard disk")
@@ -3662,7 +4183,27 @@ class MainActivity : Activity() {
     }
 
     /** Remember exactly where we were in the current game (only if a game is loaded). */
+    /** Where a computer's battery-backed settings are kept between runs. */
+    private fun nonVolatileFile(p: MachineProfile) = File(File(filesDir, "nvram").apply { mkdirs() }, "${p.family}.bin")
+
+    private fun saveNonVolatile() {
+        try {
+            val d = emu.nonVolatile()
+            if (d.isNotEmpty()) nonVolatileFile(profile).writeBytes(d)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadNonVolatile() {
+        try {
+            val f = nonVolatileFile(profile)
+            if (f.exists()) emu.setNonVolatile(f.readBytes())
+        } catch (_: Exception) {
+        }
+    }
+
     private fun saveSession() {
+        saveNonVolatile()
         saveHardDisk(sync = true)
         if (prefs.gameName.isEmpty()) return
         saveModifiedDisk()
@@ -3709,7 +4250,8 @@ private val FREE_ROMS = mapOf(
 
 /** The usual size of each ROM file (a missing one is replaced by zeros of this size). */
 /** ROM files a computer can use but doesn't need (it starts without them, unannounced). */
-private val OPTIONAL_ROMS = setOf("atom-nfs.rom")
+private val OPTIONAL_ROMS = setOf("atom-nfs.rom", "rm480z-mq2.rom", "nimbus-eeprom.bin")
+private val COPRO_NAMES = arrayOf("None", "6502 Second Processor", "32016 Second Processor", "Z80 Second Processor", "Torch Z80 Communicator", "80186 Second Processor", "Master Turbo (65C102, 4 MHz)", "ARM Second Processor")
 private const val MDFS_ROM = "sj-mdfs103.rom"
 
-private val ROM_SIZES = mapOf("atom-nfs.rom" to 4096, "coco-disk.rom" to 8192, "dragondos.rom" to 8192, "electron-adfs.rom" to 16384, "electron-dfs.rom" to 16384, "apple2-disk2.rom" to 256, "apple2-ssc.rom" to 2048, "apple2-video.rom" to 2048, "apple2.rom" to 12288, "apple2e-enh.rom" to 16384, "apple2e-video.rom" to 4096, "apple2e.rom" to 16384, "apple2gs.chr" to 4096, "apple2gs.rom" to 262144, "apple2plus.rom" to 12288, "apricot-bios.rom" to 16384, "archimedes-cmos.bin" to 256, "ataribas.rom" to 8192, "atarixl.rom" to 16384, "atom-basic.rom" to 4096, "atom-dos.rom" to 4096, "atom-float.rom" to 4096, "atom-kernel.rom" to 4096, "amcom-enet614b.rom" to 16384, "amcom-enet623m.rom" to 16384, "amcom-wfs634b.rom" to 16384, "bbc-adfs130.rom" to 16384, "bbc-dnfs.rom" to 16384, "bbcmaster-anfs425.rom" to 16384, "bbc-basic2.rom" to 16384, "bbc-dfs226.rom" to 16384, "bbc-os12.rom" to 16384, "bbc-teletext.rom" to 46080, "bbcmaster-mos320.cmos" to 64, "bbcmaster-mos320.rom" to 131072, "c128-basic.rom" to 32768, "c128-chargen.rom" to 8192, "c128-kernal.rom" to 16384, "c64-1541.rom" to 16384, "c64-basic.rom" to 8192, "c64-chargen.rom" to 4096, "c64-kernal.rom" to 8192, "cga-font.rom" to 2048, "coco2.rom" to 16384, "cpc-amsdos.rom" to 16384, "cpc-rs232.rom" to 8192, "cpc464.rom" to 32768, "cpc6128.rom" to 32768, "dragon32.rom" to 16384, "dragon64.rom" to 32768, "electron-os100.rom" to 16384, "emutos-192uk.img" to 196608, "kick13.rom" to 262144, "kick204.rom" to 524288, "kick31.rom" to 524288, "lisa.rom" to 16640, "mac-system3.img" to 819200, "mac-system608.img" to 819200, "macplus.rom" to 131072, "max80-boot.rom" to 512, "msx-disk.rom" to 16384, "msx-rs232.rom" to 16384, "msx1-bios.rom" to 32768, "msx2-bios.rom" to 32768, "msx2-sub.rom" to 16384, "oric-atmos.rom" to 16384, "oric-microdisc.rom" to 8192, "oric1.rom" to 16384, "pc-freedos.img" to 368640, "seabios.bin" to 131072, "vgabios-stdvga.bin" to 39424, "pcxt.rom" to 65536, "pet.rom" to 79872, "plexus-u15.rom" to 32768, "plexus-u17.rom" to 32768, "plus4-3plus1-hi.rom" to 16384, "plus4-3plus1-lo.rom" to 16384, "plus4-basic.rom" to 16384, "plus4-kernal.rom" to 16384, "ql-ipc.rom" to 2048, "ql-js.rom" to 49152, "ql-minerva.rom" to 49152, "ql-tk2.rom" to 16384, "rainbow.rom" to 37376, "riscos311.rom" to 2097152, "spectrum-if1.rom" to 8192, "spectrum-pentagon.rom" to 32768, "spectrum-plus2.rom" to 32768, "spectrum-plus3.rom" to 65536, "spectrum-trdos.rom" to 16384, "spectrum128-0.rom" to 16384, "spectrum128-1.rom" to 16384, "spectrum48.rom" to 16384, "tandy1000.rom" to 65536, "ti99-rs232.rom" to 4096, "ti99.rom" to 81920, "tos100uk.img" to 196608, "tos102uk.img" to 196608, "tos104uk.img" to 196608, "trs80-model1.rom" to 12288, "trs80-model3.rom" to 14336, "vic20-basic.rom" to 8192, "vic20-chargen.rom" to 4096, "vic20-kernal-ntsc.rom" to 8192, "vic20-kernal.rom" to 8192, "victor9k-bios.rom" to 8192, "victor9k-gcr.rom" to 2048, "victor9k-kb.rom" to 1024, "victor9k-scp.rom" to 1024, "zx81.rom" to 8192)
+private val ROM_SIZES = mapOf("atom-nfs.rom" to 4096, "lynx.rom" to 73728, "newbrain.rom" to 185344, "coco-disk.rom" to 8192, "dragondos.rom" to 8192, "electron-adfs.rom" to 16384, "electron-dfs.rom" to 16384, "apple2-disk2.rom" to 256, "apple2-ssc.rom" to 2048, "apple2-video.rom" to 2048, "apple2.rom" to 12288, "apple2e-enh.rom" to 16384, "apple2e-video.rom" to 4096, "apple2e.rom" to 16384, "apple2gs.chr" to 4096, "apple2gs.rom" to 262144, "apple2plus.rom" to 12288, "apricot-bios.rom" to 16384, "archimedes-cmos.bin" to 256, "ataribas.rom" to 8192, "atarixl.rom" to 16384, "atom-basic.rom" to 4096, "atom-dos.rom" to 4096, "atom-float.rom" to 4096, "atom-kernel.rom" to 4096, "amcom-enet614b.rom" to 16384, "amcom-enet623m.rom" to 16384, "amcom-wfs634b.rom" to 16384, "bbc-adfs130.rom" to 16384, "bbc-dnfs.rom" to 16384, "bbcmaster-anfs425.rom" to 16384, "bbc-basic2.rom" to 16384, "bbc-dfs226.rom" to 16384, "bbc-os12.rom" to 16384, "bbc-teletext.rom" to 46080, "bbc-tube6502.rom" to 2048, "bbcbplus-mos200.rom" to 16384, "bbcmc-mos510.rom" to 65536, "bbc-pandora200.rom" to 32768, "bbcabc-mos200.rom" to 16384, "bbc-tubez80.rom" to 4096, "bbctorch-cccp102.rom" to 8192, "bbctorch-mcp121abl.rom" to 16384, "bbctorch-mcp121abw.rom" to 16384, "bbctorch-mcp122abm.rom" to 16384, "bbc-znos101.rom" to 8192, "bbc-m512bios.rom" to 16384, "bbc-ats30.rom" to 16384, "bbc-dfs8271.rom" to 16384, "bbc-tube65c102.rom" to 4096, "bbc-armeval101.rom" to 16384, "bbcmaster-mos320.cmos" to 64, "bbcmaster-mos320.rom" to 131072, "c128-basic.rom" to 32768, "c128-chargen.rom" to 8192, "c128-kernal.rom" to 16384, "c64-1541.rom" to 16384, "c64-basic.rom" to 8192, "c64-chargen.rom" to 4096, "c64-kernal.rom" to 8192, "cga-font.rom" to 2048, "coco2.rom" to 16384, "cpc-amsdos.rom" to 16384, "cpc-rs232.rom" to 8192, "cpc464.rom" to 32768, "cpc6128.rom" to 32768, "dragon32.rom" to 16384, "dragon64.rom" to 32768, "electron-os100.rom" to 16384, "emutos-192uk.img" to 196608, "kick13.rom" to 262144, "kick204.rom" to 524288, "kick31.rom" to 524288, "lisa.rom" to 16640, "mac-system3.img" to 819200, "mac-system608.img" to 819200, "macplus.rom" to 131072, "max80-boot.rom" to 512, "rm380z.rom" to 7680, "rm480z.rom" to 40960, "rm480z-mq2.rom" to 8192, "nimbus.rom" to 65536, "nimbus-hexec.rom" to 4096, "nimbus-eeprom.bin" to 32, "osborne1.rom" to 6144, "osbexec.rom" to 8192, "kayproii.rom" to 6144, "msx-disk.rom" to 16384, "msx-rs232.rom" to 16384, "msx1-bios.rom" to 32768, "msx2-bios.rom" to 32768, "msx2-sub.rom" to 16384, "oric-atmos.rom" to 16384, "oric-microdisc.rom" to 8192, "oric1.rom" to 16384, "pc-freedos.img" to 368640, "seabios.bin" to 131072, "vgabios-stdvga.bin" to 39424, "pcxt.rom" to 65536, "pc1512.rom" to 24576, "pc1640.rom" to 49152, "pet.rom" to 79872, "plexus-u15.rom" to 32768, "plexus-u17.rom" to 32768, "plus4-3plus1-hi.rom" to 16384, "plus4-3plus1-lo.rom" to 16384, "plus4-basic.rom" to 16384, "plus4-kernal.rom" to 16384, "ql-ipc.rom" to 2048, "ql-js.rom" to 49152, "ql-minerva.rom" to 49152, "ql-tk2.rom" to 16384, "rainbow.rom" to 37376, "riscos311.rom" to 2097152, "spectrum-if1.rom" to 8192, "spectrum-pentagon.rom" to 32768, "spectrum-plus2.rom" to 32768, "spectrum-plus3.rom" to 65536, "spectrum-trdos.rom" to 16384, "spectrum128-0.rom" to 16384, "spectrum128-1.rom" to 16384, "spectrum48.rom" to 16384, "tandy1000.rom" to 65536, "ti99-rs232.rom" to 4096, "ti99.rom" to 81920, "tos100uk.img" to 196608, "tos102uk.img" to 196608, "tos104uk.img" to 196608, "trs80-model1.rom" to 12288, "trs80-model3.rom" to 14336, "vic20-basic.rom" to 8192, "vic20-chargen.rom" to 4096, "vic20-kernal-ntsc.rom" to 8192, "vic20-kernal.rom" to 8192, "victor9k-bios.rom" to 8192, "victor9k-gcr.rom" to 2048, "victor9k-kb.rom" to 1024, "victor9k-scp.rom" to 1024, "zx81.rom" to 8192)

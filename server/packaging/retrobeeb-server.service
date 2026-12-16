@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroBeeb Server (Econet: Level 3, AUN and the Econet HAT)
+After=network-online.target
+Wants=network-online.target
+Conflicts=econet-hpbridge.service
+
+[Service]
+Type=simple
+User=retrobeeb
+Group=retrobeeb
+SupplementaryGroups=econet
+StateDirectory=retrobeeb-server
+ExecStart=/usr/bin/retrobeeb-server --data /var/lib/retrobeeb-server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

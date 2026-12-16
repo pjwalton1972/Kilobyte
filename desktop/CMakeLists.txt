@@ -20,6 +20,26 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 option(KILOBYTE_DEV_ROMS "Bundle the developer build's extra ROMs" OFF)
+# Which app: kilobyte (every computer) or retrobeeb (the BBC Micro family, in
+# BBC colours, with its own name, icons and identifiers).
+set(KILOBYTE_PRODUCT "kilobyte" CACHE STRING "The app to build: kilobyte or retrobeeb")
+if(KILOBYTE_PRODUCT STREQUAL "retrobeeb")
+    set(RETROBEEB ON)
+    set(PRODUCT_NAME RetroBeeb)
+    set(PRODUCT_LOWER retrobeeb)
+    set(PRODUCT_DIR products/retrobeeb)
+    set(PRODUCT_MAC_ICON ${PRODUCT_DIR}/RetroBeeb.icns)
+    set(PRODUCT_IOS_ICONS ${PRODUCT_DIR}/Assets.xcassets)
+    set(PRODUCT_DESKTOP_ID uk.retrobeeb.desktop)
+    set(KILOBYTE_IOS_BUNDLE_ID "uk.retrobeeb.ios" CACHE STRING "The iPad and iPhone app's bundle identifier")
+    add_compile_definitions(KB_RETROBEEB)
+else()
+    set(PRODUCT_NAME Kilobyte)
+    set(PRODUCT_LOWER kilobyte)
+    set(PRODUCT_MAC_ICON macos/Kilobyte.icns)
+    set(PRODUCT_IOS_ICONS ios/Assets.xcassets)
+    set(PRODUCT_DESKTOP_ID uk.kilobyteduo.desktop)
+endif()
 set(KILOBYTE_IOS_BUNDLE_ID "uk.kilobyte.ios" CACHE STRING "The iPad and iPhone app's bundle identifier")
 set(KILOBYTE_IOS_TEAM "" CACHE STRING "The Apple developer team that signs the iPad and iPhone app")
 set(KILOBYTE_BUILD_NUMBER "" CACHE STRING "The iPad and iPhone build number (CFBundleVersion); the version if empty")
@@ -31,10 +51,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 endif()
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
-file(STRINGS ${ROOT}/app/build.gradle.kts VERSION_LINE REGEX "versionName = ")
+if(RETROBEEB)
+    file(STRINGS ${ROOT}/app/build.gradle.kts VERSION_LINE REGEX "val retrobeebVersion = ")
+else()
+    file(STRINGS ${ROOT}/app/build.gradle.kts VERSION_LINE REGEX "versionName = ")
+endif()
 string(REGEX MATCH "\"([^\"]+)\"" _ "${VERSION_LINE}")
 set(KILOBYTE_VERSION ${CMAKE_MATCH_1})
-message(STATUS "Kilobyte ${KILOBYTE_VERSION}")
+message(STATUS "${PRODUCT_NAME} ${KILOBYTE_VERSION}")
 
 include(FetchContent)
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -89,6 +113,10 @@ set(ROM_DIRS ${ROOT}/app/src/main/assets/roms)
 if(KILOBYTE_DEV_ROMS AND EXISTS ${ROOT}/app/src/personal/assets/roms)
     list(APPEND ROM_DIRS ${ROOT}/app/src/personal/assets/roms)
 endif()
+# The BBC's further ROMs: in RetroBeeb, and in Kilobyte's developer builds
+if(RETROBEEB OR KILOBYTE_DEV_ROMS)
+    list(APPEND ROM_DIRS ${ROOT}/app/src/retrobeeb/assets/roms)
+endif()
 set(RESOURCES)
 foreach(d ${ROM_DIRS})
     file(GLOB f ${d}/*)
@@ -114,14 +142,23 @@ endif()
 set(FONT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/DejaVuSans.ttf ${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/DejaVu-LICENSE.txt)
 list(APPEND LICENCE_FILES ${ROOT}/LICENSE)
 
+if(RETROBEEB)
+    # the BBC family's ROMs (and its network and second processor ROMs) only,
+    # without the other computers' free ROMs' notices or template disks
+    list(FILTER ROM_FILES INCLUDE REGEX "/(bbc[^/]*|amcom-[^/]*)$")
+    list(FILTER LICENCE_FILES EXCLUDE REGEX "/(emutos\\.txt|minerva-[^/]*|open-roms-[^/]*|seabios[^/]*)$")
+    set(DISK_FILES)
+    # the discs that come with RetroBeeb, put in its games folder on first run
+    file(GLOB INCLUDED_DISCS ${ROOT}/app/src/retrobeeb/assets/discs/*)
+endif()
 if(KILOBYTE_IOS)
-    set(APP_ICON ios/Assets.xcassets)
+    set(APP_ICON ${PRODUCT_IOS_ICONS})
 else()
-    set(APP_ICON macos/Kilobyte.icns)
+    set(APP_ICON ${PRODUCT_MAC_ICON})
 endif()
 add_executable(Kilobyte MACOSX_BUNDLE
     src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/platform.cpp src/boxart.cpp src/library.cpp
-    ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${LICENCE_FILES} ${FONT_FILES} ${APP_ICON})
+    ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${INCLUDED_DISCS} ${LICENCE_FILES} ${FONT_FILES} ${APP_ICON})
 target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${stb_SOURCE_DIR})
 target_link_libraries(Kilobyte PRIVATE Threads::Threads)
 if(WIN32)
@@ -134,12 +171,17 @@ if(APPLE)
     target_link_libraries(Kilobyte PRIVATE "-framework Foundation")
 endif()
 target_compile_definitions(Kilobyte PRIVATE KILOBYTE_VERSION="${KILOBYTE_VERSION}")
+set_target_properties(Kilobyte PROPERTIES OUTPUT_NAME ${PRODUCT_NAME})
 target_link_libraries(Kilobyte PRIVATE kilobyte_core SDL3::SDL3-static)
 
 if(WIN32)
     # a window, not a console; the icon and the manifest (UTF-8 file names, DPI); one .exe with no runtime DLLs
     set_target_properties(Kilobyte PROPERTIES WIN32_EXECUTABLE TRUE)
-    target_sources(Kilobyte PRIVATE windows/kilobyte.rc)
+    if(RETROBEEB)
+        target_sources(Kilobyte PRIVATE ${PRODUCT_DIR}/retrobeeb.rc)
+    else()
+        target_sources(Kilobyte PRIVATE windows/kilobyte.rc)
+    endif()
     if(MINGW)
         target_link_options(Kilobyte PRIVATE -static -static-libgcc -static-libstdc++)
     endif()
@@ -147,7 +189,7 @@ endif()
 
 if(KILOBYTE_IOS)
     # The business computers stay out, as on Android phones.
-    target_compile_definitions(Kilobyte PRIVATE KILOBYTE_HIDDEN="lisa,apricot,victor9k,rainbow,plexus,max80")
+    target_compile_definitions(Kilobyte PRIVATE KILOBYTE_HIDDEN="lisa,apricot,victor9k,rainbow,plexus,max80,rm380z,rm480z,nimbus,osborne1,osbexec,kaypro")
     target_sources(Kilobyte PRIVATE src/iosplatform.mm)
     set_source_files_properties(src/iosplatform.mm PROPERTIES COMPILE_FLAGS -fobjc-arc)
     target_link_libraries(Kilobyte PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")
@@ -158,10 +200,13 @@ if(KILOBYTE_IOS)
     if(DISK_FILES)
         set_source_files_properties(${DISK_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION disks)
     endif()
+    if(INCLUDED_DISCS)
+        set_source_files_properties(${INCLUDED_DISCS} PROPERTIES MACOSX_PACKAGE_LOCATION discs)
+    endif()
     # Apple's privacy manifest, at the top of the bundle
     target_sources(Kilobyte PRIVATE ios/PrivacyInfo.xcprivacy)
     set_property(TARGET Kilobyte APPEND PROPERTY RESOURCE ios/PrivacyInfo.xcprivacy)
-    set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_source_files_properties(${PRODUCT_IOS_ICONS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     if(KILOBYTE_BUILD_NUMBER)
         set(IOS_BUILD ${KILOBYTE_BUILD_NUMBER})
     else()
@@ -190,14 +235,17 @@ elseif(APPLE)
     set_source_files_properties(${ROM_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/roms)
     set_source_files_properties(${LICENCE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses)
     set_source_files_properties(${FONT_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/fonts)
-    set_source_files_properties(macos/Kilobyte.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_source_files_properties(${PRODUCT_MAC_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     if(DISK_FILES)
         set_source_files_properties(${DISK_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/disks)
     endif()
+    if(INCLUDED_DISCS)
+        set_source_files_properties(${INCLUDED_DISCS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/discs)
+    endif()
     set_target_properties(Kilobyte PROPERTIES
-        MACOSX_BUNDLE_BUNDLE_NAME Kilobyte
-        MACOSX_BUNDLE_ICON_FILE Kilobyte.icns
-        MACOSX_BUNDLE_GUI_IDENTIFIER uk.kilobyteduo.desktop
+        MACOSX_BUNDLE_BUNDLE_NAME ${PRODUCT_NAME}
+        MACOSX_BUNDLE_ICON_FILE ${PRODUCT_NAME}.icns
+        MACOSX_BUNDLE_GUI_IDENTIFIER ${PRODUCT_DESKTOP_ID}
         MACOSX_BUNDLE_BUNDLE_VERSION ${KILOBYTE_VERSION}
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${KILOBYTE_VERSION}
         MACOSX_BUNDLE_COPYRIGHT "(c) 2026 Pete Walton. GNU GPL v3 or later."
@@ -206,12 +254,24 @@ else()
     # beside the program: roms/ and licenses/
     add_custom_command(TARGET Kilobyte POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Kilobyte>/roms $<TARGET_FILE_DIR:Kilobyte>/licenses $<TARGET_FILE_DIR:Kilobyte>/fonts
-        COMMAND ${CMAKE_COMMAND} -E copy ${FONT_FILES} $<TARGET_FILE_DIR:Kilobyte>/fonts
-        COMMAND ${CMAKE_COMMAND} -E copy ${ROM_FILES} $<TARGET_FILE_DIR:Kilobyte>/roms
-        COMMAND ${CMAKE_COMMAND} -E copy ${LICENCE_FILES} $<TARGET_FILE_DIR:Kilobyte>/licenses)
+        COMMAND ${CMAKE_COMMAND} -E copy ${FONT_FILES} $<TARGET_FILE_DIR:Kilobyte>/fonts)
+    # (either list can be empty: RetroBeeb without the BBC's ROMs, say)
+    if(ROM_FILES)
+        add_custom_command(TARGET Kilobyte POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy ${ROM_FILES} $<TARGET_FILE_DIR:Kilobyte>/roms)
+    endif()
+    if(LICENCE_FILES)
+        add_custom_command(TARGET Kilobyte POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy ${LICENCE_FILES} $<TARGET_FILE_DIR:Kilobyte>/licenses)
+    endif()
     if(DISK_FILES)
         add_custom_command(TARGET Kilobyte POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Kilobyte>/disks
             COMMAND ${CMAKE_COMMAND} -E copy ${DISK_FILES} $<TARGET_FILE_DIR:Kilobyte>/disks)
+    endif()
+    if(INCLUDED_DISCS)
+        add_custom_command(TARGET Kilobyte POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Kilobyte>/discs
+            COMMAND ${CMAKE_COMMAND} -E copy ${INCLUDED_DISCS} $<TARGET_FILE_DIR:Kilobyte>/discs)
     endif()
 endif()

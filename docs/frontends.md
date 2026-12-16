@@ -42,6 +42,17 @@ own browser (ZIPs, multi-disk sets, auto-start and disk write-back included).
 | LOBO MAX-80 | `max80` | 1 |
 | Apricot PC / Xi | `apricot` | 1 |
 | Plexus P/20 | `plexus` | 1 |
+| RM 380Z | `rm380z` | 1 |
+| RM LINK 480Z | `rm480z` | 1 |
+| RM Nimbus PC-186 | `nimbus` | 1 |
+| Osborne 1 | `osborne1` | 1 |
+| Osborne Executive | `osbexec` | 1 |
+| Kaypro II | `kaypro` | 1 |
+| Amstrad PC1512 | `pc1512` | 1 |
+| Amstrad PC1640 | `pc1640` | 1 |
+| Amstrad PCW | `pcw` | 8256, 8512 |
+| Camputers Lynx | `lynx` | 48, 96, 128 |
+| Grundy NewBrain | `newbrain` | 1 |
 | Acorn Archimedes A3000 | `archimedes` | 3000 |
 | Apple IIGS | `apple2gs` | 3 |
 | Apple Lisa | `lisa` | 2 |

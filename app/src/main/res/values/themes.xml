@@ -17,6 +17,14 @@
         <item name="android:textColorAlertDialogListItem">#1D1C1A</item>
     </style>
 
+    <style name="LookBbc" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorBackground">#ECE4D2</item>
+        <item name="android:colorAccent">#C23B22</item>
+        <item name="android:textColorPrimary">#1E1A16</item>
+        <item name="android:textColorSecondary">#5E554A</item>
+        <item name="android:textColorAlertDialogListItem">#1E1A16</item>
+    </style>
+
     <style name="LookGreen" parent="android:Theme.Material.Dialog.Alert">
         <item name="android:colorBackground">#071207</item>
         <item name="android:colorAccent">#57FF7A</item>

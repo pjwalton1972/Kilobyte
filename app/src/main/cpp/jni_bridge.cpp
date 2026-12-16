@@ -11,6 +11,7 @@
 #include "core/machine.h"
 #include "core/factory.h"
 #include "core/netservices.h"
+#include "core/teletext.h"
 #include "machines/spectrum/spectrum.h"
 #include "machines/cpc/cpc.h"
 #include "machines/c64/c64.h"
@@ -308,6 +309,17 @@ Java_uk_kilobyteduo_NativeMachine_nPcRemoveHardDisk(JNIEnv*, jclass, jlong h) {
     M(h)->removeHardDisk();
 }
 
+JNIEXPORT jbyteArray JNICALL
+Java_uk_kilobyteduo_NativeMachine_nNonVolatile(JNIEnv* env, jclass, jlong h) {
+    return toJava(env, M(h)->nonVolatile());
+}
+
+JNIEXPORT void JNICALL
+Java_uk_kilobyteduo_NativeMachine_nSetNonVolatile(JNIEnv* env, jclass, jlong h, jbyteArray data) {
+    std::vector<uint8_t> v = fromJava(env, data);
+    M(h)->setNonVolatile(v.data(), v.size());
+}
+
 static std::string fromJavaString(JNIEnv* env, jstring s) {
     const char* c = env->GetStringUTFChars(s, nullptr);
     std::string r(c ? c : "");
@@ -411,6 +423,12 @@ Java_uk_kilobyteduo_NativeMachine_nEnetConsole(JNIEnv*, jclass, jboolean on) { n
 
 JNIEXPORT void JNICALL
 Java_uk_kilobyteduo_NativeMachine_nEnetFlush(JNIEnv*, jclass) { netsvc::enetFlush(); }
+
+// The Teletext Adapter's packet server: channel n on host:port+n; "" disconnects.
+JNIEXPORT void JNICALL
+Java_uk_kilobyteduo_NativeMachine_nTeletextServer(JNIEnv* env, jclass, jstring host, jint port) {
+    teletext::setServer(host ? fromJavaString(env, host) : "", port);
+}
 
 // The AUN (Econet over UDP) link: port 0 stops it. hosts: lines of "station host[:port]".
 JNIEXPORT jboolean JNICALL

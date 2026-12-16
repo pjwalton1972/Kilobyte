@@ -15,16 +15,50 @@ object BlankDisks {
             listOf(Kind("1541 disk (.D64, 170K)", "d64", "SAVE \"NAME\",8 writes to it") { d64(it) })
         SpectrumProfile -> listOf(Kind("+3 disk (.DSK, 180K)", "dsk", "Use it on the +3: SAVE \"NAME\"") { cpcDsk(0x01) })
         CpcProfile -> listOf(Kind("Data format disk (.DSK, 180K)", "dsk", "SAVE \"NAME\" writes to it") { cpcDsk(0xC1) })
+        PcwProfile -> listOf(
+            Kind("180K disc (.DSK, CF2)", "dsk", "Formatted: drive A, or B on the 8256") { edsk(40, 1, 9, (1..9).toList()) },
+            Kind("720K disc (.DSK, CF2DD)", "dsk", "Formatted: drive B on the 8512") {
+                edsk(80, 2, 9, (1..9).toList(), byteArrayOf(3, 0x81.toByte(), 80, 9, 2, 1, 4, 4, 0x2A, 0x52, 0, 0, 0, 0, 0, 0))
+            },
+        )
+        LynxProfile -> listOf(
+            Kind("Lynx DOS disc (.LDF, 800K)", "ldf", "Formatted by Lynx DOS: XROM, then EXT SAVE writes to it", "disks/lynxdos.ldf") { ByteArray(0) },
+            Kind("CP/M disc (.LDF, 200K)", "ldf", "Formatted for CP/M on the Lynx 128K") { ByteArray(204800) { 0xE5.toByte() } },
+        )
+        Osborne1Profile -> listOf(
+            Kind("Single density (.IMD, 100K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 2, (1..10).toList(), 256) },
+            Kind("Double density (.IMD, 185K)", "imd", "Formatted for CP/M, with the double density upgrade") { imd(40, 1, 5, (1..5).toList(), 1024) },
+        )
+        OsborneExecProfile -> listOf(
+            Kind("Double density (.IMD, 185K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 5, (1..5).toList(), 1024) },
+            Kind("Single density (.IMD, 100K)", "imd", "Formatted for CP/M, Osborne 1 style") { imd(40, 1, 2, (1..10).toList(), 256) },
+        )
+        KayproProfile -> listOf(Kind("Single sided (.IMD, 191K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 5, (0..9).toList(), 512) })
+        Rm380zProfile -> listOf(Kind("Single density (.IMD, 80K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 2, (1..16).toList(), 128) })
+        Rm480zProfile -> listOf(Kind("MQ2 disc (.IMD, 40 track double sided)", "imd", "Formatted for CP/M: drive B") { imd480z() })
+        NimbusProfile -> listOf(Kind("720K (.IMG)", "img", "Formatted for MS-DOS: ready to use") { fat12(1440, 2, 112, 3, 9, 2, 0xF9) })
+        NewBrainProfile -> {
+            val order = listOf(1, 6, 2, 7, 3, 8, 4, 9, 5, 10)
+            val note = "Formatted for NewBrain CP/M: drive B with a two-drive system disc"
+            listOf(
+                Kind("800K disc (.DSK, 80 track double sided)", "dsk", note) { edsk(80, 2, 10, order) },
+                Kind("400K disc (.DSK, 40 track double sided)", "dsk", note) { edsk(43, 2, 10, order) },
+                Kind("200K disc (.DSK, 40 track single sided)", "dsk", note) { edsk(43, 1, 10, order) },
+            )
+        }
         BbcProfile -> listOf(
             Kind("DFS 40 track (.SSD, 100K)", "ssd", "SAVE \"NAME\" writes to it") { dfs(40, it) },
             Kind("DFS 80 track (.SSD, 200K)", "ssd", "SAVE \"NAME\" writes to it") { dfs(80, it) },
+            Kind("ADFS S, 40 track (.ADF, 160K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(40, 1) },
+            Kind("ADFS M, 80 track (.ADF, 320K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(80, 1) },
+            Kind("ADFS L, double sided (.ADL, 640K)", "adl", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(80, 2) },
         )
         AtomProfile -> listOf(Kind("Atom DOS disk (.DSK, 100K)", "dsk", "*SAVE writes to it") { dfs(40, it) })
         MsxProfile -> listOf(
             Kind("720K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it") { fat12(1440, 2, 112, 3, 9, 2, 0xF9, msx = true) },
             Kind("360K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it") { fat12(720, 2, 112, 2, 9, 1, 0xF8, msx = true) },
         )
-        PcProfile -> listOf(
+        PcProfile, Pc1512Profile, Pc1640Profile -> listOf(
             Kind("1.44 MB (.IMG)", "img", "Formatted: ready to use") { fat12(2880, 1, 224, 9, 18, 2, 0xF0) },
             Kind("720K (.IMG)", "img", "Formatted: ready to use") { fat12(1440, 2, 112, 3, 9, 2, 0xF9) },
             Kind("360K (.IMG)", "img", "Formatted: ready to use") { fat12(720, 2, 112, 2, 9, 2, 0xFD) },
@@ -94,6 +128,61 @@ object BlankDisks {
     private fun cbm(name: String) = name.uppercase().take(16).toByteArray(Charsets.ISO_8859_1)
 
     // ---- Amstrad CPC / Spectrum +3: a CPCEMU .DSK, 40 tracks of nine 512-byte sectors, filled with E5
+    // ---- an ImageDisk file, every sector compressed to E5: mode 2 is 250 kbps
+    // FM (single density), 5 250 kbps MFM (double density)
+    private fun imdTracks(tracks: List<IntArray>, ids: (Int) -> List<Int>, size: (Int) -> Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write("IMD 1.18: 01/01/2026 00:00:00\r\nKilobyte blank disc".toByteArray())
+        out.write(0x1A)
+        for ((n, t) in tracks.withIndex()) {
+            val (c, h, mode) = Triple(t[0], t[1], t[2])
+            val list = ids(n); val sz = size(n)
+            out.write(mode); out.write(c); out.write(h or 0x40); out.write(list.size)
+            out.write(when (sz) { 128 -> 0; 256 -> 1; 512 -> 2; else -> 3 })
+            list.forEach { out.write(it) }
+            list.forEach { _ -> out.write(h) }                       // the head map: each sector's own head
+            list.forEach { _ -> out.write(2); out.write(0xE5) }
+        }
+        return out.toByteArray()
+    }
+
+    fun imd(tracks: Int, sides: Int, mode: Int, ids: List<Int>, size: Int): ByteArray {
+        val ts = ArrayList<IntArray>()
+        for (c in 0 until tracks) for (h in 0 until sides) ts += intArrayOf(c, h, mode)
+        return imdTracks(ts, { ids }, { size })
+    }
+
+    // The 480Z's MQ2 discs: track 0 single density (16 x 128), the rest double (9 x 512), both sides.
+    fun imd480z(): ByteArray {
+        val ts = ArrayList<IntArray>()
+        for (c in 0 until 40) for (h in 0 until 2) ts += intArrayOf(c, h, if (c == 0) 2 else 5)
+        return imdTracks(ts, { n -> if (n < 2) (1..16).toList() else (1..9).toList() }, { n -> if (n < 2) 128 else 512 })
+    }
+
+    // ---- an extended DSK of 512-byte sectors, every sector E5 (an empty CP/M
+    // directory); spec, if given, starts the first sector (a PCW disc specification)
+    fun edsk(tracks: Int, sides: Int, perTrack: Int, ids: List<Int>, spec: ByteArray? = null): ByteArray {
+        val trackSize = 256 + perTrack * 512
+        val d = ByteArray(256 + tracks * sides * trackSize)
+        "EXTENDED CPC DSK File\r\nDisk-Info\r\n".toByteArray().copyInto(d, 0)
+        "Kilobyte      ".toByteArray().copyInto(d, 0x22)
+        d[0x30] = tracks.toByte(); d[0x31] = sides.toByte()
+        for (i in 0 until tracks * sides) d[0x34 + i] = (trackSize shr 8).toByte()
+        for (t in 0 until tracks) for (h in 0 until sides) {
+            val o = 256 + (t * sides + h) * trackSize
+            "Track-Info\r\n".toByteArray().copyInto(d, o)
+            d[o + 0x10] = t.toByte(); d[o + 0x11] = h.toByte()
+            d[o + 0x14] = 2; d[o + 0x15] = perTrack.toByte(); d[o + 0x16] = 0x4E; d[o + 0x17] = 0xE5.toByte()
+            for ((k, id) in ids.withIndex()) {
+                val e = o + 0x18 + k * 8
+                d[e] = t.toByte(); d[e + 1] = h.toByte(); d[e + 2] = id.toByte(); d[e + 3] = 2; d[e + 7] = 2
+            }
+            d.fill(0xE5.toByte(), o + 256, o + trackSize)
+            if (spec != null && t == 0 && h == 0) spec.copyInto(d, o + 256 + ids.indexOf(1) * 512)
+        }
+        return d
+    }
+
     fun cpcDsk(firstId: Int): ByteArray {
         val tracks = 40
         val trackSize = 256 + 9 * 512

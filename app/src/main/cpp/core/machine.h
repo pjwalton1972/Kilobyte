@@ -10,7 +10,7 @@
 #include <vector>
 #include <deque>
 
-enum MachineId { MACHINE_SPECTRUM = 0, MACHINE_CPC = 1, MACHINE_C64 = 2, MACHINE_VIC20 = 3, MACHINE_BBC = 4, MACHINE_APPLE2 = 5, MACHINE_ZX81 = 6, MACHINE_ATARI = 7, MACHINE_ELECTRON = 8, MACHINE_ORIC = 9, MACHINE_DRAGON = 10, MACHINE_TRS80 = 11, MACHINE_COCO = 12, MACHINE_PC = 13, MACHINE_ATARIST = 14, MACHINE_MAC = 15, MACHINE_AMIGA = 16, MACHINE_MSX = 17, MACHINE_ATOM = 18, MACHINE_PLUS4 = 19, MACHINE_C128 = 20, MACHINE_VICTOR9K = 21, MACHINE_MAX80 = 22, MACHINE_APRICOT = 23, MACHINE_PLEXUS = 24, MACHINE_ARCHIMEDES = 25, MACHINE_APPLE2GS = 26, MACHINE_LISA = 27, MACHINE_TI99 = 28, MACHINE_PET = 29, MACHINE_RAINBOW = 30, MACHINE_QL = 31, MACHINE_PC486 = 32 };
+enum MachineId { MACHINE_SPECTRUM = 0, MACHINE_CPC = 1, MACHINE_C64 = 2, MACHINE_VIC20 = 3, MACHINE_BBC = 4, MACHINE_APPLE2 = 5, MACHINE_ZX81 = 6, MACHINE_ATARI = 7, MACHINE_ELECTRON = 8, MACHINE_ORIC = 9, MACHINE_DRAGON = 10, MACHINE_TRS80 = 11, MACHINE_COCO = 12, MACHINE_PC = 13, MACHINE_ATARIST = 14, MACHINE_MAC = 15, MACHINE_AMIGA = 16, MACHINE_MSX = 17, MACHINE_ATOM = 18, MACHINE_PLUS4 = 19, MACHINE_C128 = 20, MACHINE_VICTOR9K = 21, MACHINE_MAX80 = 22, MACHINE_APRICOT = 23, MACHINE_PLEXUS = 24, MACHINE_ARCHIMEDES = 25, MACHINE_APPLE2GS = 26, MACHINE_LISA = 27, MACHINE_TI99 = 28, MACHINE_PET = 29, MACHINE_RAINBOW = 30, MACHINE_QL = 31, MACHINE_PC486 = 32, MACHINE_RM380Z = 33, MACHINE_RM480Z = 34, MACHINE_NIMBUS = 35, MACHINE_OSBORNE1 = 36, MACHINE_OSBEXEC = 37, MACHINE_KAYPRO = 38, MACHINE_PC1512 = 39, MACHINE_PC1640 = 40, MACHINE_PCW = 41, MACHINE_LYNX = 42, MACHINE_NEWBRAIN = 43 };
 
 // Joystick bits passed to setJoystick (Kempston order).
 enum : uint8_t { JOY_RIGHT = 1, JOY_LEFT = 2, JOY_DOWN = 4, JOY_UP = 8, JOY_FIRE = 16 };
@@ -35,6 +35,13 @@ enum MachineOption {
     OPT_ECONET = 16,        // Acorn: Econet station number (1-254), 0 = no Econet module (resets)
     OPT_ECONET_ROM = 17,    // Acorn: the network ROM, 0 = Acorn NFS/ANFS, 1 = Amcom E-Net (resets)
     OPT_SECOND_DRIVE = 18,  // Amiga: 1 = an external DF1: drive connected (seen from the next reset)
+    OPT_SECOND_PROCESSOR = 19, // BBC: the second processor on the Tube, 0 none, 1 the 6502, 2 the 32016, 3 the Z80, 4 the Torch Z80, 5 the 80186, 6 the Master Turbo's 65C102, 7 the ARM (resets); -1 when it can't be chosen
+    OPT_SECOND_PROCESSORS = 20, // BBC, read-only: the second processors whose ROMs are here, bit 0 the 6502, bit 1 the 32016, bit 2 the Z80, bit 3 the Torch, bit 4 the 80186, bit 5 the 65C102, bit 6 the ARM
+    OPT_TELETEXT = 21,      // BBC: 1 = Acorn's Teletext Adapter fitted, with its ATS ROM if it's here (resets); -1 when it can't be
+    OPT_SIDEWAYS_RAM = 22,  // BBC Model A, B and B+: 1 = 64K of sideways RAM in banks 4-7, as on Watford's and Solidisk's boards (resets); -1 on the models with their own
+    OPT_FDC_8271 = 24,      // BBC Model A and B: 1 = the original Intel 8271 disc interface with Acorn's 8271 DFS (resets); -1 when it can't be
+    OPT_MUSIC5000 = 25,     // BBC: 1 = Hybrid's Music 5000 synthesiser on the 1 MHz bus; -1 when it can't be (the Compact)
+    OPT_ROM_SOCKET = 23,    // BBC: the socket (0-15) for the next sideways ROM loaded, -1 = the highest free one; a sideways RAM bank takes the ROM's image
 };
 
 // A serial port's connection to the app's WiFi modem. The app swaps bytes
@@ -107,6 +114,10 @@ public:
     // Hard disk image (PC, Apricot Xi): taking it clears the modified flag.
     virtual std::vector<uint8_t> takeHardDisk() { return {}; }
     virtual void removeHardDisk() {}
+    // Battery-backed settings memory (the PC1512's NVR), kept by the frontends
+    // between runs: empty for machines without any.
+    virtual std::vector<uint8_t> nonVolatile() const { return {}; }
+    virtual void setNonVolatile(const uint8_t* data, size_t len) { (void)data; (void)len; }
     // Hard disks the machine reads and writes as files itself (too big to pass
     // around whole): attach reads the file, flush writes the changed parts back
     // in place. 0 = done, 1 = failed, -1 = not supported.

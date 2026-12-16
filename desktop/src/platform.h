@@ -4,6 +4,7 @@
 // (iPad and iPhone), Windows and Linux. __APPLE__ is true on both Apple
 // systems, so the code tests KB_MACOS or KB_IOS instead.
 #pragma once
+#include "product.h"
 #include <SDL3/SDL.h>
 #include <cstring>
 #include <functional>
@@ -44,6 +45,9 @@ void kbShowFolder(const std::string& path);
 #define KILOBYTE_HIDDEN ""
 #endif
 inline bool hiddenFamily(const char* family) {
+    if (!family) return false;
+    std::string only = std::string(",") + APP_ONLY + ",";               // RetroBeeb: the BBC family alone
+    if (only != ",," && only.find("," + std::string(family) + ",") == std::string::npos) return true;
     std::string list = std::string(",") + KILOBYTE_HIDDEN + ",";
-    return family && list.find("," + std::string(family) + ",") != std::string::npos;
+    return list.find("," + std::string(family) + ",") != std::string::npos;
 }

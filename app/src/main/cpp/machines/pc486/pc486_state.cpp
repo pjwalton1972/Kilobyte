@@ -50,16 +50,6 @@ void Sb16::serialize(StateIO& s) {
     opl.serialize(s);
 }
 
-void Vga::serialize(StateIO& s) {
-    s.sparse(mem.data(), mem.size());
-    s.v(misc); s.v(seqIndex); s.arr(seq); s.v(crtcIndex); s.arr(crtc); s.v(gcIndex); s.arr(gc);
-    s.v(attrIndex); s.arr(attr); s.v(attrFlip);
-    s.v(dacMask); s.v(dacReadIndex); s.v(dacWriteIndex); s.v(dacState); s.v(dacComp);
-    s.raw(dac, sizeof dac);
-    s.v(featureCtl); s.arr(latch); s.arr(dispi); s.v(dispiIndex); s.v(frameCount);
-    if (!s.saving) { for (int i = 0; i < 256; i++) dacUpdate(i); bankChanged = true; }
-}
-
 void IdeChannel::serialize(StateIO& s) {
     s.v(control); s.v(irqLine); s.v(bmCmd); s.v(bmStatus); s.v(bmPrd);
     for (auto& d : dev) {
