@@ -82,6 +82,8 @@ class ControlPanel(
     private var padShown = false
     private var keysShown = true
     private var caseColour = Color.BLACK
+    private var switchNext: () -> Unit = {}
+    private fun next() = switchNext()
 
     init {
         orientation = VERTICAL
@@ -127,9 +129,15 @@ class ControlPanel(
         }
         addView(info, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         applyInfoColours(layout.theme.case)
-        switchRow.setPadding(dp(8), dp(3), dp(8), dp(3))
+        switchRow.setPadding(dp(8), dp(4), dp(20), dp(4))
         switchRow.addView(switchGroup, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
-        addView(switchRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
+        addView(switchRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        // The switch sits at the right-hand edge, where gesture navigation watches
+        // for a swipe meaning Back and would swallow taps: it asks for that edge back.
+        switchRow.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
+            if (android.os.Build.VERSION.SDK_INT >= 29)
+                v.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, r - l, b - t))
+        }
         addView(keyboard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(trackpad, LayoutParams(LayoutParams.MATCH_PARENT, dp(260)))
         // On mouse computers the space above the keyboard doubles as a small trackpad.
@@ -226,14 +234,16 @@ class ControlPanel(
                 setTextColor(if (on) caseColour else ink)
                 if (on) background = GradientDrawable().apply { cornerRadius = radius; setColor(ink) }
                 contentDescription = if (on) "$label, showing" else "Show the ${label.drop(2).lowercase()}"
-                setOnClickListener { if (!on) onButton(id) }
+                // The one showing moves on to the next, so a tap anywhere does something.
+                setOnClickListener { if (on) next() else onButton(id) }
             }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         }
-        // Tapping the strip beside the switch moves to the next choice.
-        switchRow.setOnClickListener {
+        switchNext = {
             val i = choices.indexOfFirst { it.second == current }
             onButton(choices[(i + 1) % choices.size].second)
         }
+        // Tapping the strip beside the switch moves on too.
+        switchRow.setOnClickListener { next() }
     }
 
     /**
