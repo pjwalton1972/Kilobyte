@@ -295,6 +295,7 @@ class KeyboardView(
         }.sorted()
         wordSize = if (fits.isEmpty()) charSize * 0.5f
             else min(charSize * 0.62f, fits[fits.size / 3].coerceAtLeast(charSize * 0.34f))
+        claimEdges()
     }
 
     private fun isWordy(label: String) = label.contains('\n') || label.codePointCount(0, label.length) > 3
@@ -486,7 +487,53 @@ class KeyboardView(
         }
     }
 
-    private fun keyAt(x: Float, y: Float): KeyRect? = keys.firstOrNull { !it.def.isGap && it.rect.contains(x, y) }
+    /**
+     * The key under a finger. A touch that lands in the gap between keys or the
+     * margin at the keyboard's edge goes to the nearest key, within a short reach,
+     * so the keys on the outside edges are as easy to hit as the rest.
+     */
+    private fun keyAt(x: Float, y: Float): KeyRect? {
+        keys.firstOrNull { !it.def.isGap && it.rect.contains(x, y) }?.let { return it }
+        val reach = edge + keyGap + 6f * density
+        var best: KeyRect? = null
+        var bestD = reach * reach
+        for (k in keys) {
+            if (k.def.isGap) continue
+            val dx = when { x < k.rect.left -> k.rect.left - x; x > k.rect.right -> x - k.rect.right; else -> 0f }
+            val dy = when { y < k.rect.top -> k.rect.top - y; y > k.rect.bottom -> y - k.rect.bottom; else -> 0f }
+            val d = dx * dx + dy * dy
+            if (d < bestD) { bestD = d; best = k }
+        }
+        return best
+    }
+
+    /**
+     * With gesture navigation, a swipe in from either side of the screen means
+     * Back, and Android holds on to touches near the edges to watch for one. The
+     * keyboard asks for its edges back, so the keys there (RETURN, DELETE, SHIFT,
+     * CTRL...) take the first touch. Android grants at most 200dp of each edge, so
+     * on a tall keyboard it's the 200dp around the middle of the edge keys.
+     */
+    private fun claimEdges() {
+        if (android.os.Build.VERSION.SDK_INT < 29 || keys.isEmpty()) return
+        val strip = (32 * density).toInt()
+        val most = 200 * density
+        val out = ArrayList<android.graphics.Rect>()
+        for (right in listOf(false, true)) {
+            val side = keys.filter { !it.def.isGap && if (right) it.rect.right >= width - edge - keyGap * 2 else it.rect.left <= edge + keyGap * 2 }
+            if (side.isEmpty()) continue
+            var top = side.minOf { it.rect.top }
+            var bottom = side.maxOf { it.rect.bottom }
+            if (bottom - top > most) {
+                val mid = side.map { it.rect.centerY() }.sorted()[side.size / 2]
+                top = (mid - most / 2).coerceAtLeast(top)
+                bottom = top + most
+            }
+            out += if (right) android.graphics.Rect(width - strip, top.toInt(), width, bottom.toInt())
+                   else android.graphics.Rect(0, top.toInt(), strip, bottom.toInt())
+        }
+        systemGestureExclusionRects = out
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
