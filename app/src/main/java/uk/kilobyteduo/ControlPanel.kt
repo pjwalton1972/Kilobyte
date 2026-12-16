@@ -34,6 +34,10 @@ class ControlPanel(
         const val HIDE = 8
         const val LAYOUT = 9
         const val MOUSE = 10
+        /** The switch above the keys: the large keyboard, the classic one, the trackpad. */
+        const val SHOW_LARGE = 11
+        const val SHOW_CLASSIC = 12
+        const val SHOW_PAD = 13
 
         /** The panel has a screen to itself (the Duo's second screen, a phone beside a TV). */
         const val DUAL = 0
@@ -66,6 +70,18 @@ class ControlPanel(
     private var battery = ""
     private var lastArgs: () -> Unit = {}
     private val buttons = ArrayList<TextView>()
+    /** A small switch just above the keys, when there's more than one thing to show there. */
+    private val switchRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+    }
+    private val switchGroup = LinearLayout(context).apply { orientation = HORIZONTAL }
+    private var classicAvailable = false
+    private var classicShown = false
+    private var padShown = false
+    private var keysShown = true
+    private var caseColour = Color.BLACK
 
     init {
         orientation = VERTICAL
@@ -111,6 +127,9 @@ class ControlPanel(
         }
         addView(info, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         applyInfoColours(layout.theme.case)
+        switchRow.setPadding(dp(8), dp(3), dp(8), dp(3))
+        switchRow.addView(switchGroup, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        addView(switchRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)))
         addView(keyboard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(trackpad, LayoutParams(LayoutParams.MATCH_PARENT, dp(260)))
         // On mouse computers the space above the keyboard doubles as a small trackpad.
@@ -168,6 +187,53 @@ class ControlPanel(
         keyboard.setLayout(l)
         applyInfoColours(l.theme.case)
         trackpad.caseColour = l.theme.case
+        refreshSwitch()
+    }
+
+    /**
+     * Fills the switch above the keys with what this computer has: the large
+     * keyboard, its classic keyboard and the trackpad. With only one, it hides.
+     */
+    private fun refreshSwitch() {
+        val choices = ArrayList<Pair<String, Int>>()
+        choices += "⌨ Large" to SHOW_LARGE
+        if (classicAvailable) choices += "⌨ Classic" to SHOW_CLASSIC
+        if (mouseMachine) choices += "🖱 Trackpad" to SHOW_PAD
+        val current = when {
+            padShown && mouseMachine -> SHOW_PAD
+            classicShown && classicAvailable -> SHOW_CLASSIC
+            else -> SHOW_LARGE
+        }
+        switchRow.visibility = if (choices.size > 1 && keysShown) View.VISIBLE else View.GONE
+        switchRow.setBackgroundColor(caseColour)
+        switchGroup.removeAllViews()
+        val lum = 0.299 * Color.red(caseColour) + 0.587 * Color.green(caseColour) + 0.114 * Color.blue(caseColour)
+        val light = lum > 140
+        val ink = if (light) 0xFF2A2620.toInt() else 0xFFE6E6EE.toInt()
+        val radius = 13f * density
+        switchGroup.background = GradientDrawable().apply {
+            cornerRadius = radius
+            setColor(if (light) 0x1A000000 else 0x26FFFFFF)
+            setStroke(dp(1), if (light) 0x40000000 else 0x50FFFFFF)
+        }
+        for ((label, id) in choices) {
+            val on = id == current
+            switchGroup.addView(TextView(context).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(12), 0, dp(12), 0)
+                setTextColor(if (on) caseColour else ink)
+                if (on) background = GradientDrawable().apply { cornerRadius = radius; setColor(ink) }
+                contentDescription = if (on) "$label, showing" else "Show the ${label.drop(2).lowercase()}"
+                setOnClickListener { if (!on) onButton(id) }
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        }
+        // Tapping the strip beside the switch moves to the next choice.
+        switchRow.setOnClickListener {
+            val i = choices.indexOfFirst { it.second == current }
+            onButton(choices[(i + 1) % choices.size].second)
+        }
     }
 
     /**
@@ -185,6 +251,8 @@ class ControlPanel(
         trackpad.visibility = if (showPad) View.VISIBLE else View.GONE
         mouseBtn.text = if (showPad) "⌨ Keys" else "🖱 Pad"
         if (showPad) keyboard.releaseAll()
+        padShown = pad
+        refreshSwitch()
     }
 
     private var titleColour = Color.WHITE
@@ -210,6 +278,7 @@ class ControlPanel(
 
     /** Dark text on light keyboard cases (Atari 800XL), light text on dark ones. */
     private fun applyInfoColours(case: Int) {
+        caseColour = case
         info.setBackgroundColor(case)
         val lum = 0.299 * Color.red(case) + 0.587 * Color.green(case) + 0.114 * Color.blue(case)
         val light = lum > 140
@@ -233,6 +302,9 @@ class ControlPanel(
     fun setLayoutChoice(available: Boolean, classic: Boolean) {
         layoutBtn.visibility = if (available) View.VISIBLE else View.GONE
         layoutBtn.text = if (classic) "⌨ Big keys" else "⌨ Classic"
+        classicAvailable = available
+        classicShown = classic
+        refreshSwitch()
     }
 
     fun setJoystickText(text: String) {
@@ -256,5 +328,7 @@ class ControlPanel(
     fun showKeys(show: Boolean) {
         keyboard.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) keyboard.releaseAll()
+        keysShown = show
+        refreshSwitch()
     }
 }

@@ -590,6 +590,9 @@ class MainActivity : Activity() {
                 toast("Joystick: ${prefs.joystick(profile).label}")
             }
             ControlPanel.LAYOUT -> switchKeyboardLayout()
+            ControlPanel.SHOW_LARGE -> showKeysOrPad(classic = false, pad = false)
+            ControlPanel.SHOW_CLASSIC -> showKeysOrPad(classic = true, pad = false)
+            ControlPanel.SHOW_PAD -> showKeysOrPad(classic = prefs.classicKeyboard(profile), pad = true)
             ControlPanel.MENU -> showMenu()
             ControlPanel.HIDE -> setKeyboardShown(if (panel.mode == ControlPanel.STACKED) !stackedKeys else false)
         }
@@ -2246,6 +2249,20 @@ class MainActivity : Activity() {
         prefs.setClassicKeyboard(profile, !prefs.classicKeyboard(profile))
         panel.setKeyboardLayout(layout)
         panel.setLayoutChoice(true, prefs.classicKeyboard(profile))
+        if (!dualScreen && !keysUp) setKeyboardShown(true)
+    }
+
+    /** The switch above the keys: one of the keyboards, or the trackpad. */
+    private fun showKeysOrPad(classic: Boolean, pad: Boolean) {
+        if (profile.hasMouse && prefs.trackpad(profile) != pad) {
+            prefs.setTrackpad(profile, pad)
+            applyMouseMode()
+        }
+        if (profile.classicLayoutFor(emu.model) != null && prefs.classicKeyboard(profile) != classic) {
+            prefs.setClassicKeyboard(profile, classic)
+            panel.setKeyboardLayout(layout)
+            panel.setLayoutChoice(true, classic)
+        }
         if (!dualScreen && !keysUp) setKeyboardShown(true)
     }
 
