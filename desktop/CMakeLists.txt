@@ -188,8 +188,6 @@ if(WIN32)
 endif()
 
 if(KILOBYTE_IOS)
-    # The business computers stay out, as on Android phones.
-    target_compile_definitions(Kilobyte PRIVATE KILOBYTE_HIDDEN="lisa,apricot,victor9k,rainbow,plexus,max80,rm380z,rm480z,nimbus,osborne1,osbexec,kaypro")
     target_sources(Kilobyte PRIVATE src/iosplatform.mm)
     set_source_files_properties(src/iosplatform.mm PROPERTIES COMPILE_FLAGS -fobjc-arc)
     target_link_libraries(Kilobyte PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")

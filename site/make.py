@@ -12,12 +12,18 @@ LATEST = REPO + "/releases/latest/download/"
 # (maker, [(shot, name, year, desktop only)])
 MAKERS = [
     ("Sinclair", [("zx81", "ZX81", "1981", False), ("spectrum", "ZX Spectrum 128", "1986", False), ("ql", "Sinclair QL", "1984", False)]),
-    ("Amstrad", [("cpc", "Amstrad CPC 6128", "1985", False)]),
+    ("Amstrad", [("cpc", "Amstrad CPC 6128", "1985", False), ("pcw", "Amstrad PCW8256", "1985", False),
+                 ("pc1512", "Amstrad PC1512", "1986", False), ("pc1640", "Amstrad PC1640", "1987", False)]),
+    ("Camputers", [("lynx", "Camputers Lynx", "1983", False)]),
+    ("Grundy", [("newbrain", "Grundy NewBrain", "1982", False)]),
+    ("Research Machines", [("rm380z", "RM 380Z", "1977", False), ("rm480z", "RM LINK 480Z", "1982", False), ("nimbus", "RM Nimbus PC-186", "1985", False)]),
+    ("Osborne", [("osborne1", "Osborne 1", "1981", False), ("osbexec", "Osborne Executive", "1982", False)]),
+    ("Kaypro", [("kaypro", "Kaypro II", "1982", False)]),
     ("Acorn", [("atom", "Acorn Atom", "1980", False), ("bbc", "BBC Micro", "1981", False), ("electron", "Acorn Electron", "1983", False),
                ("archimedes", "Archimedes A3000", "1989", False)]),
     ("Commodore", [("pet", "PET 4032", "1980", False), ("vic20", "VIC-20", "1980", False), ("c64", "Commodore 64", "1982", False),
                    ("plus4", "Commodore Plus/4", "1984", False), ("c128", "Commodore 128", "1985", False), ("amiga", "Amiga 500", "1987", False)]),
-    ("Apple", [("apple2", "Apple //e", "1983", False), ("lisa", "Lisa 2", "1984", True), ("mac", "Macintosh Plus", "1986", False),
+    ("Apple", [("apple2", "Apple //e", "1983", False), ("lisa", "Lisa 2", "1984", False), ("mac", "Macintosh Plus", "1986", False),
                ("apple2gs", "Apple IIGS", "1986", False)]),
     ("Atari", [("atari800", "Atari 800XL", "1983", False), ("atarist", "Atari 1040 STF", "1986", False)]),
     ("IBM and compatibles", [("pc", "IBM PC/XT", "1983", False), ("pc486", "486 PC", "1992", False)]),
@@ -26,10 +32,10 @@ MAKERS = [
     ("Oric", [("oric", "Oric Atmos", "1984", False)]),
     ("MSX", [("msx", "MSX", "1983", False)]),
     ("Texas Instruments", [("ti99", "TI-99/4A", "1981", False)]),
-    ("Business computers", [("rainbow", "DEC Rainbow 100", "1982", True), ("apricot", "ACT Apricot PC", "1983", True),
-                            ("victor9k", "Victor 9000", "1982", True), ("max80", "LOBO MAX-80", "", True)]),
+    ("Business computers", [("rainbow", "DEC Rainbow 100", "1982", False), ("apricot", "ACT Apricot PC", "1983", False),
+                            ("victor9k", "Victor 9000", "1982", False), ("max80", "LOBO MAX-80", "", False)]),
 ]
-HERO = ["spectrum", "amiga", "c64", "bbc", "ti99", "mac", "cpc", "atarist", "archimedes", "pc", "lisa", "vic20"]
+HERO = ["spectrum", "amiga", "c64", "bbc", "pcw", "ti99", "mac", "cpc", "nimbus", "atarist", "archimedes", "pc", "lynx", "lisa", "vic20"]
 
 APP_STORE = "https://apps.apple.com/us/app/kilobyte/id6845287064"
 FILES = [  # (os, label, file or full address, how to start it)
@@ -56,7 +62,8 @@ shows = [{"src": "shots/%s.png" % s, "name": names[s][0], "year": names[s][1]} f
 tiles = []
 order = sorted(((y or "1982", maker, s, n, y, only) for maker, ms in MAKERS for s, n, y, only in ms), key=lambda t: (t[0], t[3]))
 for _, maker, s, n, y, only in order:
-    who = maker if maker not in ("Business computers", "IBM and compatibles") else {"rainbow": "DEC", "apricot": "ACT", "victor9k": "Victor", "max80": "Lobo", "pc": "IBM", "pc486": "PC compatible"}[s]
+    who = maker if maker not in ("Business computers", "IBM and compatibles", "Research Machines") else {"rainbow": "DEC", "apricot": "ACT", "victor9k": "Victor", "max80": "Lobo", "pc": "IBM", "pc486": "PC compatible",
+                                                                                     "rm380z": "Research Machines", "rm480z": "Research Machines", "nimbus": "Research Machines"}[s]
     tiles.append(
         '      <figure class="machine">\n'
         '        <div class="shot"><img src="shots/%s.png" alt="%s starting up" loading="lazy"></div>\n'

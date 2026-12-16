@@ -44,7 +44,8 @@ public:
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return 50.0; }
-    double pixelAspect() const override { return 1.0; }
+    // 640 dots across a 4:3 television
+    double pixelAspect() const override { return 0.52; }
     void reset() override;
     int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;
 

@@ -35,7 +35,8 @@ public:
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return 50.0; }
-    double pixelAspect() const override { return 2.0; }
+    // 720 x 256 filling a 4:3 monitor: tall, narrow pixels
+    double pixelAspect() const override { return 0.5; }
     void reset() override;
     int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;
 
