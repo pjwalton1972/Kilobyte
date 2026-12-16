@@ -12,8 +12,10 @@
 // sign and magnitude, through a logarithmic ("chord and step") converter. A
 // channel set to modulate switches the next one to the other register set
 // while its wave is negative or its phase has just wrapped. All sixteen make
-// one stereo sample, 46875 a second. (After the description of the hardware
-// in BeebEm's Music 5000, by Mike Wyatt.)
+// one stereo sample, 46875 a second.
+// The way it works, and its converter's and stereo tables, follow BeebEm's
+// Music 5000 (Music5000.cpp, Copyright (C) 2016 Mike Wyatt, GNU GPL v2 or
+// later): see NOTICES.txt.
 #include <cstdint>
 #include <cstring>
 

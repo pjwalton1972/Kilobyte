@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 package uk.kilobyteduo
 import java.io.File
 fun main(args: Array<String>) {

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 #pragma once
 // TeleDisk and ImageDisk images (read by SectorDisk) turned into an extended
 // DSK for the uPD765 machines.

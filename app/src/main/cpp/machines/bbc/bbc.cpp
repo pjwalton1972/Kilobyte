@@ -412,6 +412,9 @@ void Bbc::masterWrite(uint16_t a, uint8_t v) {
 uint8_t Bbc::fredRead(uint16_t a) {
     if (a >= 0xFC40 && a < 0xFC44) return scsi.read(a & 3);
     if (a >= 0xFC10 && a < 0xFC14 && ttx.fitted) return ttx.read(a & 3);
+#ifdef M5K_TRACE
+    if (a == 0xFCFF || (a >= 0xFD00 && m5000.selected())) fprintf(stderr, "r %02X %04X\n", m5000.page, a);
+#endif
     if (m5000.selected()) { if (a == 0xFCFF) return m5000.page; if (a >= 0xFD00) return m5000.read(a); }
     return 0xFF;
 }
@@ -419,6 +422,9 @@ uint8_t Bbc::fredRead(uint16_t a) {
 void Bbc::fredWrite(uint16_t a, uint8_t v) {
     if (a >= 0xFC40 && a < 0xFC44) scsi.write(a & 3, v);
     if (a >= 0xFC10 && a < 0xFC14) ttx.write(a & 3, v);
+#ifdef M5K_TRACE
+    if (a == 0xFCFF || (a >= 0xFD00 && (m5000.page & 0xF0) == 0x30)) { if (a != 0xFCFF) fprintf(stderr, "w %02X %X %02X\n", m5000.page, (a >> 4) & 15, v); }
+#endif
     if (a == 0xFCFF) m5000.writePage(v);
     else if (a >= 0xFD00) m5000.write(a, v);
 }

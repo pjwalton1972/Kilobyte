@@ -1,5 +1,5 @@
-Kilobyte © 2026 Pete Walton.
-Kilobyte is free software under the GNU General Public License, version 3 or
+Kilobyte and RetroBeeb © 2026 Pete Walton.
+Kilobyte (and RetroBeeb, built from it) is free software under the GNU General Public License, version 3 or
 (at your option) any later version; its full text is below. The source code
 is at https://github.com/pjwalton1972/Kilobyte.
 
@@ -140,6 +140,11 @@ licence (github.com/mamedev/mame):
   (copyright holders: Miodrag Milanovic, Karl-Ludwig Deisenhofer).
 - Victor 9000: the floppy motor speed (tach) from the SCP's DAC value,
   from MAME's victor9k_fdc.cpp (copyright holders: Curt Coder).
+- Grundy NewBrain: the COP420's instruction behaviour was checked against
+  MAME's cop400.cpp (copyright holders: Curt Coder).
+- 80186 (Master 512, Nimbus): the 80186's timers, DMA and interrupt
+  controller behaviour was checked against MAME's i186.cpp
+  (copyright holders: Carl).
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -178,6 +183,137 @@ full licence is in DejaVu-LICENSE.txt beside the font in the desktop app.
 xDMS
 DMS disk unpacking uses xDMS 1.3 by Andre Rodrigues de la Rocha (public domain),
 whose Deep mode routines come from LZHUF by Haruyasu Yoshizaki.
+
+============================================================
+Music 5000 (BBC Micro)
+The Music 5000's synthesiser follows BeebEm's emulation of it (Music5000.cpp,
+Copyright (C) 2016 Mike Wyatt), under the GNU General Public License version 2
+or (at your option) any later version, taken here under version 3: the way it
+runs through its channels, and its converter and stereo tables. BeebEm also
+gave the ARM Second Processor's memory map and Tube wiring.
+BeebEm: github.com/stardot/beebem-windows
+
+============================================================
+Dear ImGui (desktop version)
+The desktop version's menus and windows use Dear ImGui (github.com/ocornut/imgui).
+
+The MIT License (MIT)
+
+Copyright (c) 2014-2026 Omar Cornut
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+============================================================
+SDL (desktop version)
+The desktop version's window, sound and controllers use SDL 3 (libsdl.org).
+
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+  
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+  
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required. 
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+============================================================
+stb (desktop version)
+The desktop version reads box art pictures with stb_image by Sean Barrett
+(github.com/nothings/stb), under its MIT licence:
+
+Copyright (c) 2017 Sean Barrett
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+============================================================
+zlib (desktop version on Windows; the RetroBeeb Server)
+ZIP files are read with zlib (zlib.net), (C) 1995-2024 Jean-loup Gailly and
+Mark Adler, under the zlib licence:
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+============================================================
+Pi Econet Bridge (RetroBeeb Server)
+The server drives the Pi Econet Bridge HAT through Chris Royle's econet-gpio
+kernel module, part of PiEconetBridge (github.com/cr12925/PiEconetBridge),
+using the module's interface; none of PiEconetBridge's code is in the server.
+
+============================================================
+BBC Micro ROMs and discs supplied with RetroBeeb (and the BBC Micro in Kilobyte)
+These aren't open source: they're the software of the companies named, which
+no longer sell it, included for use with the emulator, as other BBC Micro
+emulators include it. Their copyright stays with their owners.
+- MOS 1.20, BASIC II, DFS 0.98 and 2.26, ADFS 1.30, DNFS 3.60 (DFS 1.20 and
+  NFS), ANFS 4.25, MOS 2.00 (B+), MOS 3.20 (Master 128, with its ROMs), MOS
+  5.10 (Master Compact), the Business Computer's MOS 2.00, the 6502, 65C102
+  and Z80 Second Processors' Tube ROMs, Pandora 2.00 (32016), the Master
+  512's BIOS (80186), the ARM Evaluation System 1.01: (C) Acorn Computers.
+- The teletext character generator (SAA5050): (C) Mullard / Philips.
+- Advanced Teletext System 3.0: (C) BBC Soft.
+- Torch CCCP and MCP: (C) Torch Computers.
+- E-Net 6.14B and 6.23M, WFS 6.34B: (C) Amcom.
+- ZNOS 1.01 (freeware) and the MDFS boot ROM and system floppy: (C) SJ Research.
+- AMPLE Nucleus and the Music 5000 system disc: (C) Hybrid Technology.
+- The Welcome disc: (C) Acorn Computers / the BBC. The ARM Evaluation
+  System's discs, Panos 1.4 and Level 3 File Server 0.92: (C) Acorn Computers;
+  Level 3's year 2000 fix by J.G. Harston.
+- The Z80 Second Processor's CP/M discs: CP/M (C) Digital Research, with
+  Acorn's and others' programs. DOS Plus (Master 512): (C) Digital Research
+  and Acorn Computers. The Torch's utilities disc: (C) Torch Computers.
+If you hold the rights to any of these and want it taken out, open an issue
+on the project's GitHub page and it will be.
 
 ============================================================
 AndroidX (Window, Core) and the Kotlin standard library

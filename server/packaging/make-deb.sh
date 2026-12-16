@@ -25,10 +25,14 @@ done
 install -m 644 "$roms/amcom-wfs634b.rom" "$b/enet/"
 install -m 644 "$here/../bundled/level3/"* "$b/level3/"
 install -m 644 "$here/../bundled/mdfs/"* "$b/mdfs/"
+install -m 644 "$here/../bundled/NOTICES.txt" "$b/"
 cat > "$root/usr/share/doc/retrobeeb-server/copyright" <<COPY
 RetroBeeb Server
 Copyright (C) 2026 Pete Walton
 License: GPL-3.0-or-later (see /usr/share/common-licenses/GPL-3)
+
+The ROMs and discs in /usr/share/retrobeeb-server/bundled belong to their
+owners: see /usr/share/retrobeeb-server/bundled/NOTICES.txt.
 COPY
 size=$(du -sk "$root" | cut -f1)
 cat > "$root/DEBIAN/control" <<CTRL

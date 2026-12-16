@@ -1,0 +1,19 @@
+RetroBeeb Server (C) 2026 Pete Walton, free software under the GNU GPL v3 or later.
+
+Bundled files
+These aren't open source: they're the software of the companies named, which
+no longer sell it, included for use with the server. Their copyright stays
+with their owners.
+- level3/: Acorn's Level 3 File Server 0.92 and its utilities, (C) Acorn
+  Computers; Y2KFS3 and StartFS3, the year 2000 fix,
+  by J.G. Harston (see Y2KFS3.txt).
+- mdfs/sj-mdfs103.rom and mdfs/system.dsk: the MDFS boot ROM and system
+  floppy, (C) SJ Research.
+- The E-Net and BBC Micro ROMs it sets up: (C) Amcom and Acorn Computers.
+If you hold the rights to any of these and want it taken out, open an issue
+on the project's GitHub page and it will be.
+
+Other software
+- zlib (zlib.net), (C) Jean-loup Gailly and Mark Adler, under the zlib licence.
+- The Pi Econet Bridge HAT is driven through Chris Royle's econet-gpio kernel
+  module (github.com/cr12925/PiEconetBridge), using its interface only.

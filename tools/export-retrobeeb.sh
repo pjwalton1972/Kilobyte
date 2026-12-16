@@ -28,6 +28,7 @@ tr '\n' '\0' < "$list" | xargs -0 tar cf - | ( cd "$dest" && tar xf - )
 cp tools/retrobeeb/README.md "$dest/README.md"
 mkdir -p "$dest/.github/workflows" "$dest/tools"
 cp tools/retrobeeb/server.yml "$dest/.github/workflows/server.yml"
+cp tools/retrobeeb/retrofax.yml "$dest/.github/workflows/retrofax.yml"    # (RetroFax: private for now)
 cp tools/retrobeeb/app.yml "$dest/.github/workflows/app.yml"
 cp tools/public/smoketest.py "$dest/tools/smoketest.py"
 rm -f "$list"

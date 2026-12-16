@@ -25,8 +25,8 @@ games folder the first time it starts: Acorn's Welcome disc, the ARM
 Evaluation System's six discs (ARM BASIC, the assemblers, C, Lisp, Prolog,
 Fortran 77), the Z80 Second Processor's CP/M discs, the Torch's utilities,
 the Master 512's DOS Plus, the Cambridge Workstation's Panos on a Winchester,
-a teletext capture, and Hybrid's AMPLE Nucleus ROM for the Music 5000 (add
-it as a sideways ROM).
+a teletext capture, and the Music 5000's system disc (on a Master: *EXEC
+!BOOT, then *EXEC runner for Music Studio) with Hybrid's AMPLE Nucleus ROM.
 
 ## RetroBeeb Server
 

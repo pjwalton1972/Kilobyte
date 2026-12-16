@@ -2622,10 +2622,17 @@ void App::drawWindows() {
             ImGui::TextUnformatted(
                 "Computers: BBC Micro Model A, B, B+ and B+ 128; BBC Master 128 and Master Compact;\n"
                 "Acorn Cambridge Workstation (32016, Panos); Torch CF240 (Z80, CPN).\n"
-                "Second processors: 6502; 32016 (Panos); Z80 (CP/M, ZNOS); 80186 (Master 512, DOS Plus); Torch Z80.\n"
-                "Expansions: Econet (to a RetroBeeb Server over AUN), Teletext Adapter, sideways ROMs,\n"
-                "SCSI hard disc, WiFi modem.\n"
+                "Second processors: 6502; Master Turbo (65C102); 32016 (Panos); Z80 (CP/M, ZNOS);\n"
+                "80186 (Master 512, DOS Plus); ARM (ARM Evaluation System); Torch Z80 Communicator.\n"
+                "Expansions: Econet (to a RetroBeeb Server over AUN), Teletext Adapter, Music 5000,\n"
+                "sideways ROMs and RAM, 8271 or 1770 discs, SCSI hard disc, WiFi modem.\n"
                 "Files: SSD, DSD, ADF, ADL, IMD discs; UEF tapes; HDF hard discs; T42 teletext; ROM.");
+            ImGui::Separator();
+            ImGui::TextUnformatted(
+                "Included ROMs and discs are the software of Acorn Computers, the BBC, BBC Soft, Torch Computers,\n"
+                "SJ Research, Amcom, Hybrid Technology, Mullard and Digital Research, for use with this emulator;\n"
+                "their copyright stays with their owners. Music 5000 emulation after BeebEm's, by Mike Wyatt (GPL).\n"
+                "Full details: Help > Open-source licences.");
             ImGui::Separator();
 #else
             ImGui::Text("An emulator of classic home computers.");

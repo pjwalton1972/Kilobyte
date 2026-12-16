@@ -42,7 +42,7 @@ def mrag(mag, row):
 def header(mag, page, sub, title):
     p = mrag(mag, 0)
     p += [HAM[page & 15], HAM[page >> 4], HAM[sub & 15], HAM[(sub >> 4) & 7], HAM[(sub >> 8) & 15], HAM[(sub >> 12) & 3],
-          HAM[0], HAM[0]]                     # C7-C14: nothing special, English
+          HAM[0], HAM[1]]                     # C7-C14: C11, magazines in serial (as Ceefax; ATS shows only magazine 1 without it), English
     text = title.ljust(32)[:32]
     return p + [parity(ord(c)) for c in text]
 

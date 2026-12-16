@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 #include "core/media.h"
 #include <cstdio>
 #include <fstream>

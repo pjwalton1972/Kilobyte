@@ -2301,10 +2301,11 @@ class MainActivity : Activity() {
             RainbowProfile to "Rainbow", PlexusProfile to "Plexus", Max80Profile to "MAX-80", Rm380zProfile to "380Z", Rm480zProfile to "480Z", NimbusProfile to "Nimbus",
             Osborne1Profile to "Osborne", OsborneExecProfile to "Executive", KayproProfile to "Kaypro")
             .filterKeys { !Machines.isAvailable(it) }.values
-        val shipped = listOf("Pete Walton", "Amstrad", "Sinclair", "Locomotive", "FreeDOS", "SeaBIOS", "CuteMouse", "xDMS")
+        val shipped = listOf("Pete Walton", "Amstrad", "Sinclair", "Locomotive", "FreeDOS", "SeaBIOS", "CuteMouse", "xDMS",
+            "BBC Micro", "BBC Master", "Electron", "Atom", "E-Net", "teletext")
         return text.lines()
             .filterNot { l -> hiddenWords.any { l.contains(it) } }
-            .filterNot { l -> l.contains("©") && shipped.none { l.contains(it) } }
+            .filterNot { l -> l.contains("©") && (l.contains("RISC OS") || shipped.none { l.contains(it) }) }
             .joinToString("\n")
             .replace("Included for personal use with this emulator.",
                 "Other computers' ROMs aren't included: add your own in each computer's settings → ROM files. " +
@@ -2328,11 +2329,14 @@ class MainActivity : Activity() {
             "• 32016 Second Processor (Pandora, Panos)\n" +
             "• Z80 Second Processor (CP/M 2.2, ZNOS on Econet)\n" +
             "• 80186 Second Processor (Master 512, DOS Plus)\n" +
-            "• Torch Z80 card\n\n" +
+            "• Master Turbo (65C102, 4 MHz)\n" +
+            "• ARM Second Processor (ARM Evaluation System)\n" +
+            "• Torch Z80 Communicator\n\n" +
             "EXPANSIONS\n" +
             "• Econet (Acorn NFS/ANFS, Amcom E-Net), to a RetroBeeb Server over AUN\n" +
             "• Teletext Adapter (ATS), from T42 captures or a live packet server\n" +
-            "• Sideways ROMs, SCSI hard disc (ADFS), WiFi modem\n\n" +
+            "• Sideways ROMs and sideways RAM, Music 5000, 8271 or 1770 disc interface\n" +
+            "• SCSI hard disc (ADFS), WiFi modem\n\n" +
             "FILES (also inside ZIP)\n" +
             "Discs: SSD, DSD (DFS), ADF, ADL (ADFS), IMD\n" +
             "Tapes: UEF\n" +
@@ -2347,11 +2351,15 @@ class MainActivity : Activity() {
             "ROMS\n" +
             "BBC Micro and Master MOS, BASIC, DFS, ADFS, NFS and ANFS © Acorn Computers / the BBC.\n" +
             "Tube ROMs, Pandora, the Business Computer MOS and the 80186 BIOS © Acorn Computers.\n" +
-            "Torch MCP and CCCP © Torch Computers.\n" +
-            "ZNOS © SJ Research (freeware).\n" +
-            "E-Net ROMs © Amcom.\n" +
-            "Advanced Teletext System © BBC Soft.\n" +
-            "Included for personal use with this emulator."
+            "The ARM Evaluation System ROM and discs, Panos and Level 3 File Server © Acorn Computers.\n" +
+            "Torch MCP, CCCP and utilities © Torch Computers.\n" +
+            "ZNOS © SJ Research (freeware); the MDFS ROM and system floppy © SJ Research.\n" +
+            "E-Net and WFS ROMs © Amcom.\n" +
+            "Advanced Teletext System © BBC Soft. Teletext characters (SAA5050) © Mullard / Philips.\n" +
+            "AMPLE and the Music 5000 system disc © Hybrid Technology.\n" +
+            "CP/M and DOS Plus © Digital Research.\n" +
+            "Included for use with this emulator; their copyright stays with their owners. " +
+            "Music 5000 emulation after BeebEm's by Mike Wyatt (GPL). Full credits: Open-source licences, below."
 
     private fun showAbout() {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
