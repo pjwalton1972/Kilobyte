@@ -196,6 +196,10 @@ class Prefs(context: Context) {
     var bbcTeletext: Boolean
         get() = sp.getBoolean("bbcTeletext", false)
         set(v) = sp.edit().putBoolean("bbcTeletext", v).apply()
+    /** The service on each of the Teletext Adapter's channels (a TeletextServices path), or "". */
+    fun teletextChannel(ch: Int): String = sp.getString("teletextChannel$ch", "") ?: ""
+    fun setTeletextChannel(ch: Int, path: String) = sp.edit().putString("teletextChannel$ch", path).apply()
+
     var teletextServer: String
         get() = sp.getString("teletextServer", "") ?: ""
         set(v) = sp.edit().putString("teletextServer", v).apply()

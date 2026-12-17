@@ -28,6 +28,7 @@
 #include "menu.h"
 #include "modem.h"
 #include "profiles.h"
+#include "ttxservices.h"
 #include "zipread.h"
 
 #include <algorithm>
@@ -335,6 +336,12 @@ private:
     bool mdfsOn();
     void applyEconet();
     void applyTeletext();
+    // Teletext services (VBIT2's) on the adapter's channels: fetched into
+    // prefDir/teletext/, brought up to date every ten minutes while tuned.
+    std::string ttxRoot() { std::string d = prefDir + "teletext/"; SDL_CreateDirectory(d.c_str()); return d; }
+    std::atomic<bool> ttxBusy{false};
+    Uint64 ttxNext = 0;
+    void ttxRefresh();
     void startMdfs(bool utility);
     void newEnetDisk(int mb, const std::string& pass);
     void newMdfsHd(int mb);
@@ -562,11 +569,53 @@ void App::applyOptions() {
 
 // The Teletext Adapter's live source: a packet server, channel n on port+n.
 void App::applyTeletext() {
+    // Each channel's service, from the pages here (they're brought up to date by ttxRefresh).
+    bool on = settings.geti("bbcTeletext", 0), any = false;
+    for (int ch = 0; ch < 4; ch++) {
+        const TtxService* t = on ? ttxService(settings.get("teletextChannel" + std::to_string(ch))) : nullptr;
+        teletext::setService(ch, t ? ttxRoot() + t->path : "", t ? t->name : "");
+        any = any || t;
+    }
+    if (any) ttxNext = 0;                         // (fetch now)
     std::string s = settings.get("teletextServer");
     if (!settings.geti("bbcTeletext", 0) || s.empty()) { teletext::setServer("", 0); return; }
     size_t c = s.rfind(':');
     int port = c != std::string::npos ? atoi(s.c_str() + c + 1) : 19761;
     teletext::setServer(c != std::string::npos ? s.substr(0, c) : s, port > 0 ? port : 19761);
+}
+
+void App::ttxRefresh() {
+    if (ttxBusy) return;
+    std::vector<const TtxService*> want;
+    for (int ch = 0; ch < 4; ch++)
+        if (const TtxService* t = ttxService(settings.get("teletextChannel" + std::to_string(ch))))
+            if (std::find(want.begin(), want.end(), t) == want.end()) want.push_back(t);
+    if (want.empty()) return;
+    ttxBusy = true;
+    std::string root = ttxRoot();
+    std::thread([this, want, root] {
+        std::vector<std::string> changed, failed;
+        for (auto* t : want) {
+            bool ch = false;
+            std::string why;
+            if (!ttxUpdate(root, *t, ch, why)) failed.push_back(std::string(t->name) + " (" + why + ")");
+            else if (ch) changed.push_back(t->path);
+        }
+        kbRunOnMainThread([this, changed, failed, root] {
+            ttxBusy = false;
+            if (!settings.geti("bbcTeletext", 0)) return;
+            for (int ch = 0; ch < 4; ch++) {
+                const TtxService* t = ttxService(settings.get("teletextChannel" + std::to_string(ch)));
+                if (t && std::find(changed.begin(), changed.end(), t->path) != changed.end())
+                    teletext::setService(ch, root + t->path, t->name);
+            }
+            if (!failed.empty()) {
+                std::string m = "Teletext: couldn't fetch ";
+                for (size_t i = 0; i < failed.size(); i++) m += (i ? ", " : "") + failed[i];
+                toast(m);
+            }
+        });
+    }).detach();
 }
 
 void App::switchTo(const GenProfile* p, int mdl) {
@@ -2064,8 +2113,21 @@ std::vector<MenuNode> App::buildMenus() {
                 writeBackDisk(true);
                 m->setOption(OPT_TELETEXT, !on);
                 applyTeletext();
-                toast(!on ? "Teletext Adapter fitted (reset): *TELETEXT, then open a .T42 capture or set a server" : "Teletext Adapter removed (reset)");
+                toast(!on ? "Teletext Adapter fitted (reset): choose a service for a channel, then *TELETEXT" : "Teletext Adapter removed (reset)");
             }, 0, on));
+            for (int ch = 0; ch < 4; ch++) {
+                std::string key = "teletextChannel" + std::to_string(ch), now = settings.get(key);
+                std::vector<N> pick;
+                pick.push_back(N::item("Off (a capture file or the server)", [this, key] { settings.set(key, ""); applyTeletext(); }, 0, now.empty()));
+                for (auto& t : TTX_SERVICES)
+                    pick.push_back(N::item(t.name, [this, key, &t, ch] {
+                        settings.set(key, t.path);
+                        applyTeletext();
+                        toast(std::string("Fetching ") + t.name + "... then *TELETEXT (channel " + std::to_string(ch + 1) + ")");
+                    }, 0, now == t.path));
+                const TtxService* cur = ttxService(now);
+                tt.push_back(N::sub("Channel " + std::to_string(ch + 1) + ": " + (cur ? cur->name : "off"), pick, on));
+            }
             tt.push_back(N::item("Packet Server...", [this] {
                 snprintf(ttxServer, sizeof ttxServer, "%s", settings.get("teletextServer").c_str());
                 showTtx = true;
@@ -3450,6 +3512,10 @@ void App::run() {
         ImGui_ImplSDL3_NewFrame();
         updateInsets();
         kbRunMainThreadWork();     // downloads finished, box art matched
+        if (settings.geti("bbcTeletext", 0) && SDL_GetTicks() >= ttxNext && std::string(prof->family) == "bbc") {
+            ttxNext = SDL_GetTicks() + 10 * 60 * 1000;
+            ttxRefresh();
+        }
         ImGui::NewFrame();
         bool fs = !KB_TOUCH && (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN);
         // in full screen the menu bar appears when the mouse is at the top

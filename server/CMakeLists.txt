@@ -27,7 +27,7 @@ find_package(Threads REQUIRED)
 add_executable(retrobeeb-server
     src/main.cpp src/level3.cpp src/mdfsbox.cpp src/enet.cpp src/hub.cpp src/wire.cpp src/http.cpp ${PANEL_CPP}
     ${CORE}/machines/bbc/bbc.cpp ${CORE}/machines/pc486/ide.cpp
-    ${CORE}/core/m6502.cpp ${CORE}/core/via6522.cpp ${CORE}/core/tube.cpp ${CORE}/core/arm2.cpp ${CORE}/core/ns32016.cpp ${CORE}/core/torchz80.cpp ${CORE}/core/i8088.cpp ${CORE}/core/teletext.cpp ${CORE}/core/uef.cpp
+    ${CORE}/core/m6502.cpp ${CORE}/core/via6522.cpp ${CORE}/core/tube.cpp ${CORE}/core/arm2.cpp ${CORE}/core/ns32016.cpp ${CORE}/core/torchz80.cpp ${CORE}/core/i8088.cpp ${CORE}/core/teletext.cpp ${CORE}/core/ttxservice.cpp ${CORE}/core/uef.cpp
     ${CORE}/core/econet.cpp ${CORE}/core/econetfs.cpp ${CORE}/core/z80.cpp)
 target_compile_definitions(retrobeeb-server PRIVATE SERVER_VERSION="${SERVER_VERSION}")
 target_link_libraries(retrobeeb-server PRIVATE ZLIB::ZLIB Threads::Threads)

@@ -157,7 +157,7 @@ else()
     set(APP_ICON ${PRODUCT_MAC_ICON})
 endif()
 add_executable(Kilobyte MACOSX_BUNDLE
-    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/platform.cpp src/boxart.cpp src/library.cpp
+    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/ttxservices.cpp src/platform.cpp src/boxart.cpp src/library.cpp
     ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${INCLUDED_DISCS} ${LICENCE_FILES} ${FONT_FILES} ${APP_ICON})
 target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${stb_SOURCE_DIR})
 target_link_libraries(Kilobyte PRIVATE Threads::Threads)

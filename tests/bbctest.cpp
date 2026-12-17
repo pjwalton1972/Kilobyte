@@ -79,6 +79,7 @@ int main(int argc, char** argv) {
         else if (cmd == "armregs") { const ARM2& c = m.tube.armForTest(); for (int q = 0; q < 15; q++) printf("r%d=%08X ", q, c.r[q]); printf("pc=%08X psr=%08X irq=%d fiq=%d\n", c.pc, c.psr, c.irqLine, c.fiqLine); }
         else if (cmd == "socket") m.setOption(OPT_ROM_SOCKET, atoi(argv[++i]));
         else if (cmd == "ttxserver") { std::string h = argv[++i]; teletext::setServer(h, atoi(argv[++i])); }
+        else if (cmd == "ttxservice") { std::string d = argv[++i]; printf("service: %d pages\n", teletext::setService(0, d, "TEST")); }
         else if (cmd == "model") m.setOption(OPT_MODEL, atoi(argv[++i]));
         else if (cmd == "png") { std::string f = argv[++i]; FILE* o = fopen("/tmp/_b.ppm", "wb"); fprintf(o, "P6 %d %d 255\n", Bbc::W, Bbc::H); for (int q = 0; q < Bbc::W * Bbc::H; q++) { fputc((px[q] >> 16) & 255, o); fputc((px[q] >> 8) & 255, o); fputc(px[q] & 255, o); } fclose(o); std::string c = "python3 -c \"from PIL import Image; im=Image.open('/tmp/_b.ppm'); im.resize((768,544)).save('" + f + "')\""; if (system(c.c_str())) {} }
         else if (cmd == "serial") { m.serial.enabled = true; m.serial.carrier = true; }

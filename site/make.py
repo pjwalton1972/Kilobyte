@@ -38,6 +38,7 @@ MAKERS = [
 HERO = ["spectrum", "amiga", "c64", "bbc", "pcw", "ti99", "mac", "cpc", "nimbus", "atarist", "archimedes", "pc", "lynx", "lisa", "vic20"]
 
 APP_STORE = "https://apps.apple.com/us/app/kilobyte/id6845287064"
+PLAY_STORE = "https://play.google.com/store/apps/details?id=uk.kilobyte"
 FILES = [  # (os, label, file or full address, how to start it)
     ("windows", "Windows", "Windows 10 and 11, 64-bit", "Kilobyte-Windows-x64.zip",
      "Unzip it and run Kilobyte.exe from the folder. The first time, Windows may say it protected your PC: choose More info, then Run anyway."),
@@ -48,7 +49,9 @@ FILES = [  # (os, label, file or full address, how to start it)
     ("pi", "Raspberry Pi", "Raspberry Pi 4 and 5 with 64-bit Raspberry Pi OS, and other 64-bit ARM Linux", "Kilobyte-Linux-arm64.deb",
      'Install it with <code>sudo apt install ./Kilobyte-Linux-arm64.deb</code>, then start it from the menu (Games) or with <code>kilobyte</code>. Or the <a href="' + LATEST + 'Kilobyte-Linux-arm64.AppImage">AppImage</a> or <a href="' + LATEST + 'Kilobyte-Linux-arm64.tar.gz">.tar.gz</a>.'),
     ("android", "Android", "Android 11 or later", "Kilobyte-Android.apk",
-     "Open it on your phone or tablet to install it; allow installs from your browser when it asks."),
+     'Open it on your phone or tablet to install it; allow installs from your browser when it asks. '
+     'Or get it from <a href="' + PLAY_STORE + '">Google Play</a>, which keeps it up to date for you. '
+     'The download here is always the newest version: each update reaches Google Play once Google has approved it.'),
     ("ios", "iPhone and iPad", "iPhone and iPad, iOS 15 or later", APP_STORE,
      "Free on the App Store. It has the same computers as the Android version."),
 ]

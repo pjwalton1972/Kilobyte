@@ -147,6 +147,8 @@ object NativeMachine {
     @JvmStatic external fun nMdfsFlush()
     /** The Teletext Adapter's live packet server: channel n on host:port+n; null disconnects. */
     @JvmStatic external fun nTeletextServer(host: String?, port: Int)
+    /** A teletext service's pages (a folder of .tti files) on a channel; null takes it away. The pages read. */
+    @JvmStatic external fun nTeletextService(ch: Int, folder: String?, name: String?): Int
     @JvmStatic external fun nEconetAun(port: Int, local: Int, fs: Int, hosts: String?): Boolean
     @JvmStatic external fun nArcMakeHardDisc(path: String, megabytes: Int, name: String): Int
     /** A new, empty ProDOS volume written to path, for the IIGS's SmartPort hard disk; 0 = done. */

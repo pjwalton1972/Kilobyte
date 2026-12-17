@@ -27,3 +27,33 @@ void kbDownload(const std::string& url, const std::string& path, std::function<v
         }];
     [t resume];
 }
+
+int kbFetch(const std::string& url, const std::string& path, const std::string& etag, std::string& newEtag) {
+    NSURL* from = [NSURL URLWithString:@(url.c_str())];
+    if (!from) return 0;
+    NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:from cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:60];
+    [req setValue:@"Kilobyte teletext" forHTTPHeaderField:@"User-Agent"];
+    if (!etag.empty()) [req setValue:@(etag.c_str()) forHTTPHeaderField:@"If-None-Match"];
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block NSInteger status = 0;
+    __block NSData* body = nil;
+    __block NSString* tag = nil;
+    NSURLSessionDataTask* t = [NSURLSession.sharedSession dataTaskWithRequest:req
+        completionHandler:^(NSData* data, NSURLResponse* resp, NSError* error) {
+            if (!error && [resp isKindOfClass:NSHTTPURLResponse.class]) {
+                NSHTTPURLResponse* h = (NSHTTPURLResponse*)resp;
+                status = h.statusCode;
+                body = data;
+                tag = [h valueForHTTPHeaderField:@"ETag"];
+            }
+            dispatch_semaphore_signal(done);
+        }];
+    [t resume];
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    newEtag = tag ? tag.UTF8String : "";
+    if (status != 200) return int(status);
+    std::string part = path + ".part";
+    if (![body writeToFile:@(part.c_str()) atomically:NO]) return 0;
+    if (rename(part.c_str(), path.c_str()) != 0) return 0;
+    return 200;
+}

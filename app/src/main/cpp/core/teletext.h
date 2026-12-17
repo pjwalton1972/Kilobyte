@@ -39,6 +39,10 @@ constexpr int CHANNELS = 4, PACKETS = 16, PACKET = 42;
 void setFile(int ch, const uint8_t* data, size_t len, bool dat);
 // A packet server: channel n connects to host:basePort+n. "" disconnects.
 void setServer(const std::string& host, int basePort);
+// A service's pages on a channel, from the .tti files in a folder (and its
+// folders), with its vbit.conf's header if there is one; "" takes it away.
+// Returns the number of pages read.
+int setService(int ch, const std::string& folder, const std::string& name);
 // There is a signal on the channel (a file, or a server connected).
 bool tuned(int ch);
 // Once a field: reads what the servers have sent.

@@ -1159,9 +1159,14 @@ class MainActivity : Activity() {
                 prefs.bbcTeletext = !prefs.bbcTeletext
                 saveModifiedDisk()
                 emu.setOptionValue(NativeMachine.OPT_TELETEXT, if (prefs.bbcTeletext) 1 else 0)
-                toast(if (prefs.bbcTeletext) "Teletext Adapter fitted (reset): *TELETEXT, then load a .T42 capture or set a server" else "Teletext Adapter removed (reset)")
+                applyTeletextServices(fetch = true)
+                toast(if (prefs.bbcTeletext) "Teletext Adapter fitted (reset): choose a service under Teletext channels, then *TELETEXT" else "Teletext Adapter removed (reset)")
             }
-            if (prefs.bbcTeletext) items += MenuItem("Teletext server: ${prefs.teletextServer.ifEmpty { "none" }}") { teletextServerDialog() }
+            if (prefs.bbcTeletext) {
+                val tuned = (0..3).count { prefs.teletextChannel(it).isNotEmpty() }
+                items += MenuItem("Teletext channels: " + if (tuned == 0) "none" else "$tuned tuned") { teletextChannelsMenu() }
+                items += MenuItem("Teletext server: ${prefs.teletextServer.ifEmpty { "none" }}") { teletextServerDialog() }
+            }
         }
         if (profile === BbcProfile) items += MenuItem("Sideways ROMs: ${sidewaysRoms().count { swSetting(it).first }} on…") { sidewaysRomMenu() }
         if (profile === BbcProfile && emu.getOption(NativeMachine.OPT_MUSIC5000) >= 0)
@@ -2562,6 +2567,7 @@ class MainActivity : Activity() {
             emu.setOptionValue(NativeMachine.OPT_MUSIC5000, if (prefs.bbcMusic5000) 1 else 0)
             emu.setOptionValue(NativeMachine.OPT_TELETEXT, if (prefs.bbcTeletext) 1 else 0)
             applyTeletextServer()
+            applyTeletextServices(fetch = true)
         }
         emu.fastTape = prefs.fastLoad
         restoreDrive1()
@@ -2627,6 +2633,70 @@ class MainActivity : Activity() {
         val host = if (c > 0) s.substring(0, c) else s
         val port = if (c > 0) s.substring(c + 1).toIntOrNull() ?: 19761 else 19761
         Thread { NativeMachine.nTeletextServer(host, port) }.start()     // (looking the name up can take a moment)
+    }
+
+    // ---- Teletext services: VBIT2's (NMS Ceefax, Teefax, Oracle...) on the adapter's channels.
+    private val ttxUpdate = Runnable { applyTeletextServices(fetch = true) }
+    @Volatile private var ttxFetching = false
+
+    /** Puts each channel's service on air from the pages kept here and, with fetch, brings them up to date first. */
+    private fun applyTeletextServices(fetch: Boolean) {
+        ui.removeCallbacks(ttxUpdate)
+        val chosen = (0..3).map { ch -> if (profile === BbcProfile && prefs.bbcTeletext) TeletextServices.byPath(prefs.teletextChannel(ch)) else null }
+        val root = filesDir
+        // What's here already goes on air at once (so it works offline too).
+        for (ch in 0..3) {
+            val s = chosen[ch]
+            if (s == null) NativeMachine.nTeletextService(ch, null, null)
+            else if (TeletextServices.folder(root, s).isDirectory) NativeMachine.nTeletextService(ch, TeletextServices.folder(root, s).path, s.name)
+        }
+        if (chosen.all { it == null }) return
+        if (fetch && !ttxFetching) {
+            ttxFetching = true
+            Thread {
+                val failed = ArrayList<String>()
+                val changed = HashSet<String>()
+                for (s in chosen.filterNotNull().distinctBy { it.path }) {
+                    try { if (TeletextServices.update(root, s)) changed += s.path }
+                    catch (e: Exception) { failed += s.name }
+                }
+                ttxFetching = false
+                ui.post {
+                    for (ch in 0..3) {
+                        val s = chosen[ch] ?: continue
+                        if (s.path in changed && TeletextServices.byPath(prefs.teletextChannel(ch)) === s)
+                            NativeMachine.nTeletextService(ch, TeletextServices.folder(root, s).path, s.name)
+                    }
+                    if (failed.isNotEmpty()) toast("Teletext: couldn't fetch " + failed.joinToString() + " (is the internet reachable?)")
+                }
+            }.start()
+        }
+        ui.postDelayed(ttxUpdate, 10 * 60 * 1000L)     // (VBIT2 checks every 5 minutes; every 10 is plenty here)
+    }
+
+    private fun teletextChannelsMenu() {
+        val items = (0..3).map { ch ->
+            val s = TeletextServices.byPath(prefs.teletextChannel(ch))
+            MenuItem("Channel ${ch + 1}: ${s?.name ?: "off (capture file or server)"}", stay = true) { teletextChannelPick(ch) }
+        }
+        show(dialog().setTitle("Teletext channels")
+            .setItems(items.map { it.label }.toTypedArray()) { _, which -> items[which].action() }
+            .setNegativeButton("Back", null))
+    }
+
+    private fun teletextChannelPick(ch: Int) {
+        val names = listOf("Off (a capture file or the server)") + TeletextServices.ALL.map { it.name }
+        val now = TeletextServices.ALL.indexOfFirst { it.path == prefs.teletextChannel(ch) } + 1
+        show(dialog().setTitle("Channel ${ch + 1}")
+            .setSingleChoiceItems(names.toTypedArray(), now) { d, which ->
+                d.dismiss()
+                val s = if (which == 0) null else TeletextServices.ALL[which - 1]
+                prefs.setTeletextChannel(ch, s?.path ?: "")
+                if (s != null) toast("Fetching ${s.name}… then *TELETEXT on the BBC Micro (channel ${ch + 1})")
+                applyTeletextServices(fetch = true)
+                ui.post { teletextChannelsMenu() }
+            }
+            .setNegativeButton("Back") { _, _ -> ui.post { teletextChannelsMenu() } })
     }
 
     private fun teletextServerDialog() {

@@ -33,6 +33,7 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/machines/trs80/trs80.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/i8088.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/teletext.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/ttxservice.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/pc/pc.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/pc/pcdisk.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/m68000.cpp

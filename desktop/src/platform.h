@@ -32,6 +32,11 @@ void kbShowOpenFileDialog(SDL_DialogFileCallback cb, void* ud, SDL_Window* win, 
 // error) on the main thread (from kbRunMainThreadWork). The file appears only
 // when the whole of it has arrived.
 void kbDownload(const std::string& url, const std::string& path, std::function<void(bool, const std::string&)> done);
+// Fetch a web address into a file now, on a worker thread (never the main
+// one): with etag, only if it changed since (304). Returns the HTTP status,
+// or 0 when it couldn't be fetched; the file appears only when all of it has
+// arrived, and newEtag is the server's ETag for it.
+int kbFetch(const std::string& url, const std::string& path, const std::string& etag, std::string& newEtag);
 // Work for the main thread from other threads: kbRunOnMainThread queues it,
 // kbRunMainThreadWork (once a frame) does it.
 void kbRunOnMainThread(std::function<void()> fn);

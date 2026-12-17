@@ -430,6 +430,12 @@ Java_uk_kilobyteduo_NativeMachine_nTeletextServer(JNIEnv* env, jclass, jstring h
     teletext::setServer(host ? fromJavaString(env, host) : "", port);
 }
 
+// A teletext service's pages on a channel (a folder of .tti files); null takes them away.
+JNIEXPORT jint JNICALL
+Java_uk_kilobyteduo_NativeMachine_nTeletextService(JNIEnv* env, jclass, jint ch, jstring folder, jstring name) {
+    return teletext::setService(ch, folder ? fromJavaString(env, folder) : "", name ? fromJavaString(env, name) : "");
+}
+
 // The AUN (Econet over UDP) link: port 0 stops it. hosts: lines of "station host[:port]".
 JNIEXPORT jboolean JNICALL
 Java_uk_kilobyteduo_NativeMachine_nEconetAun(JNIEnv* env, jclass, jint port, jint local, jint fs, jstring hosts) {

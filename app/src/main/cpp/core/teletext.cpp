@@ -2,7 +2,11 @@
 // Copyright (C) 2026 Pete Walton
 #include "teletext.h"
 #include "sockets.h"
+#include "ttxservice.h"
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 
 namespace teletext {
@@ -20,6 +24,7 @@ struct Channel {
     uint8_t frame[FRAME] = {};             // the server's latest frame
     std::string host;
     int port = 0;
+    PageService service;                   // a service's pages, before the file or server
 };
 Channel ch[CHANNELS];
 std::mutex lock;
@@ -123,10 +128,34 @@ void setServer(const std::string& host, int basePort) {
     }
 }
 
+int setService(int n, const std::string& folder, const std::string& name) {
+    std::vector<TtiPage> pages;
+    std::string conf;
+    if (!folder.empty()) {
+        std::error_code ec;
+        for (auto it = std::filesystem::recursive_directory_iterator(folder, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            std::string f = it->path().filename().string(), lower = f;
+            for (auto& c : lower) c = char(tolower((unsigned char)c));
+            bool tti = lower.size() > 4 && (lower.substr(lower.size() - 4) == ".tti" || lower.substr(lower.size() - 5) == ".ttix");
+            if (!tti && lower != "vbit.conf") continue;
+            std::ifstream in(it->path(), std::ios::binary);
+            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (lower == "vbit.conf") { conf = text; continue; }
+            for (auto& p : parseTti(text)) pages.push_back(std::move(p));
+        }
+    }
+    int count = 0, last = -1;
+    for (auto& p : pages) if (p.num != last) { count++; last = p.num; }
+    std::lock_guard<std::mutex> g(lock);
+    ch[n & 3].service.set(std::move(pages), headerTemplate(conf), name);
+    return count;
+}
+
 bool tuned(int n) {
     std::lock_guard<std::mutex> g(lock);
     const Channel& c = ch[n & 3];
-    return c.connected || c.fields;
+    return !c.service.empty() || c.connected || c.fields;
 }
 
 void rewind() {
@@ -147,6 +176,7 @@ void field(int n, bool evenField, uint8_t pk[PACKETS][PACKET], bool present[PACK
     std::lock_guard<std::mutex> g(lock);
     Channel& c = ch[n & 3];
     for (int i = 0; i < PACKETS; i++) present[i] = false;
+    if (!c.service.empty()) { c.service.field(pk, present); return; }
     if (c.connected) {
         const uint8_t* f = c.frame + (evenField ? 0 : FIELD);
         for (int i = 0; i < PACKETS; i++) {
