@@ -2389,8 +2389,8 @@ object Machines {
         "Torch" to "CF240 (a BBC Micro with Torch's Z80, running CPN)",
     )
 
-    // Models that need ROMs only the personal edition has (the Cambridge Workstation, the Torch).
-    private fun modelShown(p: MachineProfile, model: Int) = BuildConfig.FLAVOR == "personal" || !(p === BbcProfile && (model == 5 || model == 6))
+    // (every edition now carries the Cambridge Workstation's and the Torch's ROMs)
+    private fun modelShown(p: MachineProfile, model: Int) = true
 
     // Within a maker: families in this order, then each family's own model order.
     private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, AtariProfile, AtariStProfile,

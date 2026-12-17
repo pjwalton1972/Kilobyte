@@ -83,6 +83,14 @@ class ControlPanel(
     private var keysShown = true
     private var caseColour = Color.BLACK
     private var switchNext: () -> Unit = {}
+    private var lastSwitch = 0L
+    // (a second touch within a moment is the same tap: a finger's bounce, or two fingers)
+    private fun switchTap(act: () -> Unit) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastSwitch < 350) return
+        lastSwitch = now
+        post { act() }
+    }
     private fun next() = switchNext()
 
     init {
@@ -131,7 +139,7 @@ class ControlPanel(
         applyInfoColours(layout.theme.case)
         switchRow.setPadding(dp(8), dp(4), dp(20), dp(4))
         switchRow.addView(switchGroup, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
-        addView(switchRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        addView(switchRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
         // The switch sits at the right-hand edge, where gesture navigation watches
         // for a swipe meaning Back and would swallow taps: it asks for that edge back.
         // Android lets an app take back only 200dp of each edge, which the keys can
@@ -241,7 +249,13 @@ class ControlPanel(
                 if (on) background = GradientDrawable().apply { cornerRadius = radius; setColor(ink) }
                 contentDescription = if (on) "$label, showing" else "Show the ${label.drop(2).lowercase()}"
                 // The one showing moves on to the next, so a tap anywhere does something.
-                setOnClickListener { if (on) next() else onButton(id) }
+                // (On the touch itself rather than a click, which needs the finger to lift
+                // cleanly: a click lost to a slip or a cancelled touch was a tap that did nothing.)
+                setOnTouchListener { v, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) { v.isPressed = true; switchTap { if (on) next() else onButton(id) } }
+                    if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) v.isPressed = false
+                    true
+                }
             }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         }
         switchNext = {
@@ -249,7 +263,7 @@ class ControlPanel(
             onButton(choices[(i + 1) % choices.size].second)
         }
         // Tapping the strip beside the switch moves on too.
-        switchRow.setOnClickListener { next() }
+        switchRow.setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_DOWN) switchTap { next() }; true }
     }
 
     /**
