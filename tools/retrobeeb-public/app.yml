@@ -57,7 +57,12 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KILOBYTE_KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            # (spaces and line breaks in the secret don't matter; one pasted already-encoded twice is undone)
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks" || true
+            if ! head -c1 "$RUNNER_TEMP/release.jks" | od -An -tx1 | grep -qE '30|fe'; then
+              base64 -d < "$RUNNER_TEMP/release.jks" > "$RUNNER_TEMP/k2" 2>/dev/null && mv "$RUNNER_TEMP/k2" "$RUNNER_TEMP/release.jks" || true
+            fi
+            echo "Release key file: $(wc -c < "$RUNNER_TEMP/release.jks") bytes, sha256 $(sha256sum "$RUNNER_TEMP/release.jks" | cut -c1-16) (compare with Kilobyte's build log)"
             echo "KILOBYTE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
       - name: Build

@@ -38,6 +38,7 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kilobyte.jks"
+            echo "Release key file: $(wc -c < "$RUNNER_TEMP/kilobyte.jks") bytes, sha256 $(sha256sum "$RUNNER_TEMP/kilobyte.jks" | cut -c1-16)"
             echo "KILOBYTE_KEYSTORE=$RUNNER_TEMP/kilobyte.jks" >> "$GITHUB_ENV"
             echo "signed=yes" >> "$GITHUB_OUTPUT"
           fi
