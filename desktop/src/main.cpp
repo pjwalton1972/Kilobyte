@@ -8,6 +8,7 @@
 #include "library.h"
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdlrenderer3.h"
 
 #include "core/factory.h"
@@ -32,6 +33,7 @@
 #include "zipread.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <atomic>
 #include <deque>
@@ -401,6 +403,21 @@ private:
     // the toolbar above the keyboard (Android's control panel), and the trackpad for mouse computers
     void drawToolbar();
     void drawTrackpad(float y0, float h);
+    // On a touch screen (iPhone and iPad), as on Android: no menu bar or toolbar. The
+    // menus are in a panel swiped in from the right-hand edge, and a slim row above the
+    // keys has the battery and a switch between the keyboards and the trackpad.
+    bool touchUi() { static const bool t = KB_TOUCH || SDL_getenv("KILOBYTE_TOUCHUI"); return t; }
+    void drawSwitchRow();
+    void drawSheet();
+    bool sheetGesture(const SDL_Event& e);   // true: the event was the swipe, not for the game
+    void openSheet(bool open);
+    bool sheetOpen = false, sheetWasPaused = false, sheetShown = false;
+    int sheetTab = 0;
+    std::vector<std::string> sheetPath;      // the submenus opened, by label
+    float sheetSlide = 0, sheetDrag = 0;     // 0..1 shown; how far this touch has moved
+    bool edgeTouch = false, rowTouch = false;
+    float edgeX = 0, edgeY = 0;
+    float switchRowTop = 0, switchRowH = 0;
     bool toolbarShown() { return prof && settings.geti("toolbar", KB_TOUCH) != 0; }
     bool trackpadWanted() { return prof && prof->hasMouse && settings.geti("trackpad_" + std::string(prof->family), 0); }
     bool trackpadShown = false;
@@ -1985,7 +2002,9 @@ std::vector<MenuNode> App::buildMenus() {
     }
     comp.push_back(N::sep());
     comp.push_back(N::item("Reset", [this] { if (m) { m->reset(); toast("Reset"); } }, 'r'));
-    comp.push_back(N::item("Pause", [this] { paused = !paused; }, 'p', paused));
+    // (the touch screen's panel pauses while it's open: the tick is the computer's own setting)
+    comp.push_back(N::item("Pause", [this] { if (sheetOpen) sheetWasPaused = !sheetWasPaused; else paused = !paused; }, 'p',
+                           sheetOpen ? sheetWasPaused : paused));
     comp.push_back(N::item("Fast Forward", [this] { fastForward = !fastForward; }, 0, fastForward));
     comp.push_back(N::sep());
     if (prof) {
@@ -2830,6 +2849,293 @@ void App::drawToolbar() {
     kbHeight += h + (kbHeight > 0 ? 0 : insetB);
 }
 
+// ---- the touch screen's panel and switch row (as on Android) ----
+
+void App::openSheet(bool open) {
+    if (open == sheetOpen) return;
+    sheetOpen = open;
+    if (open) {
+        kbRelease(); releaseKeys();
+        sheetWasPaused = paused; paused = true;
+        sheetPath.clear();
+    } else {
+        paused = sheetWasPaused;
+    }
+}
+
+// A finger from the right-hand edge over the picture, moving left, or one moving down
+// over the row above the keys, brings the panel in. Those touches aren't the game's.
+bool App::sheetGesture(const SDL_Event& e) {
+    if (sheetOpen || !prof) return false;
+    ImGuiIO& io = ImGui::GetIO();
+    float W = io.DisplaySize.x, edge = 22;
+    float keysTop = io.DisplaySize.y - kbHeight - switchRowH;
+    switch (e.type) {
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        edgeTouch = e.button.x > W - insetR - edge && e.button.y < keysTop;
+        rowTouch = switchRowH > 0 && e.button.y >= switchRowTop && e.button.y < switchRowTop + switchRowH;
+        edgeX = e.button.x; edgeY = e.button.y;
+        return edgeTouch;
+    case SDL_EVENT_MOUSE_MOTION:
+        if (edgeTouch && edgeX - e.motion.x > 50) { edgeTouch = false; openSheet(true); }
+        if (rowTouch && e.motion.y - edgeY > 30) { rowTouch = false; openSheet(true); return true; }
+        return edgeTouch;
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+        bool was = edgeTouch;
+        edgeTouch = rowTouch = false;
+        return was;
+    }
+    default:
+        return false;
+    }
+}
+
+void App::drawSwitchRow() {
+    switchRowH = 0;
+    if (!prof || !(keyboardShown() || trackpadShown)) return;
+    ImGuiIO& io = ImGui::GetIO();
+    float fs = ImGui::GetFontSize(), pad = fs * 0.3f, h = fs * 1.9f + pad * 2;
+    float y = io.DisplaySize.y - kbHeight - h;
+    switchRowTop = y; switchRowH = h;
+    const GenLayout* l = keyboardLayout();
+    ImU32 bg = l ? IM_COL32((l->theme.caseColor >> 16) & 255, (l->theme.caseColor >> 8) & 255, l->theme.caseColor & 255, 255)
+                 : ImGui::GetColorU32(ImGuiCol_MenuBarBg);
+    ImVec4 bc = ImGui::ColorConvertU32ToFloat4(bg);
+    bool light = 0.299f * bc.x + 0.587f * bc.y + 0.114f * bc.z > 0.55f;
+    ImU32 ink = light ? IM_COL32(42, 38, 32, 255) : IM_COL32(230, 230, 238, 255);
+    ImGui::SetNextWindowPos(ImVec2(0, y));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, h));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(insetL + pad * 2, pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, bg);
+    ImGui::Begin("##switchrow", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollWithMouse);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float bh = fs * 1.9f, x0 = insetL + pad * 2, cy = y + h / 2;
+    // the menu: three lines
+    ImGui::SetCursorPos(ImVec2(x0, pad));
+    if (ImGui::InvisibleButton("##menu", ImVec2(bh, bh))) openSheet(true);
+    for (int i = -1; i <= 1; i++) dl->AddRectFilled(ImVec2(x0 + bh * 0.2f, cy + i * bh * 0.22f - 1), ImVec2(x0 + bh * 0.8f, cy + i * bh * 0.22f + 1), ink, 1);
+    // the battery, and a tape that's playing
+    std::string info;
+    int secs = -1, pct = -1;
+    SDL_PowerState ps = SDL_GetPowerInfo(&secs, &pct);
+    if (pct >= 0 && ps != SDL_POWERSTATE_NO_BATTERY && ps != SDL_POWERSTATE_UNKNOWN) {
+        info = "Battery " + std::to_string(pct) + "%";
+        if (ps == SDL_POWERSTATE_CHARGING) info += ", charging";
+        else if (ps == SDL_POWERSTATE_CHARGED) info += ", charged";
+        else if (secs > 0) info += ", " + std::to_string(secs / 3600) + " h " + std::to_string(secs / 60 % 60) + " min left";
+    }
+    if (m && m->tapeLoaded() && m->tapePlaying()) info += info.empty() ? "Tape playing" : "   Tape playing";
+    // the switch: the keyboards this computer has, and the trackpad
+    struct C { const char* label; int id; };
+    std::vector<C> cs;
+    const GenModelLayout* ml = findLayouts(prof, model);
+    bool both = ml && ml->compact && ml->full;
+    if (ml && (ml->compact || ml->full)) cs.push_back({"Large", 0});
+    if (both) cs.push_back({"Classic", 1});
+    if (prof->hasMouse) cs.push_back({"Trackpad", 2});
+    bool full = settings.geti("oskFull_" + std::string(prof->family), 1);
+    int cur = trackpadShown ? 2 : (both && full) ? 1 : 0;
+    float sw = 0, seg = fs * 0.9f;
+    for (auto& c : cs) sw += ImGui::CalcTextSize(c.label).x + seg * 2;
+    float right = io.DisplaySize.x - insetR - pad * 2, sx = right - sw;
+    if (!info.empty()) {
+        float tx = x0 + bh + pad * 2, room = (cs.size() > 1 ? sx : right) - tx - pad * 2;
+        dl->PushClipRect(ImVec2(tx, y), ImVec2(tx + std::max(room, 0.0f), y + h), true);
+        dl->AddText(ImVec2(tx, cy - ImGui::GetTextLineHeight() / 2), ink, info.c_str());
+        dl->PopClipRect();
+    }
+    if (cs.size() > 1) {
+        float r = bh / 2;
+        dl->AddRectFilled(ImVec2(sx, cy - r), ImVec2(right, cy + r), light ? IM_COL32(0, 0, 0, 26) : IM_COL32(255, 255, 255, 38), r);
+        dl->AddRect(ImVec2(sx, cy - r), ImVec2(right, cy + r), light ? IM_COL32(0, 0, 0, 64) : IM_COL32(255, 255, 255, 80), r);
+        float x = sx;
+        for (auto& c : cs) {
+            float w = ImGui::CalcTextSize(c.label).x + seg * 2;
+            bool on = c.id == cur;
+            if (on) dl->AddRectFilled(ImVec2(x, cy - r), ImVec2(x + w, cy + r), ink, r);
+            dl->AddText(ImVec2(x + seg, cy - ImGui::GetTextLineHeight() / 2), on ? bg : ink, c.label);
+            ImGui::SetCursorScreenPos(ImVec2(x, cy - r));
+            ImGui::PushID(c.id);
+            // on the touch (a tap that slips still counts); the one showing moves on to the next
+            ImGui::InvisibleButton("##seg", ImVec2(w, bh));
+            if (ImGui::IsItemActivated()) {
+                int to = on ? cs[(size_t(&c - cs.data()) + 1) % cs.size()].id : c.id;
+                kbRelease();
+                std::string fam = prof->family;
+                if (prof->hasMouse) settings.seti("trackpad_" + fam, to == 2);
+                if (to != 2 && both) settings.seti("oskFull_" + fam, to == 1);
+            }
+            ImGui::PopID();
+            x += w;
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(3);
+    kbHeight += h;
+}
+
+void App::drawSheet() {
+    ImGuiIO& io = ImGui::GetIO();
+    if (const char* t = SDL_getenv("KILOBYTE_SHEET"); t && ImGui::GetFrameCount() == 30) {   // tests: the panel open, at a tab
+        openSheet(true); sheetTab = atoi(t);
+    }
+    float target = sheetOpen ? 1.0f : 0.0f;
+    float step = io.DeltaTime / 0.18f;
+    sheetSlide = sheetSlide < target ? std::min(target, sheetSlide + step) : std::max(target, sheetSlide - step);
+    if (sheetSlide <= 0) { sheetShown = false; return; }
+    // brought in front of the rest when it appears; a window it opens comes in front of it
+    bool appearing = !sheetShown;
+    sheetShown = true;
+    float fs = ImGui::GetFontSize();
+    float W = io.DisplaySize.x, H = io.DisplaySize.y;
+    float sw = std::min(fs * 2.2f * 14, W * 0.9f) + insetR;
+    float ease = 1 - (1 - sheetSlide) * (1 - sheetSlide);
+    float x = W - sw * ease;
+#ifdef KB_RETROBEEB
+    // the BBC Micro's colours: the cream case and the red keys
+    ImU32 paper = IM_COL32(237, 229, 209, 255), ink = IM_COL32(42, 35, 28, 255), tabBg = IM_COL32(200, 64, 43, 255),
+          tabOn = IM_COL32(46, 39, 34, 255), tabInk = IM_COL32(255, 243, 221, 255), rowBg = IM_COL32(248, 243, 231, 255),
+          rowPress = IM_COL32(240, 207, 198, 255), dim = IM_COL32(42, 35, 28, 110);
+#else
+    ImGuiStyle& st = ImGui::GetStyle();
+    ImU32 paper = ImGui::GetColorU32(st.Colors[ImGuiCol_WindowBg]), ink = ImGui::GetColorU32(st.Colors[ImGuiCol_Text]),
+          tabBg = ImGui::GetColorU32(st.Colors[ImGuiCol_Button]), tabOn = ImGui::GetColorU32(st.Colors[ImGuiCol_ButtonActive]),
+          tabInk = ink, rowBg = ImGui::GetColorU32(st.Colors[ImGuiCol_FrameBg]), rowPress = ImGui::GetColorU32(st.Colors[ImGuiCol_FrameBgActive]),
+          dim = ImGui::GetColorU32(st.Colors[ImGuiCol_TextDisabled]);
+#endif
+    // the dimmed game behind: a tap there closes the panel
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, int(102 * ease)));
+    ImGui::Begin("##sheetback", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollWithMouse);
+    if (appearing) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    ImGui::SetCursorPos(ImVec2(0, 0));
+    if (ImGui::InvisibleButton("##close", ImVec2(std::max(x, 1.0f), H)) && sheetOpen) openSheet(false);
+    ImGui::End();
+    ImGui::PopStyleColor();
+    // the panel
+    ImGui::SetNextWindowPos(ImVec2(x, 0));
+    ImGui::SetNextWindowSize(ImVec2(sw, H));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, paper);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(fs * 1.1f, std::max(insetT, fs * 0.8f)));
+    ImGui::Begin("##sheet", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    if (appearing) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(ImVec2(x, 0), ImVec2(x + sw, H), paper, fs * 1.2f, ImDrawFlags_RoundCornersLeft);
+    float innerW = sw - insetR - fs * 2.2f;
+    // the heading, and Close
+    ImGui::PushStyleColor(ImGuiCol_Text, ink);
+    ImGui::SetWindowFontScale(1.45f);
+    ImGui::TextUnformatted(APP_NAME);
+    ImGui::SetWindowFontScale(1);
+    float closeW = ImGui::CalcTextSize("Close").x + fs * 1.6f;
+    ImGui::SameLine(innerW + fs * 1.1f - closeW);
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(0, 0, 0, 51));
+    if (ImGui::Button("Close", ImVec2(closeW, fs * 2.2f))) openSheet(false);
+    ImGui::PopStyleColor(3);
+    // the tabs: the menus, with the app's own (About, licences) last
+    std::vector<MenuNode> tabs = buildMenus();
+    tabs.erase(std::remove_if(tabs.begin(), tabs.end(), [](const MenuNode& n) { return n.children.empty(); }), tabs.end());
+    {
+        std::vector<MenuNode> app;
+        app.push_back(MenuNode::item("About " APP_NAME, [this] { showAbout = true; }));
+        app.push_back(MenuNode::item("Open-source licences", [this] { openLicences(); }));
+        auto help = std::find_if(tabs.begin(), tabs.end(), [](const MenuNode& n) { return n.label == "Help"; });
+        if (help != tabs.end()) { help->children.push_back(MenuNode::sep()); for (auto& a : app) help->children.push_back(a); }
+        else tabs.push_back(MenuNode::sub("About", app));
+    }
+    if (tabs.empty()) { ImGui::PopStyleColor(); ImGui::End(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(); return; }
+    sheetTab = std::clamp(sheetTab, 0, int(tabs.size()) - 1);
+    ImGui::Dummy(ImVec2(0, fs * 0.3f));
+    float tabH = fs * 2.4f;
+    ImGui::BeginChild("##tabs", ImVec2(innerW, tabH + fs * 0.2f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, fs * 0.4f);
+    for (int i = 0; i < int(tabs.size()); i++) {
+        if (i) ImGui::SameLine(0, fs * 0.4f);
+        bool on = i == sheetTab;
+        ImGui::PushStyleColor(ImGuiCol_Button, on ? tabOn : tabBg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? tabOn : tabBg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, tabOn);
+        ImGui::PushStyleColor(ImGuiCol_Text, tabInk);
+        ImGui::PushID(i);
+        if (ImGui::Button(tabs[size_t(i)].label.c_str(), ImVec2(0, tabH)) && sheetDrag < fs) { sheetTab = i; sheetPath.clear(); }
+        ImGui::PopID();
+        ImGui::PopStyleColor(4);
+    }
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseDragging(0)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    ImGui::Dummy(ImVec2(0, fs * 0.3f));
+    // the rows: the tab's items, and its submenus opened in place
+    const std::vector<MenuNode>* list = &tabs[size_t(sheetTab)].children;
+    std::string where;
+    for (size_t d = 0; d < sheetPath.size(); d++) {
+        auto it = std::find_if(list->begin(), list->end(), [&](const MenuNode& n) { return n.label == sheetPath[d] && !n.children.empty(); });
+        if (it == list->end()) { sheetPath.resize(d); break; }
+        list = &it->children;
+        where = it->label;
+    }
+    if (io.MouseClicked[0]) sheetDrag = 0;
+    if (io.MouseDown[0]) sheetDrag += std::fabs(io.MouseDelta.x) + std::fabs(io.MouseDelta.y);
+    ImGui::BeginChild("##rows", ImVec2(innerW, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    float rowH = fs * 2.6f;
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, fs * 0.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(fs * 0.9f, 0));
+    auto row = [&](const std::string& label, bool enabled, int mark) {
+        // mark: 0 none, 1 a tick, 2 opens a submenu
+        ImGui::PushStyleColor(ImGuiCol_Button, rowBg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rowBg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, rowPress);
+        ImGui::PushStyleColor(ImGuiCol_Text, enabled ? ink : dim);
+        ImGui::BeginDisabled(!enabled);
+        bool hit = ImGui::Button(label.c_str(), ImVec2(innerW, rowH)) && sheetDrag < fs;
+        ImGui::EndDisabled();
+        ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        float mx = b.x - fs * 1.4f, my = (a.y + b.y) / 2;
+        if (mark == 1) ImGui::GetWindowDrawList()->AddPolyline(std::array<ImVec2, 3>{ImVec2(mx - fs * 0.45f, my), ImVec2(mx - fs * 0.1f, my + fs * 0.35f), ImVec2(mx + fs * 0.5f, my - fs * 0.4f)}.data(), 3, ink, 0, fs * 0.16f);
+        if (mark == 2) ImGui::GetWindowDrawList()->AddPolyline(std::array<ImVec2, 3>{ImVec2(mx - fs * 0.15f, my - fs * 0.35f), ImVec2(mx + fs * 0.2f, my), ImVec2(mx - fs * 0.15f, my + fs * 0.35f)}.data(), 3, ink, 0, fs * 0.14f);
+        ImGui::PopStyleColor(4);
+        ImGui::Dummy(ImVec2(0, fs * 0.15f));
+        return hit;
+    };
+    if (!sheetPath.empty()) {
+        if (row("< " + where, true, 0)) sheetPath.pop_back();
+        ImGui::Dummy(ImVec2(0, fs * 0.2f));
+    }
+    int id = 0;
+    for (const MenuNode& n : *list) {
+        ImGui::PushID(id++);
+        if (n.separator) ImGui::Dummy(ImVec2(0, fs * 0.5f));
+        else if (!n.children.empty()) { if (row(n.label, n.enabled, 2)) sheetPath.push_back(n.label); }
+        else if (row(n.label, n.enabled, n.checked ? 1 : 0) && n.action) {
+            n.action();
+            // what opens a window of its own (a file to choose, a dialog) closes the panel
+            if (!n.label.empty() && (n.label.back() == '.' || n.label.find("\xe2\x80\xa6") != std::string::npos)) openSheet(false);
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopStyleVar(3);
+    // a finger drags the list
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseDragging(0)) ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor();
+}
+
 // Android's trackpad for mouse computers: slide a finger to move the
 // pointer, tap to click, and two buttons under it to hold.
 void App::drawTrackpad(float y0, float h) {
@@ -2883,7 +3189,7 @@ void App::drawKeyboard(float top) {
     (void)top;
     kbHeight = 0;
     trackpadShown = false;
-    if (trackpadWanted() && (keyboardShown() || toolbarShown())) {
+    if (trackpadWanted() && (keyboardShown() || (toolbarShown() && !touchUi()))) {
         ImGuiIO& io = ImGui::GetIO();
         float h = std::min(io.DisplaySize.y * 0.34f, ImGui::GetFontSize() * 16) + insetB;
         kbHeight = h;
@@ -3469,6 +3775,7 @@ void App::run() {
         }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (touchUi() && sheetGesture(e)) continue;
             ImGui_ImplSDL3_ProcessEvent(&e);
             handleEvent(e);
         }
@@ -3524,12 +3831,13 @@ void App::run() {
         float top = 0;
 #ifndef KB_MACOS
         bool menu = !fs || (!mouseCaptured && my < 40) || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
-        if (menu) { drawMenu(); top = fs ? 0 : insetT + ImGui::GetFrameHeight(); }
+        if (touchUi()) top = insetT;
+        else if (menu) { drawMenu(); top = fs ? 0 : insetT + ImGui::GetFrameHeight(); }
 #else
         (void)fs; (void)my;
 #endif
         drawKeyboard(top);
-        drawToolbar();
+        if (touchUi()) { drawSwitchRow(); drawSheet(); } else drawToolbar();
         drawWindows();
         ImGui::Render();
         ImGuiIO& io = ImGui::GetIO();
