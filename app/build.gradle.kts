@@ -10,8 +10,8 @@ plugins {
 // identifiers, folder and version.
 val product = (project.findProperty("product") as String?) ?: "kilobyte"
 val retrobeeb = product == "retrobeeb"
-val retrobeebVersion = "0.4.23"
-val retrobeebVersionCode = 30
+val retrobeebVersion = "0.4.24"
+val retrobeebVersionCode = 31
 
 android {
     namespace = "uk.kilobyteduo"
@@ -21,8 +21,8 @@ android {
         applicationId = "uk.kilobyteduo"
         minSdk = 30
         targetSdk = 36
-        versionCode = 232
-        versionName = "0.99.64"
+        versionCode = 233
+        versionName = "0.99.65"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
@@ -119,7 +119,7 @@ android {
 
     // RetroBeeb's icon and colours over Kilobyte's (in every edition)
     if (retrobeeb) for (f in listOf("personal", "public", "play")) sourceSets.getByName(f).res.srcDir("src/retrobeeb/res")
-    // The BBC's further ROMs (and RetroBeeb's discs): in every RetroBeeb, and in Kilobyte's own developer build
+    // RetroBeeb's discs: in every RetroBeeb, and in Kilobyte's own developer build (the BBC ROMs are in main, for every edition)
     if (retrobeeb) for (f in listOf("personal", "public", "play")) sourceSets.getByName(f).assets.srcDir("src/retrobeeb/assets")
     else sourceSets.getByName("personal").assets.srcDir("src/retrobeeb/assets")
 
