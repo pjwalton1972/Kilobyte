@@ -145,3 +145,15 @@ void kbDownload(const std::string& url, const std::string& path, std::function<v
     }).detach();
 }
 #endif
+
+#ifndef KB_IOS
+void kbBattery(int& percent, bool& charging, int& minutesLeft) {
+    int secs = -1, pct = -1;
+    SDL_PowerState ps = SDL_GetPowerInfo(&secs, &pct);
+    bool has = ps != SDL_POWERSTATE_NO_BATTERY && ps != SDL_POWERSTATE_UNKNOWN && ps != SDL_POWERSTATE_ERROR;
+    percent = has ? pct : -1;
+    charging = ps == SDL_POWERSTATE_CHARGING || ps == SDL_POWERSTATE_CHARGED;
+    minutesLeft = has && !charging && secs > 0 ? secs / 60 : -1;
+    if (const char* t = SDL_getenv("KILOBYTE_BATTERY")) { percent = atoi(t); charging = false; minutesLeft = 190; }   // tests
+}
+#endif

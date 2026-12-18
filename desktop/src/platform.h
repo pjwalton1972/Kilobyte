@@ -43,6 +43,9 @@ void kbRunOnMainThread(std::function<void()> fn);
 void kbRunMainThreadWork();
 // Show a folder in the Finder, Explorer, a file manager, or the Files app.
 void kbShowFolder(const std::string& path);
+// The battery: percent (-1: none, or not known yet), charging, and minutes
+// left on battery (-1 when not known).
+void kbBattery(int& percent, bool& charging, int& minutesLeft);
 
 // The computers this build leaves out (iPad and iPhone: the business
 // computers, as on Android phones), as "family,family".

@@ -65,3 +65,13 @@ void kbShowFolder(const std::string& path) {
     NSURL* url = [NSURL URLWithString:[@"shareddocuments://" stringByAppendingString:p]];
     if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
+
+// (monitoring turned on once and left on: UIKit gives no level until it has been on a moment)
+void kbBattery(int& percent, bool& charging, int& minutesLeft) {
+    UIDevice* d = [UIDevice currentDevice];
+    if (!d.batteryMonitoringEnabled) d.batteryMonitoringEnabled = YES;
+    float level = d.batteryLevel;
+    percent = level < 0 ? -1 : int(level * 100 + 0.5f);
+    charging = d.batteryState == UIDeviceBatteryStateCharging || d.batteryState == UIDeviceBatteryStateFull;
+    minutesLeft = -1;      // iOS doesn't say
+}

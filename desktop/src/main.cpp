@@ -2913,19 +2913,23 @@ void App::drawSwitchRow() {
                  ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float bh = fs * 1.9f, x0 = insetL + pad * 2, cy = y + h / 2;
-    // the menu: three lines
-    ImGui::SetCursorPos(ImVec2(x0, pad));
-    if (ImGui::InvisibleButton("##menu", ImVec2(bh, bh))) openSheet(true);
-    for (int i = -1; i <= 1; i++) dl->AddRectFilled(ImVec2(x0 + bh * 0.2f, cy + i * bh * 0.22f - 1), ImVec2(x0 + bh * 0.8f, cy + i * bh * 0.22f + 1), ink, 1);
-    // the battery, and a tape that's playing
+    // the battery (drawn, with its percentage), and a tape that's playing
     std::string info;
-    int secs = -1, pct = -1;
-    SDL_PowerState ps = SDL_GetPowerInfo(&secs, &pct);
-    if (pct >= 0 && ps != SDL_POWERSTATE_NO_BATTERY && ps != SDL_POWERSTATE_UNKNOWN) {
-        info = "Battery " + std::to_string(pct) + "%";
-        if (ps == SDL_POWERSTATE_CHARGING) info += ", charging";
-        else if (ps == SDL_POWERSTATE_CHARGED) info += ", charged";
-        else if (secs > 0) info += ", " + std::to_string(secs / 3600) + " h " + std::to_string(secs / 60 % 60) + " min left";
+    int pct = -1, mins = -1;
+    bool charging = false;
+    kbBattery(pct, charging, mins);
+    float tx = x0;
+    if (pct >= 0) {
+        float bw = fs * 1.3f, bhh = fs * 0.7f, by = cy - bhh / 2;
+        dl->AddRect(ImVec2(tx, by), ImVec2(tx + bw, by + bhh), ink, fs * 0.15f, 0, 1.5f);
+        dl->AddRectFilled(ImVec2(tx + bw, cy - bhh * 0.2f), ImVec2(tx + bw + fs * 0.12f, cy + bhh * 0.2f), ink);
+        float in = fs * 0.12f;
+        ImU32 fill = pct <= 15 && !charging ? IM_COL32(220, 60, 40, 255) : charging ? IM_COL32(60, 170, 70, 255) : ink;
+        dl->AddRectFilled(ImVec2(tx + in, by + in), ImVec2(tx + in + (bw - 2 * in) * float(std::clamp(pct, 0, 100)) / 100, by + bhh - in), fill);
+        tx += bw + fs * 0.5f;
+        info = std::to_string(pct) + "%";
+        if (charging) info += " charging";
+        else if (mins > 0) info += "  " + std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " min";
     }
     if (m && m->tapeLoaded() && m->tapePlaying()) info += info.empty() ? "Tape playing" : "   Tape playing";
     // the switch: the keyboards this computer has, and the trackpad
@@ -2942,7 +2946,7 @@ void App::drawSwitchRow() {
     for (auto& c : cs) sw += ImGui::CalcTextSize(c.label).x + seg * 2;
     float right = io.DisplaySize.x - insetR - pad * 2, sx = right - sw;
     if (!info.empty()) {
-        float tx = x0 + bh + pad * 2, room = (cs.size() > 1 ? sx : right) - tx - pad * 2;
+        float room = (cs.size() > 1 ? sx : right) - tx - pad * 2;
         dl->PushClipRect(ImVec2(tx, y), ImVec2(tx + std::max(room, 0.0f), y + h), true);
         dl->AddText(ImVec2(tx, cy - ImGui::GetTextLineHeight() / 2), ink, info.c_str());
         dl->PopClipRect();
@@ -3057,6 +3061,9 @@ void App::drawSheet() {
     }
     if (tabs.empty()) { ImGui::PopStyleColor(); ImGui::End(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(); return; }
     sheetTab = std::clamp(sheetTab, 0, int(tabs.size()) - 1);
+    // (a finger that has moved is scrolling, not choosing)
+    if (io.MouseClicked[0]) sheetDrag = 0;
+    if (io.MouseDown[0]) sheetDrag += std::fabs(io.MouseDelta.x) + std::fabs(io.MouseDelta.y);
     ImGui::Dummy(ImVec2(0, fs * 0.3f));
     float tabH = fs * 2.4f;
     ImGui::BeginChild("##tabs", ImVec2(innerW, tabH + fs * 0.2f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
@@ -3073,7 +3080,7 @@ void App::drawSheet() {
         ImGui::PopID();
         ImGui::PopStyleColor(4);
     }
-    if (ImGui::IsWindowHovered() && ImGui::IsMouseDragging(0)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0, fs * 0.4f)) ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
     ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::Dummy(ImVec2(0, fs * 0.3f));
@@ -3086,8 +3093,6 @@ void App::drawSheet() {
         list = &it->children;
         where = it->label;
     }
-    if (io.MouseClicked[0]) sheetDrag = 0;
-    if (io.MouseDown[0]) sheetDrag += std::fabs(io.MouseDelta.x) + std::fabs(io.MouseDelta.y);
     ImGui::BeginChild("##rows", ImVec2(innerW, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     float rowH = fs * 2.6f;
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, fs * 0.5f);
@@ -3128,7 +3133,7 @@ void App::drawSheet() {
     }
     ImGui::PopStyleVar(3);
     // a finger drags the list
-    if (ImGui::IsWindowHovered() && ImGui::IsMouseDragging(0)) ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0, fs * 0.4f)) ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
     ImGui::EndChild();
     ImGui::PopStyleColor();
     ImGui::End();
