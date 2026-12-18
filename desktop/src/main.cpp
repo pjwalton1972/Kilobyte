@@ -400,6 +400,7 @@ private:
 
     // on-screen keyboard
     float kbHeight = 0;                 // height it takes at the bottom of the window
+    uint64_t kbPressedAt = 0;
     // the toolbar above the keyboard (Android's control panel), and the trackpad for mouse computers
     void drawToolbar();
     void drawTrackpad(float y0, float h);
@@ -3261,6 +3262,16 @@ void App::drawKeyboard(float top) {
         placed.push_back({k, a, b});
         if (mouseIn && io.MousePos.x >= a.x && io.MousePos.x < b.x && io.MousePos.y >= a.y && io.MousePos.y < b.y) hover = int(placed.size()) - 1;
     }
+    // a touch in a gap, or between the outside keys and the screen's edge, is the nearest key's
+    if (mouseIn && hover < 0) {
+        float best = 14;
+        for (size_t i = 0; i < placed.size(); i++) {
+            float dx = std::max({placed[i].a.x - io.MousePos.x, 0.0f, io.MousePos.x - placed[i].b.x});
+            float dy = std::max({placed[i].a.y - io.MousePos.y, 0.0f, io.MousePos.y - placed[i].b.y});
+            float d = std::max(dx, dy);
+            if (d < best) { best = d; hover = int(i); }
+        }
+    }
 
     // press and release
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hover >= 0) {
@@ -3270,14 +3281,18 @@ void App::drawKeyboard(float top) {
             else if (!kbLocked.count(k->code)) kbLocked.insert(k->code);
             else { kbLatched.erase(k->code); kbLocked.erase(k->code); netsvc::setKey(m, k->code, false); }
         } else {
+            for (auto it = kbHeldCodes.rbegin(); it != kbHeldCodes.rend(); ++it) netsvc::setKey(m, *it, false);   // (one still held)
             kbPressed = hover;
+            kbPressedAt = SDL_GetTicks();
             kbHeldCodes.clear();
             if (k->shift >= 0) kbHeldCodes.push_back(k->shift);
             kbHeldCodes.push_back(k->code);
             for (int c : kbHeldCodes) netsvc::setKey(m, c, true);
         }
     }
-    if (kbPressed >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    // (held at least a few frames: at the screen's edges iOS can hand over a touch together
+    // with its lift, and a key down for a single frame can be missed by the computer)
+    if (kbPressed >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && SDL_GetTicks() - kbPressedAt >= 80) {
         for (auto it = kbHeldCodes.rbegin(); it != kbHeldCodes.rend(); ++it) netsvc::setKey(m, *it, false);
         kbHeldCodes.clear();
         kbPressed = -1;
