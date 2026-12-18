@@ -69,9 +69,18 @@ jobs:
         env:
           KILOBYTE_KEYSTORE_PASSWORD: ${{ secrets.KILOBYTE_KEYSTORE_PASSWORD }}
           KILOBYTE_KEY_ALIAS: kilobyte
-        run: ./gradlew -Pproduct=retrobeeb assemblePublicRelease --no-daemon
+        run: ./gradlew -Pproduct=retrobeeb assemblePublicRelease bundlePlayRelease --no-daemon
       - name: Name the APK
-        run: cp app/build/outputs/apk/public/release/app-public-release*.apk RetroBeeb-Android.apk
+        run: |
+          cp app/build/outputs/apk/public/release/app-public-release*.apk RetroBeeb-Android.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab RetroBeeb-GooglePlay.aab
+      # the Google Play edition's App Bundle, signed with the upload key: for
+      # Play Console, not for the release page
+      - uses: actions/upload-artifact@v4
+        if: env.KILOBYTE_KEYSTORE != ''
+        with:
+          name: google-play-bundle
+          path: RetroBeeb-GooglePlay.aab
       - name: Onto the release
         if: env.KILOBYTE_KEYSTORE != ''
         env:

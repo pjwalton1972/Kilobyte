@@ -303,7 +303,7 @@ class MainActivity : Activity() {
             panel.setTapeAvailable(tapes)
             val hd = if (hasHardDisks(profile)) hardDiskPath.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "" else ""
             panel.setInfo(prefs.gameName, name, loaded, playing, emu.diskLoaded, busy, tapes, hd)
-            if (dualScreen) panel.setBattery(battery.text())
+            panel.setBattery(battery.text())
             panel.setKeyboardLayout(keyboardFor(profile, model))
             if (profile === PcProfile) {
                 // The turbo setting belongs to the model: keep the processor at the speed chosen for it.

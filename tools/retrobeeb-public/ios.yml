@@ -1,0 +1,123 @@
+# RetroBeeb for iPhone and iPad, on GitHub's own Macs. Run by hand
+# (Actions > iOS > Run workflow):
+# - App Store screenshots from the simulators (an iPhone Pro and a 13" iPad),
+#   in the run's artifacts;
+# - with "Upload to TestFlight" ticked, a signed build sent to App Store
+#   Connect. That needs the repository secrets APPSTORE_KEY_ID,
+#   APPSTORE_ISSUER_ID and APPSTORE_KEY_P8 (the .p8 file's text), the same
+#   as Kilobyte's.
+name: iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Upload to TestFlight
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PRODUCT: retrobeeb
+  APPNAME: RetroBeeb
+  BUNDLE: uk.retrobeeb.ios
+
+jobs:
+  screenshots:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for the simulator
+        run: |
+          B="$RUNNER_TEMP/ios-sim"
+          cmake -S desktop -B "$B" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DKILOBYTE_PRODUCT="$PRODUCT"
+          xcodebuild -project "$B/Kilobyte.xcodeproj" -scheme Kilobyte -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$B/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+          echo "APP=$(find "$B" -name "$APPNAME.app" -path '*iphonesimulator*' -type d | head -1)" >> "$GITHUB_ENV"
+      - name: Take the screenshots
+        run: |
+          rm -rf appstore && mkdir appstore
+          ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          K='View/On-Screen Keyboard/Always'
+          CLEAN='View/Screen Effects/Clean Picture'
+          # name ~ frames ~ typed text (| is Return, ` is ;) ~ menu items
+          # RetroBeeb: a Mode 7 page typed in (FNL makes lower case: ^ keeps the next letter a capital),
+          # the BBC's Welcome disc, and a Mode 2 colour wheel. A fifth field: a file in the app to open.
+          # (single quotes: BASIC's $ signs are not the shell's)
+          L='200DEFFNL(A$):LOCALI,B$,U,C:FORI=1TOLEN(A$):C=ASC(MID$(A$,I,1)):IFC=94U=1ELSEIFU=0ANDC>64ANDC<91B$=B$+CHR$(C+32)ELSEB$=B$+CHR$C:U=0|210NEXT:=B$|'
+          T='@10MODE7:VDU23,1,0`0`0`0`|20FORN=1TO2:PRINTCHR$132CHR$157CHR$141CHR$131FNL("       ^RETRO^BEEB"):NEXT|30PRINT|40PRINTCHR$134FNL("  ^THE ^B^B^C ^MICRO AND ^MASTER,")|50PRINTCHR$134FNL("  ON YOUR PHONE AND TABLET.")|60PRINT|70FORC=1TO6:PRINTCHR$(144+C)STRING$(5+5*C,CHR$255):NEXT|80PRINT|90PRINTCHR$130FNL("  ^EVERY ^R^O^M INCLUDED")|100PRINTCHR$130FNL("  ^MODEL ^B, ^B+, ^MASTER AND ^COMPACT")|110PRINTCHR$130FNL("  ^SECOND PROCESSORS AND ^ECONET")|120PRINTCHR$130FNL("  ^TELETEXT, ^MUSIC 5000 AND MORE")|140GOTO140|'"$L"'RUN|'
+          W='@10MODE2:VDU23,1,0`0`0`0`|20FORA=0TO355STEP5:GCOL0,A DIV5 MOD7+1:MOVE640,512:MOVE640+470*COS(RADA),512+500*SIN(RADA):PLOT85,640+470*COS(RAD(A+5)),512+500*SIN(RAD(A+5)):NEXT|30GOTO30|RUN|'
+          SCENES=(
+            "1-title~60~$T~$K~"
+            "2-welcome~400~~$K~discs/BBC Welcome.ssd"
+            "3-wheel~60~$W~$K~"
+          )
+          pick() {   # the newest simulator whose name matches
+            xcrun simctl list devices available -j | python3 -c "
+          import json, re, sys
+          d = json.load(sys.stdin)['devices']
+          for rt in sorted(d, reverse=True):
+              for dev in d[rt]:
+                  if re.search(sys.argv[1], dev['name']): print(dev['udid']); sys.exit()" "$1"
+          }
+          for dev in "iPhone|^iPhone [0-9]+ Pro$" "iPad|iPad Pro.*13"; do   # the 6.3" iPhone is the size Apple requires
+            kind=${dev%%|*}; DEV=$(pick "${dev#*|}")
+            echo "$kind: $DEV"; [ -n "$DEV" ] || { echo "no $kind simulator"; exit 1; }
+            xcrun simctl boot "$DEV" 2>/dev/null || true
+            xcrun simctl bootstatus "$DEV" -b
+            xcrun simctl uninstall "$DEV" "$ID" 2>/dev/null || true
+            xcrun simctl install "$DEV" "$APP"
+            for s in "${SCENES[@]}"; do
+              IFS='~' read -r name frames text menu file <<< "$s"
+              out="$PWD/appstore/$kind-$name.bmp"
+              SIMCTL_CHILD_KILOBYTE_MENU_AT=20 SIMCTL_CHILD_KILOBYTE_TEST="$frames;$text;$out;$menu" \
+                xcrun simctl launch --console-pty --terminate-running-process "$DEV" "$ID" ${file:+"$APP/$file"} > "appstore/$kind-$name.log" 2>&1 &
+              P=$!
+              for i in $(seq 400); do kill -0 $P 2>/dev/null || break; sleep 1; done
+              kill $P 2>/dev/null || true
+              grep "test:" "appstore/$kind-$name.log" || true
+              sips -s format png "$out" --out "${out%.bmp}.png" >/dev/null && rm "$out"
+              sips -g pixelWidth -g pixelHeight "${out%.bmp}.png" | tail -2 | tr '\n' ' '; echo " $kind-$name"
+            done
+            xcrun simctl shutdown "$DEV" || true
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RetroBeeb-AppStore-screenshots
+          path: appstore/*.png
+
+  testflight:
+    if: inputs.testflight
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive, sign and upload
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+          TEAM: HKKMA3QUR2              # the Apple developer team (not a secret)
+        run: |
+          [ -n "$KEY_ID" ] && [ -n "$ISSUER" ] && [ -n "$KEY_P8" ] && [ -n "$TEAM" ] || { echo "The App Store Connect secrets aren't set"; exit 1; }
+          K="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s\n' "$KEY_P8" > "$K"
+          B="$RUNNER_TEMP/ios-device"
+          cmake -S desktop -B "$B" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DKILOBYTE_PRODUCT="$PRODUCT" \
+            -DKILOBYTE_IOS_BUNDLE_ID="$BUNDLE" -DKILOBYTE_IOS_TEAM="$TEAM" -DKILOBYTE_BUILD_NUMBER="${{ github.run_number }}"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild -project "$B/Kilobyte.xcodeproj" -scheme Kilobyte -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -archivePath "$B/Kilobyte.xcarchive" "${AUTH[@]}" -quiet archive
+          cat > "$B/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$B/Kilobyte.xcarchive" -exportOptionsPlist "$B/export.plist" -exportPath "$B/export" "${AUTH[@]}"
+          rm -f "$K"

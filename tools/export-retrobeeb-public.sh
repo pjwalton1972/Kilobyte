@@ -37,6 +37,7 @@ cp tools/retrobeeb-public/README.md "$dest/README.md"
 mkdir -p "$dest/.github/workflows" "$dest/tools"
 cp tools/retrobeeb-public/app.yml "$dest/.github/workflows/app.yml"
 cp tools/retrobeeb/server.yml "$dest/.github/workflows/server.yml"
+cp tools/retrobeeb-public/ios.yml "$dest/.github/workflows/ios.yml"
 cp tools/public/smoketest.py "$dest/tools/smoketest.py"
 rm -f "$list" "$list.personal"
 

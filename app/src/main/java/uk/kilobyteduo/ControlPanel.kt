@@ -77,6 +77,15 @@ class ControlPanel(
         visibility = View.GONE
     }
     private val switchGroup = LinearLayout(context).apply { orientation = HORIZONTAL }
+    /** On a phone or tablet (no info area): the battery and the drive, at the left of the switch row. */
+    private val status = TextView(context).apply {
+        textSize = 12f
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+    private var statusText = ""
     private var classicAvailable = false
     private var classicShown = false
     private var padShown = false
@@ -138,6 +147,7 @@ class ControlPanel(
         addView(info, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         applyInfoColours(layout.theme.case)
         switchRow.setPadding(dp(8), dp(4), dp(20), dp(4))
+        switchRow.addView(status, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(6); marginEnd = dp(8) })
         switchRow.addView(switchGroup, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(switchRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
         // The switch sits at the right-hand edge, where gesture navigation watches
@@ -186,6 +196,14 @@ class ControlPanel(
         lastArgs = { setInfo(game, machine, tapeLoaded, tapePlaying, diskLoaded, driveBusy, hasTape, hardDisk) }
         var text = if (game.isEmpty()) "$title\n$tape" else "$title\n$machine  ·  $tape"
         if (battery.isNotEmpty()) text += "\n$battery"
+        // (a phone shows no info area: the same, short, beside the switch)
+        val short = when {
+            driveBusy -> "● Drive"
+            hasTape && tapePlaying && tapeLoaded -> "▶ Tape"
+            else -> ""
+        }
+        val st = listOf(battery, short).filter { it.isNotEmpty() }.joinToString("   ")
+        if (st != statusText) { statusText = st; status.text = st; refreshSwitch() }
         text += if (Product.RETROBEEB) "\nSwipe down here for discs and settings" else "\nSwipe down here for settings"
         if (text == lastInfo) return
         lastInfo = text
@@ -226,12 +244,16 @@ class ControlPanel(
             classicShown && classicAvailable -> SHOW_CLASSIC
             else -> SHOW_LARGE
         }
-        switchRow.visibility = if (choices.size > 1 && keysShown) View.VISIBLE else View.GONE
+        val showStatus = mode != DUAL && statusText.isNotEmpty()
+        status.visibility = if (showStatus) View.VISIBLE else View.GONE
+        switchRow.visibility = if (keysShown && (choices.size > 1 || showStatus)) View.VISIBLE else View.GONE
         switchRow.setBackgroundColor(caseColour)
         switchGroup.removeAllViews()
         val lum = 0.299 * Color.red(caseColour) + 0.587 * Color.green(caseColour) + 0.114 * Color.blue(caseColour)
         val light = lum > 140
         val ink = if (light) 0xFF2A2620.toInt() else 0xFFE6E6EE.toInt()
+        status.setTextColor(ink)
+        switchGroup.visibility = if (choices.size > 1) View.VISIBLE else View.GONE
         val radius = 13f * density
         switchGroup.background = GradientDrawable().apply {
             cornerRadius = radius
@@ -357,6 +379,7 @@ class ControlPanel(
         info.visibility = if (m == DUAL) View.VISIBLE else View.GONE
         keyboard.bottomGapPx = if (m == DUAL) gapPx else 0
         keyboard.maxHeightPx = maxKeyboardPx
+        refreshSwitch()
     }
 
     /** Show or hide just the keys (stacked: the toolbar stays). */
