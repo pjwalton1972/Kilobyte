@@ -107,11 +107,17 @@ std::vector<TtiPage> parseTti(const std::string& text) {
     return out;
 }
 
+// (the setting on a line of its own: VBIT2's example file has several commented out with ';')
 std::string headerTemplate(const std::string& conf) {
-    size_t a = conf.find("header_template=");
-    if (a == std::string::npos) return "";
-    size_t e = conf.find_first_of("\r\n", a);
-    return conf.substr(a + 16, e == std::string::npos ? std::string::npos : e - a - 16);
+    size_t at = 0;
+    while (at < conf.size()) {
+        size_t e = conf.find_first_of("\r\n", at);
+        if (e == std::string::npos) e = conf.size();
+        size_t b = conf.find_first_not_of(" \t", at);
+        if (b < e && conf.compare(b, 16, "header_template=") == 0) return conf.substr(b + 16, e - b - 16);
+        at = e + 1;
+    }
+    return "";
 }
 
 void PageService::set(std::vector<TtiPage> p, const std::string& h, const std::string& n) {
