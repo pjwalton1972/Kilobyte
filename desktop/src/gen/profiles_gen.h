@@ -13461,7 +13461,7 @@ static const GenJoy atari800_joys[] = {
 static const char* const atari800_pad[] = {"fire", "key:67", "key:68", "key:33", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
 static const GenKeyName atari800_keynames[] = {{-1, nullptr}};
 
-static const char* const electron_roms[] = {"electron-os100.rom", "bbc-basic2.rom", "electron-adfs.rom", "electron-dfs.rom", nullptr};
+static const char* const electron_roms[] = {"electron-os100.rom", "bbc-basic2.rom", "electron-adfs.rom", "electron-dfs.rom", "electron-plus1.rom", nullptr};
 static const char* const electron_types[] = {"adf", "adl", "dsd", "ssd", "uef", nullptr};
 static const GenModel electron_models[] = {
     {1, "Acorn Electron", "32K; UEF tapes"},
@@ -13618,6 +13618,7 @@ static const GenJoy electron_joys[] = {
     {"Keys Z X : / + Return", {{1, {47, 0, 0}}, {1, {51, 0, 0}}, {1, {15, 0, 0}}, {1, {10, 0, 0}}, {1, {6, 0, 0}}}},
     {"Keys Z X : / + Space", {{1, {47, 0, 0}}, {1, {51, 0, 0}}, {1, {15, 0, 0}}, {1, {10, 0, 0}}, {1, {3, 0, 0}}}},
     {"Cursor keys + Space", {{1, {0, 0, 0}}, {1, {4, 0, 0}}, {1, {5, 0, 0}}, {1, {9, 0, 0}}, {1, {3, 0, 0}}}},
+    {"Analogue joystick", {{0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}, {0, {0, 0, 0}}}},
     {nullptr, {}}};
 static const char* const electron_pad[] = {"fire", "key:3", "key:6", "key:52", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
 static const GenKeyName electron_keynames[] = {{-1, nullptr}};

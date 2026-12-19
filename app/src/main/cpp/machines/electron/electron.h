@@ -4,7 +4,8 @@
 // fetches the picture in modes 0-3), 32K RAM, the ULA with screen modes 0-6,
 // a 16-entry palette, one square-wave sound channel, the cassette interface
 // (UEF tapes) and the keyboard read through paged ROM 8. BASIC is ROM 10/11;
-// a cartridge (.rom) goes in slots 0 and 1, as on the Plus 1.
+// a cartridge (.rom) goes in slots 0 and 1, as on the Plus 1, whose printer
+// and joystick ports are fitted when its ROM is there.
 #pragma once
 #include "../../core/machine.h"
 #include "../../core/m6502.h"
@@ -34,7 +35,8 @@ public:
     void reset() override;
     int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;
     void setKey(int key, bool down) override;
-    void setJoystick(uint8_t) override {}
+    void setJoystick(uint8_t bits) override { joy = bits; }
+    bool hasPrinter() const override { return havePlus1; }
     bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
     void tapePlay(bool play) override { tapeDeckPlay = play && !tapeEvents.empty(); }
     bool tapePlaying() const override { return tapeDeckPlay && (ctrl & 0x40) && tapePos < tapeEvents.size(); }
@@ -119,6 +121,14 @@ private:
     // Typing and start-up
     std::string typeQueue;
     uint8_t adfsRom[0x4000], dfsRom[0x4000];
+    // Plus 1: its ROM in slot 12, the Centronics printer port (data &FC71,
+    // busy in bit 7 of &FC72) and the ADC0844 joystick port (&FC70; bit 6 of
+    // &FC72 goes low when a conversion is done, bits 4-5 are the fire buttons).
+    uint8_t plus1Rom[0x1000];
+    bool havePlus1 = false;
+    uint8_t joy = 0, adcValue = 0x80;
+    int adcBusy = 0;                    // CPU cycles until the conversion ends; -1 = result read
+    uint8_t adcChannel(int ch) const;
     bool haveAdfs = false, haveDfs = false, plus3 = false, nmiLast = false;
     WdDisk disks[2];
     Wd177x fdc;

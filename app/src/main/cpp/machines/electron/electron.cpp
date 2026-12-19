@@ -24,6 +24,8 @@ Electron::Electron(const uint8_t* roms, size_t romLen) : cpu(this) {
     memset(adfsRom, 0xFF, sizeof adfsRom); memset(dfsRom, 0xFF, sizeof dfsRom);
     if (romLen >= 0xC000) { memcpy(adfsRom, roms + 0x8000, 0x4000); haveAdfs = true; }
     if (romLen >= 0x10000) { memcpy(dfsRom, roms + 0xC000, 0x4000); haveDfs = true; }
+    memset(plus1Rom, 0xFF, sizeof plus1Rom);
+    if (romLen >= 0x11000 && roms[0x10000 + 7] != 0xFF) { memcpy(plus1Rom, roms + 0x10000, 0x1000); havePlus1 = true; }
     for (int i = 0; i < 8; i++)
         colours[i] = 0xFF000000u | ((i & 1) ? 0xFF0000u : 0) | ((i & 2) ? 0x00FF00u : 0) | ((i & 4) ? 0x0000FFu : 0);
     for (auto& p : fb) p = 0xFF000000u;
@@ -36,7 +38,7 @@ void Electron::powerOn() {
     addrLo = addrHi = 0;
     ctrl = 0; soundDiv = 0;
     memset(pal, 0, sizeof pal);
-    romSel = 0; intRom = 10; extRom = false;
+    romSel = 0; intRom = 10; extRom = false; adcBusy = -1;
     fc = 0; lineDone = 0;
     rowAddr = screenAddr = 0x3000; rowLine = 0; frameMode = 6;
     memset(keyCols, 0, sizeof keyCols);
@@ -67,6 +69,14 @@ uint8_t Electron::readKeys(uint16_t a) const {
     return v & 0x0F;
 }
 
+// The joystick is a switched one on the analogue port: full scale for left
+// and up, nothing for right and down, as the BBC reads it.
+uint8_t Electron::adcChannel(int ch) const {
+    if (ch == 0) return (joy & JOY_LEFT) ? 0xFF : (joy & JOY_RIGHT) ? 0x00 : 0x80;
+    if (ch == 1) return (joy & JOY_UP) ? 0xFF : (joy & JOY_DOWN) ? 0x00 : 0x80;
+    return 0x80;
+}
+
 uint8_t Electron::read(uint16_t a) {
     if (a < 0x8000) { ramWait(); fc++; return ram[a]; }
     fc++;
@@ -76,6 +86,7 @@ uint8_t Electron::read(uint16_t a) {
         if (romSel < 2 && off < cart.size()) return cart[off];
         if (plus3 && romSel == 4 && haveAdfs) return adfsRom[a & 0x3FFF];
         if (plus3 && romSel == 5 && haveDfs) return dfsRom[a & 0x3FFF];
+        if (havePlus1 && romSel == 12) return plus1Rom[a & 0x0FFF];
         return uint8_t(a >> 8);
     }
     if ((a & 0xFF00) == 0xFE00) {
@@ -88,6 +99,13 @@ uint8_t Electron::read(uint16_t a) {
     }
     if (plus3 && (a & 0xFFFC) == 0xFCC4) { uint8_t v = fdc.read(a & 3); plus3Lines(); return v; }
     if (plus3 && a == 0xFCC0) return 0xFF;                  // the control latch reads as pulled up (ADFS checks for that)
+    if (havePlus1 && a == 0xFC70) { adcBusy = -1; return adcValue; }
+    if (havePlus1 && a == 0xFC72) {
+        // Bit 7 printer busy (never), bit 6 conversion done (low), bits 4-5 fire buttons (low when pressed).
+        uint8_t v = 0x0F | ((joy & JOY_FIRE) ? 0 : 0x10) | 0x20;
+        if (adcBusy != 0) v |= 0x40;
+        return v;
+    }
     if (a >= 0xFC00 && a < 0xFF00) return uint8_t(a >> 8);
     return os[a & 0x3FFF];
 }
@@ -97,6 +115,8 @@ void Electron::write(uint16_t a, uint8_t v) {
     fc++;
     if (plus3 && (a & 0xFFFC) == 0xFCC4) { fdc.write(a & 3, v); plus3Lines(); return; }
     if (plus3 && a == 0xFCC0) { plus3Control(v); return; }
+    if (havePlus1 && a == 0xFC70) { adcValue = adcChannel(v & 3); adcBusy = 80; return; }   // about 40 microseconds
+    if (havePlus1 && a == 0xFC71) { printer.put(v); return; }
     if ((a & 0xFF00) != 0xFE00) return;
     int r = a & 0x0F;
     switch (r) {
@@ -334,6 +354,7 @@ int Electron::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
         int f0 = fc;
         cpu.step();
         if (plus3) { fdc.tick(fc - f0); plus3Lines(); }
+        if (adcBusy > 0) adcBusy = std::max(0, adcBusy - (fc - f0));
         while (lineDone < LINES && fc >= (lineDone + 1) * LINE) endOfLine(lineDone++);
     }
     while (lineDone < LINES) endOfLine(lineDone++);

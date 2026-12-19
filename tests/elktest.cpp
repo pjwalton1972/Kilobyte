@@ -9,7 +9,7 @@
 static std::vector<uint8_t> rd(const std::string& p) { std::vector<uint8_t> v; FILE* f = fopen(p.c_str(), "rb"); if (!f) { printf("can't open %s\n", p.c_str()); exit(1);} fseek(f,0,SEEK_END); v.resize(ftell(f)); fseek(f,0,SEEK_SET); if (fread(v.data(),1,v.size(),f)) {} fclose(f); return v; }
 static uint32_t px[Electron::W * Electron::H]; static int16_t au[4096];
 int main(int argc, char** argv) {
-    auto r = rd("roms/electron-os100.rom"); auto b = rd("roms/bbc-basic2.rom"); r.insert(r.end(), b.begin(), b.end()); { auto x = rd("/tmp/fdcroms/plus3/adfs.rom"); r.insert(r.end(), x.begin(), x.end()); if (!getenv("NODFS")) { auto y = rd("/tmp/fdcroms/plus3/acp_dfs1770_210.rom"); r.insert(r.end(), y.begin(), y.end()); } } // plus3
+    auto r = rd("roms/electron-os100.rom"); auto b = rd("roms/bbc-basic2.rom"); r.insert(r.end(), b.begin(), b.end()); { auto x = rd("roms/electron-adfs.rom"); r.insert(r.end(), x.begin(), x.end()); if (!getenv("NODFS")) { auto y = rd("roms/electron-dfs.rom"); r.insert(r.end(), y.begin(), y.end()); auto z = rd("roms/electron-plus1.rom"); r.insert(r.end(), z.begin(), z.end()); } } // plus3, plus1
     Electron m(r.data(), r.size());
     auto runN = [&](int n) { for (int f = 0; f < n; f++) m.runFrame(px, au, 4096); };
     for (int i = 1; i < argc; i++) {

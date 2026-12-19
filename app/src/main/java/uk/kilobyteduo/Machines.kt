@@ -496,11 +496,11 @@ object ElectronProfile : MachineProfile() {
     override val family = "electron"
     override val nativeId = NativeMachine.ELECTRON
     override val familyName = "Acorn Electron"
-    override val roms = listOf("electron-os100.rom", "bbc-basic2.rom", "electron-adfs.rom", "electron-dfs.rom")
+    override val roms = listOf("electron-os100.rom", "bbc-basic2.rom", "electron-adfs.rom", "electron-dfs.rom", "electron-plus1.rom")
     override val models = listOf(ModelInfo(1, "Acorn Electron", "32K; UEF tapes"))
     override val fileTypes = setOf("uef", "ssd", "dsd", "adf", "adl")
     override fun layoutFor(model: Int) = ElectronLayout.layout
-    override val joystickTypes = listOf(JoystickType.BBC_ZX_RETURN, JoystickType.BBC_ZX_SPACE, JoystickType.BBC_CURSOR)
+    override val joystickTypes = listOf(JoystickType.BBC_ZX_RETURN, JoystickType.BBC_ZX_SPACE, JoystickType.BBC_CURSOR, JoystickType.BBC_ANALOGUE)
     override fun joystickKeys(type: JoystickType, bits: Int): List<Int> {
         val (up, down, left, right, fire) = when (type) {
             JoystickType.BBC_ZX_RETURN -> listOf(10, 15, 51, 47, ElectronLayout.RETURN)
