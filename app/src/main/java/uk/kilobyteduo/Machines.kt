@@ -120,12 +120,13 @@ object PcwProfile : MachineProfile() {
     override val nativeId = NativeMachine.PCW
     override val familyName = "Amstrad PCW"
     // No boot ROM: the start-up loader the printer controller feeds the Z80 is done by the
-    // emulator. The printer controller's own program (optional) runs the 8256/8512's printer.
+    // emulator. The printer controller's own program runs the 8256/8512's printer; the 9512's
+    // daisywheel is followed at the level of its controller's commands.
     override val roms = listOf("pcw-printer.rom")
     override val models = listOf(
         ModelInfo(8256, "PCW8256", "Z80, 256K, one 180K 3\" drive"),
         ModelInfo(8512, "PCW8512", "Z80, 512K, a 180K drive A and a 720K drive B"),
-        // PCW9512 (9512): in the core, untested until a 9512 start-up disc turns up
+        ModelInfo(9512, "PCW9512", "Z80, 512K, a 720K drive, a daisywheel printer"),
     )
     override val fileTypes = setOf("dsk", "td0", "imd")
     private val layout8512 by lazy { PcwLayout.layout.rebranded(Themes.AMSTRAD_PCW.copy(brandAccent = "PCW8512")) }
@@ -2712,12 +2713,16 @@ object Machines {
     private fun isCpcDsk(d: ByteArray) = d.size >= 0x200 &&
         (String(d, 0, 8, Charsets.ISO_8859_1) == "MV - CPC" || String(d, 0, 8, Charsets.ISO_8859_1) == "EXTENDED")
 
-    /** A PCW start-up disc: an Amstrad DSK whose track 0 sector 1 adds up to FFh, as the PCW's loader wants. */
-    fun isPcwBootDisk(d: ByteArray): Boolean {
-        if (!isCpcDsk(d) || d.size < 0x300) return false
+    /** A PCW start-up disc: an Amstrad DSK whose track 0 sector 1 adds up to FFh, as the PCW's loader wants (01h on the 9512). */
+    fun isPcwBootDisk(d: ByteArray): Boolean { val s = pcwBootSum(d); return s == 0xFF || s == 0x01 }
+    /** A PCW9512 start-up disc: only the 9512 starts it. */
+    fun isPcw9512Disk(d: ByteArray) = pcwBootSum(d) == 0x01
+
+    private fun pcwBootSum(d: ByteArray): Int {
+        if (!isCpcDsk(d) || d.size < 0x300) return -1
         val ext = String(d, 0, 8, Charsets.ISO_8859_1) == "EXTENDED"
         val t = 0x100
-        if (String(d, t, 10, Charsets.ISO_8859_1) != "Track-Info") return false
+        if (String(d, t, 10, Charsets.ISO_8859_1) != "Track-Info") return -1
         val n = d[t + 0x15].toInt() and 0xFF
         var off = t + 0x100
         for (i in 0 until minOf(n, 29)) {
@@ -2725,14 +2730,14 @@ object Machines {
             val size = if (ext) (d[e + 6].toInt() and 0xFF) or ((d[e + 7].toInt() and 0xFF) shl 8)
                 else 128 shl minOf(d[t + 0x14].toInt() and 7, 6)
             if ((d[e + 2].toInt() and 0xFF) == 1) {
-                if (size < 512 || off + 512 > d.size) return false
+                if (size < 512 || off + 512 > d.size) return -1
                 var sum = 0
                 for (k in 0 until 512) sum += d[off + k].toInt() and 0xFF
-                return (sum and 0xFF) == 0xFF
+                return sum and 0xFF
             }
             off += size
         }
-        return false
+        return -1
     }
 
     /** A +3 disk: Amstrad DSK whose first track numbers its sectors from 1 (CPC formats use &41 or &C1). */

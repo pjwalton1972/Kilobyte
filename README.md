@@ -32,7 +32,7 @@ Atari ST (EmuTOS) and the QL (Minerva). Other computers need your own copies of 
 |---|---|
 | Sinclair | ZX81 (1K, 16K RAM pack); ZX Spectrum 16K, 48K, 128K, +2, +2A/+2B, +3; QL (also with 512K, or Minerva) |
 | Pentagon | Pentagon 128 (the Russian Spectrum clone, with TR-DOS) |
-| Amstrad | CPC 464, CPC 6128; PC1512 (DOS Plus and GEM, MS-DOS 3.2; the 640 x 200 16-colour mode, the Amstrad mouse and joystick); PC1640 (EGA, MS-DOS 3.2 and GEM); PCW8256 and PCW8512 (CP/M Plus, Mallard BASIC) |
+| Amstrad | CPC 464, CPC 6128; PC1512 (DOS Plus and GEM, MS-DOS 3.2; the 640 x 200 16-colour mode, the Amstrad mouse and joystick); PC1640 (EGA, MS-DOS 3.2 and GEM); PCW8256, PCW8512 and PCW9512 (CP/M Plus, Mallard BASIC, LocoScript; the 9-pin and daisywheel printers) |
 | Acorn | Atom; BBC Micro Models A, B, B+ and B+ 128; BBC Master 128 and Master Compact (the B, B+ and Master 128 with an optional 6502, 32016, Z80 or 80186 Second Processor (the Master 512, DOS Plus), or Torch's Z80; Acorn's Teletext Adapter, from .T42 captures or a live packet server; discs also as ImageDisk .IMD); Acorn Cambridge Workstation (32016, 4MB, Panos); Electron (with the Plus 1's printer and joystick ports and the Plus 3's discs); Archimedes A3000; and, under Torch, the CF240 (a BBC Micro with Torch's Z80, running CPN) |
 | Commodore | PET 2001, 3032, 4032, CBM 8032, 8096, 8296, SuperPET; VIC-20 (unexpanded to +24K); Commodore 64; Commodore 16 and Plus/4; Commodore 128; Amiga 500, 500+ and 1200 |
 | Apple | Apple ][, ][ plus, //e, enhanced //e, //c; Apple IIGS; Macintosh 512Ke and Plus; Lisa 2/5 |

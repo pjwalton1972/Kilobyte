@@ -17,7 +17,7 @@ void Printer::reset() {
 }
 
 void Printer::clear() {
-    pages.clear(); cur = Page(); plain.clear();
+    pages.clear(); cur = Page(); plain.clear(); strikeLine.clear();
     y = 0; x = leftMargin;
     needleTop = needleY;                     // a needle printer's new paper starts where the head is
 }
@@ -89,18 +89,27 @@ void Printer::strike(double px, double py, uint8_t c) {
     while (py - needleTop >= formLen()) { cur.fed = true; newPage(); needleTop += formLen(); }
     cur.fed = true;
     double ly = py - needleTop;
-    // the plain text: a new line when the paper has moved on, spaces for gaps
-    if (!plain.empty() && ly > strikeY + 1) { plain += '\n'; strikeX = 0; }
-    else if (ly < strikeY - 1 && !plain.empty()) { plain += '\n'; strikeX = 0; }
-    const double w = 7.2;                                          // 10 to the inch
-    while (strikeX + w * 0.5 < px) { plain += ' '; strikeX += w; }
-    if (std::fabs(px - (strikeX - w)) > 0.5 || std::fabs(ly - strikeY) > 0.5 || plain.empty() || c != uint8_t(plain.back())) {
-        plain += char(c);
-        strikeX = px + w;
-    }
+    // the plain text a line at a time, in order across the page (a daisywheel
+    // prints alternate lines right to left)
+    if (!strikeLine.empty() && std::fabs(ly - strikeY) > 1) { plain += strikeLineText() + "\n"; strikeLine.clear(); }
     strikeY = ly;
+    strikeLine.push_back({px, char(c)});
     needleY = py;
+    const double w = 7.2;                                          // 10 to the inch
     cur.runs.push_back({px, ly, w, 12.0, 0, 0, false, std::string(1, char(c))});
+}
+
+std::string Printer::strikeLineText() const {
+    auto l = strikeLine;
+    std::stable_sort(l.begin(), l.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::string s;
+    double at = 0, last = -100;
+    for (auto& [x, ch] : l) {
+        if (std::fabs(x - last) < 0.5) continue;                  // struck again (bold) or overprinted
+        while (at + 3.6 < x) { s += ' '; at += 7.2; }
+        s += ch; at = x + 7.2; last = x;
+    }
+    return s;
 }
 
 void Printer::rasterRow(const uint8_t* dots, int n, double width) {

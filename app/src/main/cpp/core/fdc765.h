@@ -43,6 +43,9 @@ public:
     uint8_t readData();
     void writeData(uint8_t v);
     void setMotor(bool on) { motor = on; }
+    // The drives only say they're ready (sense drive status) while their motor
+    // turns: the PCW9512's BIOS waits for that after switching it off.
+    bool readyNeedsMotor = false;
     bool motorOn() const { return motor; }
 
     // The INT line (the CPC leaves it unconnected; the PCW wires it to INT or

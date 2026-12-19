@@ -1246,7 +1246,9 @@ void App::openData(const std::string& name, const Bytes& data, const std::string
     if (!fam) { toast("Unsupported file type: ." + ext); return; }
     const GenProfile* p = findProfile(fam);
     if (!p) { toast("Unsupported file type: ." + ext); return; }
-    if (p != prof) switchTo(p, settings.geti("model_" + std::string(fam), defaultModel(p)));
+    int want = settings.geti("model_" + std::string(fam), defaultModel(p));
+    if (std::string(fam) == "pcw" && isPcw9512Disk(data)) want = 9512;          // only the 9512 starts its discs
+    if (p != prof || (std::string(fam) == "pcw" && want == 9512 && model != 9512)) switchTo(p, want);
     else writeBackDisk(true);
     std::string err;
     if (!m->load(data.data(), data.size(), ext, true, err)) { toast(err.empty() ? "Couldn't load " + name : err); return; }

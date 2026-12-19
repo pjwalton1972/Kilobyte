@@ -61,6 +61,7 @@ void Pcw::reset() {
     fdc.setStepTime(CLOCK / 1000 * 3);          // 3 ms a track
     // 80-track drives: the 8512's drive B, and both of the 9512's
     fdc.setDriveTracks(0, model == 9512 ? 80 : 0);
+    fdc.readyNeedsMotor = model == 9512;
     fdc.setDriveTracks(1, model == 8256 ? 0 : 80);
     memset(keys, 0, sizeof keys); memset(matrix, 0, sizeof matrix);
     ticker = false; kbdT = 0;
@@ -305,6 +306,11 @@ void Pcw::prnFire() {
 
 // ------------------------------------------------------------------ the 9512's daisywheel
 
+// The standard wheel: the character on each of its 100 petals (2-100), as the
+// 9512's CP/M (J25) picks them for ASCII; a space where it has none we know of.
+static const char DW_WHEEL[] =
+    "  <[=9876504321 -]kymfdgnctrlueoiashqpwbv;x}jz\\> . !+('&_#)$/\"*,?@KYMFDGNCTRLUEOIASHQPWBV:X{JZ%  |`^~";
+
 void Pcw::dwCommand(uint16_t c) {
     int top = c >> 12, n = c & 0xFFF;
     auto reply = [this](uint8_t r) { dwReply = r; dwHasReply = true; };
@@ -322,11 +328,12 @@ void Pcw::dwCommand(uint16_t c) {
         if (sub == 0x09 || sub == 0x07 || sub == 0x08) return;
     } else if (c >> 8 == 0x12) { reply(0); }                       // initialise: all well
     else switch (top) {
-        case 0x5: case 0x6: case 0x7: case 0x4:                    // strike a petal
-            // TODO: which character is on which petal isn't known yet (it needs a
-            // 9512 start-up disc to read from its BIOS), so the petal's number stands in
-            printer.strike(dwX * 72.0 / 120, dwY * 72.0 / 192, uint8_t(c & 0xFF));
+        case 0x4: case 0x5: case 0x6: case 0x7: {                  // turn the wheel to a petal, and strike it
+            int petal = c & 0xFF, force = (c >> 8) & 0x1F;     // 0: just turn the wheel
+            if (force && petal < int(sizeof DW_WHEEL) - 1 && DW_WHEEL[petal] != ' ')
+                printer.strike(dwX * 72.0 / 120, dwY * 72.0 / 192, uint8_t(DW_WHEEL[petal]));
             break;
+        }
         case 0x9: dwX = std::max(0, dwX - n); break;
         case 0xB: dwX += n; break;
         case 0xC: dwY += n; printer.paperFeed(); break;

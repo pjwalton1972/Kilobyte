@@ -34,7 +34,7 @@ public:
     bool used() const { return !pages.empty() || pageStarted() || !plain.empty(); }
     int pageCount() const { return int(pages.size()) + (pageStarted() ? 1 : 0); }
     std::vector<uint8_t> pdf() const;
-    std::string text() const { return plain; }
+    std::string text() const { return strikeLine.empty() ? plain : plain + strikeLineText() + "\n"; }
     // Tear the paper off: forget the printout (the printer keeps its settings).
     void clear();
     // Switched off and on: the settings back to how the DIP switches set them.
@@ -60,7 +60,9 @@ private:
 
     double x = 0, y = 0;                     // the head, from LEFT and TOP
     double needleTop = 0, needleY = 0;       // needle(): where on the paper this page starts, the last dot
-    double strikeX = 0, strikeY = 0;         // strike(): the last character's place, for the plain text
+    double strikeY = 0;                      // strike(): the line being struck, for the plain text
+    std::vector<std::pair<double, char>> strikeLine;
+    std::string strikeLineText() const;
     double lineSpacing = 12, pageLen = 0;    // 1/6 inch; the form's length (0: the paper's)
     double leftMargin = 0, rightMargin = 0;  // in points
     int pitch = 10;                          // characters an inch: 10, 12, 15 or 17 (condensed)

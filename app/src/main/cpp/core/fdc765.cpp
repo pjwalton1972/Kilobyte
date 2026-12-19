@@ -207,7 +207,7 @@ void Fdc765::execute() {
         break;
     case 0x04: {                                 // sense drive status
         uint8_t st3 = st0base;
-        if (ready(d)) {
+        if (ready(d) && (motor || !readyNeedsMotor)) {
             st3 |= 0x20;
             if (disk[d]->sides() > 1) st3 |= 0x08;
         }

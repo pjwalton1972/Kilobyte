@@ -3222,6 +3222,7 @@ class MainActivity : Activity() {
             // Switch computer if needed. Tapes and disks start on the chosen model;
             // snapshots choose their own.
             if (target === AmigaProfile && ext == "hdf" && (profile !== AmigaProfile || emu.model != 1200)) switchTo(AmigaProfile, 1200)
+            else if (target === PcwProfile && Machines.isPcw9512Disk(bytes) && (profile !== PcwProfile || emu.model != 9512)) switchTo(PcwProfile, 9512)
             else if (target !== profile) switchTo(target, prefs.model(target))
             else if (ext in MEDIA && emu.model != prefs.model(target)) emu.model = prefs.model(target)
             if (target.hasTvStandard) {

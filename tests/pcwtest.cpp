@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// Amstrad PCW test harness: pcwtest [model 8512] [disk A.dsk] [diskb B.dsk] [run N] [type TEXT] [key K] [shot out.ppm] [regs] [prn]
+// Amstrad PCW test harness: pcwtest [model 8512] [disk A.dsk] [diskb B.dsk] [run N] [type TEXT] [key K] [shot out.ppm] [regs] [prn] [pdf out.pdf]
 #include "../app/src/main/cpp/machines/pcw/pcw.h"
 #include <cstdio>
 #include <cstdlib>
@@ -12,7 +12,8 @@ static std::vector<uint8_t> rd(const char* p) { FILE* f = fopen(p, "rb"); std::v
 static uint32_t px[Pcw::W * Pcw::H]; static int16_t au[4096];
 
 int main(int argc, char** argv) {
-    static Pcw m;
+    static std::vector<uint8_t> prom = rd("roms/pcw-printer.rom");   // the printer controller's program
+    static Pcw m(prom.data(), prom.size());
     auto runN = [&](int n) { for (int f = 0; f < n; f++) m.runFrame(px, au, 4096); };
     for (int i = 1; i < argc; i++) {
         std::string cmd = argv[i];
@@ -31,6 +32,7 @@ int main(int argc, char** argv) {
         else if (cmd == "dump") { int a = strtol(argv[++i], 0, 16), n = strtol(argv[++i], 0, 16); FILE* o = fopen("/tmp/osbt/dump.bin", "wb"); for (int k = 0; k < n; k++) fputc(m.read(uint16_t(a + k)), o); fclose(o); }
         else if (cmd == "hist") { int n = atoi(argv[++i]); std::map<int,int> h; for (int f = 0; f < n; f++) { m.runFrame(px, au, 4096); h[m.pcForTest() & 0xFFF0]++; } for (auto& e : h) printf("%04X %d\n", e.first, e.second); }
         else if (cmd == "regs") printf("PC=%04X\n", m.pcForTest());
+        else if (cmd == "pdf") { auto d = m.printer.pdf(); FILE* f = fopen(argv[++i], "wb"); fwrite(d.data(), 1, d.size(), f); fclose(f); }
         else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (cmd == "shot") {
             FILE* o = fopen(argv[++i], "wb"); fprintf(o, "P6 %d %d 255\n", Pcw::W, Pcw::H);

@@ -57,18 +57,19 @@ Hardware details follow MAME's BSD-licensed pc1512 and ams40041 drivers, read fo
 
 The IGA is the 486 PC's VGA in an EGA mode. Hardware details follow MAME's BSD-licensed pc1512 and pc1640_iga drivers, read for reference. ROM: `pc1640.rom` = 40044 and 40043 (the 88xx revision) interleaved (16K) + the IGA's 40100 BIOS (32K, © Paradise Systems and Amstrad). Not yet: the Hercules and CGA monitor switch settings, the 8087.
 
-## Amstrad PCW8256 and PCW8512
+## Amstrad PCW8256, PCW8512 and PCW9512
 
 | Feature | Status |
 |---|---|
-| Hardware | Z80 at about 3.4 MHz; 256K (8256) or 512K (8512) in 16K banks, in either paging mode; the 300 Hz timer; the beeper |
+| Hardware | Z80 at about 3.4 MHz; 256K (8256) or 512K (8512, 9512) in 16K banks, in either paging mode; the 300 Hz timer; the beeper |
 | Video | 720 x 256 in green, each line found through the roller RAM, with scrolling, reverse video and the screen blanking |
 | Keyboard | The keyboard's state at 3FF0h-3FFFh of bank 3, sent every 10 ms with its ticker and the summary bytes games use; a Kempston joystick (port 9Fh) |
-| Discs | The uPD765 with its interrupt on INT or NMI, terminal count, and seeks and sector searches that take time; drive A 180K, and on the 8512 drive B (720K, 80 tracks, reading 180K discs by double-stepping); `.DSK`, `.TD0` and `.IMD` images |
-| Start-up | No ROM: the loader the printer controller feeds the Z80 (track 0 sector 1 to F000h, checked, run from F010h) is done by the emulator |
-| Tested | CP/M Plus 1.5 (its start-up script, DIR, PIP to M:, Mallard BASIC 1.29), LocoScript 1 (Disc Management, creating and editing a document), LocoScript 2 with its second disc in drive B, PAW, and 180K and CPC-format discs read from drive B |
+| Discs | The uPD765 with its interrupt on INT or NMI, terminal count, and seeks and sector searches that take time; drive A 180K, and on the 8512 drive B (720K, 80 tracks, reading 180K discs by double-stepping); on the 9512 a 720K drive A, whose drives only report ready while the motor turns; `.DSK`, `.TD0` and `.IMD` images |
+| Start-up | No ROM: the loader the printer controller feeds the Z80 (track 0 sector 1 to F000h, checked, run from F010h) is done by the emulator; the 9512's wants a start-up sector that adds up to 01h, so it starts 9512 discs |
+| Printers | The 8256/8512's 9-pin printer run by its controller's own program (40026); the 9512's daisywheel followed at the level of its controller's commands (carriage, paper, which petal and how hard), with the standard wheel's characters; its PAR port to the printer as well |
+| Tested | CP/M Plus 1.5 (its start-up script, DIR, PIP to M:, Mallard BASIC 1.29, `PIP LST:` to the 9-pin printer), on the 9512 CP/M Plus 2.15 (`PIP LST:` to the daisywheel, every ASCII character) and LocoScript 4.11's Disc Management, LocoScript 1 (Disc Management, creating and editing a document), LocoScript 2 with its second disc in drive B, PAW, and 180K and CPC-format discs read from drive B |
 
-Hardware details follow MAME's BSD-licensed pcw driver, John Elliott's PCW hardware notes and his keyboard map, read for reference; the code is new. Not yet: the printer, the PCW9512, the serial and parallel interfaces.
+Hardware details follow MAME's BSD-licensed pcw driver, John Elliott's PCW hardware notes and his keyboard map, read for reference; the code is new. Not yet: the 9512's automatic sheet feeder (a start-up script that turns it on, `DAISY ... SF`, leaves printing waiting: `DAISY C` sets continuous paper), the serial and parallel interfaces.
 
 ## Camputers Lynx 48K, 96K and 128K
 
