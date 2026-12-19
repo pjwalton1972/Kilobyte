@@ -62,6 +62,7 @@ void Pcw::reset() {
     // 80-track drives: the 8512's drive B, and both of the 9512's
     fdc.setDriveTracks(0, model == 9512 ? 80 : 0);
     fdc.readyNeedsMotor = model == 9512;
+    fdc.readyInterrupts = true;
     fdc.setDriveTracks(1, model == 8256 ? 0 : 80);
     memset(keys, 0, sizeof keys); memset(matrix, 0, sizeof matrix);
     ticker = false; kbdT = 0;

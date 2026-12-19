@@ -46,6 +46,7 @@ public:
     // The drives only say they're ready (sense drive status) while their motor
     // turns: the PCW9512's BIOS waits for that after switching it off.
     bool readyNeedsMotor = false;
+    bool readyInterrupts = false;   // report READY changes with an interrupt (the PCW's BIOS notices disc changes so)
     bool motorOn() const { return motor; }
 
     // The INT line (the CPC leaves it unconnected; the PCW wires it to INT or
@@ -60,7 +61,20 @@ public:
     // and a 40-track disc's track n lies under tracks 2n and 2n + 1, so the
     // BIOS double-steps for it. 0: the drive follows the disc.
     void setDriveTracks(int drive, int t) { driveTracks[drive & 1] = t; }
-    void tick(int dt) { for (int i = 0; i < 4; i++) if (seekWait[i] > 0) seekWait[i] -= dt; if (execWait > 0) execWait -= dt; }
+    void tick(int dt) {
+        for (int i = 0; i < 4; i++) if (seekWait[i] > 0) seekWait[i] -= dt;
+        if (execWait > 0) execWait -= dt;
+        if (readyInterrupts && phase == CMD && cmd.empty()) {
+            // The 765 polls the drives while idle: a READY line that changes (a disc put in
+            // or taken out, a motor coming up to speed) interrupts, ST0 = C0h + the drive.
+            for (int d = 0; d < 2; d++) {
+                bool r = ready(d) && (motor || !readyNeedsMotor);
+                if (r == lastReady[d]) continue;
+                lastReady[d] = r;
+                if (!intPending[d]) { intPending[d] = true; intSt0[d] = uint8_t(0xC0 | d | (r ? 0 : 0x08)); intPcn[d] = uint8_t(pcn[d]); seekWait[d] = 0; }
+            }
+        }
+    }
     // the first drive whose seek or recalibrate has ended with its interrupt not yet sensed
     int seekDone() const { for (int i = 0; i < 4; i++) if (intPending[i] && seekWait[i] <= 0) return i; return -1; }
     // Terminal count: end a read or write early, as a normal finish.
@@ -79,6 +93,7 @@ private:
     int idIndex[2] = {0, 0};
     // each drive seeks on its own: its own time left, interrupt, ST0 and cylinder
     bool intPending[4] = {};
+    bool lastReady[2] = {};
     bool execResult = false;
     int stepT = 0, seekWait[4] = {}, execWait = 0;
     int driveTracks[2] = {0, 0};

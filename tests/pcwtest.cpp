@@ -24,6 +24,8 @@ int main(int argc, char** argv) {
             if (!m.driveLoad(cmd == "disk" ? 0 : 1, d.data(), d.size(), ext, err)) printf("disk error: %s\n", err.c_str());
             if (cmd == "disk") m.reset();
         }
+        else if (cmd == "mark") fprintf(stderr, "== %s\n", argv[++i]);
+        else if (cmd == "eject") m.driveEject(0);
         else if (cmd == "swapa") { auto d = rd(argv[++i]); std::string err; if (!m.driveLoad(0, d.data(), d.size(), "dsk", err)) printf("disk error: %s\n", err.c_str()); }
         else if (cmd == "run") runN(atoi(argv[++i]));
         else if (cmd == "type") { std::string s = argv[++i]; for (auto& c : s) if (c == '|') c = '\r'; m.typeForTest(s); runN(int(s.size()) * 6 + 20); }
