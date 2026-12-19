@@ -68,7 +68,7 @@ with their original business software and suit a computer better; the desktop ve
 - **Save states:** save and load at any moment, and Resume puts you back where you left off.
 - **Look:** six app looks (dark, light, midnight blue, home computer beige, green and amber screen) and keyboard colours; sharp whole-number scaling or fit to the screen; scanlines, shadow mask, glow and a curved CRT; green, amber and white monitors; flicker reduction.
 - **What's on the disk:** a disk's directory, where picking a program types the command that loads and runs it.
-- **Printing:** an Epson-compatible printer on the printer port of more than 30 of the computers, plus the ZX Printer for the Spectrum and ZX81; printouts print through the device's own printing or save as PDF or text.
+- **Printing:** an Epson-compatible printer on the printer port of more than 30 of the computers (on the PET's IEEE-488 bus too), plus the ZX Printer for the Spectrum and ZX81; printouts print through the device's own printing or save as PDF or text.
 - **Online:** a WiFi modem for telnet BBSes on more than 20 of the computers; Econet for the BBC, Master, Archimedes and Atom, with a built-in file server, AUN over the internet, Amcom's E-Net and SJ Research's MDFS server; Ethernet for the 486 PC.
 
 ## Using Kilobyte

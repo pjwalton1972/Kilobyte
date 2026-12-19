@@ -50,10 +50,17 @@ struct CbmPrinter {
         return true;
     }
 
-    void send(uint8_t c, Printer& p) {
-        bool lower = sa == 7;
+    bool afterCr = false;
+    void send(uint8_t c, Printer& p) { put(c, sa == 7, p, afterCr); }
+
+    // A Commodore printer's character: PETSCII to ASCII, the lower case set when asked.
+    // A CR is a new line; a LF just after one (as BASIC 2 on the PET sends) adds nothing.
+    static void put(uint8_t c, bool lower, Printer& p, bool& afterCr) {
+        bool cr = afterCr;
+        afterCr = c == 0x0D;
         if (c == 0x0D) { p.put(0x0D); p.put(0x0A); }
-        else if (c == 0x0A || c == 0x0C) p.put(c);
+        else if (c == 0x0A) { if (!cr) p.put(c); }
+        else if (c == 0x0C) p.put(c);
         else if (c >= 0x41 && c <= 0x5A) p.put(lower ? uint8_t(c + 0x20) : c);
         else if (c >= 0xC1 && c <= 0xDA) p.put(uint8_t(c - 0x80));
         else if (c >= 0x20 && c < 0x41) p.put(c);

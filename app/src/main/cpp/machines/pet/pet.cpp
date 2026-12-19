@@ -225,18 +225,19 @@ void Pet::updateIrq() {
 
 // ---------------------------------------------------------------- IEEE-488
 
-// The drive answers the computer's handshakes at once: as a listener it
+// The printer (device 4, always there) and the drive (device 8, while a disk
+// is in) answer the computer's handshakes at once: as a listener it
 // takes each byte as soon as DAV goes low, as a talker it puts the next byte
 // on the bus as soon as the computer is ready for it.
 void Pet::ieeeUpdate() {
-    if (!drive.disk.loaded()) { ie.dav = ie.ndac = ie.nrfd = ie.eoi = false; ie.data = 0; ie.atnPrev = petAtn(); return; }
     bool atn = petAtn();
     if (atn && !ie.atnPrev) {
         ie.accepted = false;
+        ie.nobody = false;
         ie.dav = ie.eoi = false; ie.data = 0;
     }
     ie.atnPrev = atn;
-    if (atn || (ie.listening && !ie.talking)) {
+    if (atn || ((ie.listening || ie.prnListening) && !ie.talking)) {
         ie.dav = ie.eoi = false; ie.data = 0;
         bool dav = petDav();
         if (dav && !ie.accepted) {
@@ -247,8 +248,11 @@ void Pet::ieeeUpdate() {
         } else if (!dav && ie.accepted) {
             ie.accepted = false;
             ie.ndac = true; ie.nrfd = false;
+            // Talking or listening to a device that isn't on the bus: let go of
+            // it, so that the computer finds no one there (DEVICE NOT PRESENT).
+            if (atn && ie.nobody) ie.ndac = false;
         } else if (!ie.accepted) {
-            ie.ndac = true; ie.nrfd = false;
+            ie.ndac = !(atn && ie.nobody); ie.nrfd = false;
         }
         return;
     }
@@ -274,6 +278,10 @@ void Pet::ieeeUpdate() {
 
 void Pet::ieeeByte(uint8_t b, bool atn) {
     if (!atn) {
+        if (ie.prnListening) {
+            if ((ie.prnSa & 0xF0) != 0xF0) CbmPrinter::put(b, (ie.prnSa & 15) == 7, printer, ie.prnCr);   // not an OPEN's name
+            return;
+        }
         if (!ie.listening) return;
         if (ie.opening) ie.name.push_back(b);
         else if (ie.sa == 15) ie.cmd.push_back(b);
@@ -286,14 +294,22 @@ void Pet::ieeeByte(uint8_t b, bool atn) {
             else if (ie.sa == 15 && !ie.cmd.empty()) { drive.command(ie.cmd); ie.cmd.clear(); }
         }
         ie.listening = false;
+        ie.prnListening = false;
     } else if (b == 0x5F) {                  // UNTALK
         ie.talking = false;
     } else if ((b & 0xE0) == 0x20) {         // LISTEN
-        ie.lastMe = (b & 0x1F) == drive.device;
+        ie.lastMe = drive.disk.loaded() && (b & 0x1F) == drive.device;
         if (ie.lastMe) ie.listening = true;
+        ie.prnMe = (b & 0x1F) == 4;
+        if (ie.prnMe) { ie.prnListening = true; ie.prnSa = 0; }
+        ie.nobody = !ie.lastMe && !ie.prnMe;
     } else if ((b & 0xE0) == 0x40) {         // TALK
-        ie.lastMe = (b & 0x1F) == drive.device;
+        ie.lastMe = drive.disk.loaded() && (b & 0x1F) == drive.device;
         ie.talking = ie.lastMe;
+        ie.prnMe = false;
+        ie.nobody = !ie.lastMe;
+    } else if (b >= 0x60 && ie.prnMe) {      // the printer's secondary address (kept whole: F0-FF is an OPEN's name)
+        ie.prnSa = b;
     } else if (b >= 0x60 && ie.lastMe) {     // secondary address
         ie.sa = b & 15;
         switch (b & 0xF0) {

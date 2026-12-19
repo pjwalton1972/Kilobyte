@@ -12,6 +12,7 @@
 #include "../../core/taperecorder.h"
 #include "../../core/via6522.h"
 #include "cbmdos.h"
+#include "../../core/cbmprinter.h"
 #include <string>
 #include <vector>
 
@@ -64,6 +65,7 @@ public:
     static constexpr int CLOCK = 1000000;
     static constexpr int KEY_SHIFT_LOCK = 80;
 
+    bool hasPrinter() const override { return true; }
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return double(CLOCK) / (double(cyclesPerLine()) * frameLines()); }
@@ -180,6 +182,8 @@ private:
     struct Ieee {
         bool atnPrev = false, listening = false, talking = false, lastMe = false, opening = false, accepted = false;
         int sa = 0;
+        bool prnListening = false, prnMe = false, prnCr = false; int prnSa = 0;
+        bool nobody = false;                                           // ATN named a device that isn't there     // the printer, device 4
         std::vector<uint8_t> name, cmd;
         bool dav = false, ndac = false, nrfd = false, eoi = false;     // what the drive asserts
         uint8_t data = 0;                                              // logical data the drive asserts
