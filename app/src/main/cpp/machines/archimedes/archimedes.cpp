@@ -41,7 +41,7 @@ void Archimedes::reset() {
     vInit = vStart = vEnd = vCur = cInit = sStart = sEnd = sCur = sEndCur = 0;
     std::fill(std::begin(pages), std::end(pages), int16_t(-1));
     memset(ppl, 0, sizeof ppl);
-    iocCtrl = 0xFF; irqA = 0x90; irqB = 0x40; fiq = 0x80; maskA = maskB = maskF = 0;
+    iocCtrl = 0xFF; irqA = 0x91;   // bit 0 is the printer's busy line, which reads 1 when ready irqB = 0x40; fiq = 0x80; maskA = maskB = maskF = 0;
     kartTx = kartRx = 0;
     memset(timerLatch, 0, sizeof timerLatch); memset(timerOut, 0, sizeof timerOut); memset(timerCount, 0, sizeof timerCount);
     timerSub = 0;
@@ -254,8 +254,12 @@ void Archimedes::ioWrite(uint32_t a, uint32_t v, bool byte) {
 
 void Archimedes::periph5Write(uint32_t a, uint8_t v) {
     switch (a & 0xFC) {
+        case 0x10: prnData = v; break;                  // the printer port's data
         case 0x18:                                       // latch B: FDC reset, density, printer strobe
             if ((latchB & 8) && !(v & 8)) { fdcBusy = false; fdcDrq = false; fdcSetIntrq(false); fdcStatus = 0; }
+            // the printer takes the byte as STROBE (bit 4) goes low and acknowledges
+            // it (IRQ A bit 2, PACK) once STROBE is back up; it's never busy (bit 0)
+            if ((latchB & 0x10) && !(v & 0x10)) { printer.put(prnData); irqA |= 0x04; updateIrqs(); }
             latchB = v;
             break;
         case 0x40:                                       // latch A: drive select (active low), side, motor
@@ -302,7 +306,7 @@ uint8_t Archimedes::iocRead(uint32_t reg) {
         case 0: {
             bool sda = sdaOut && sdaSlave;
             bool ready = drive >= 0 && disks[drive].loaded;
-            return uint8_t((iocCtrl & 0x3C & ~0x04) | (sda ? 1 : 0) | (sclOut ? 2 : 0) | (ready ? 4 : 0) | (flyback ? 0x80 : 0));
+            return uint8_t((iocCtrl & 0x3C & ~0x04) | (sda ? 1 : 0) | (sclOut ? 2 : 0) | (ready ? 4 : 0) | 0x40 | (flyback ? 0x80 : 0));   // bit 6: the printer's ACK line, idle high
         }
         case 1: irqB &= ~IRQB_KRX; updateIrqs(); return kartRx;
         case 4: return irqA;

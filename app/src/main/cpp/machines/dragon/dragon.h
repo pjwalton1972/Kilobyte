@@ -10,6 +10,7 @@
 #pragma once
 #include "../../core/pia6821.h"
 #include "../../core/machine.h"
+#include "../../core/swuart.h"
 #include "../../core/m6809.h"
 #include "../../core/acia6551.h"
 #include "../../core/wd177x.h"
@@ -38,7 +39,7 @@ public:
 
     // The Dragon 64's built-in 6551 (&FF04), or a CoCo RS-232 Pak (&FF68) when no cartridge is in.
     bool hasSerialPort() const override { return coco || have64; }
-    bool hasPrinter() const override { return !coco; }
+    bool hasPrinter() const override { return true; }
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return double(clockHz()) / frameCycles(); }
@@ -108,6 +109,8 @@ private:
 
     // Video: rendered a line at a time
     int cyc = 0, lineDone = 0;
+    int64_t cycBase = 0;                  // cycles before this frame, for the CoCo's serial printer
+    SoftUart prnLine{894886, 600};
     void renderLine(int y);
     void endOfLine(int line);
 

@@ -907,6 +907,21 @@ void Atari::sioTrap() {
                 break;
             default: st = 0x8B; break;
         }
+    } else if (dev == 0x40) {
+        // a printer (P:, the 820 and its kind): 'W' sends a 40-byte record, ending
+        // at the first EOL (9Bh); 'S' gives its status
+        if (cmd == 'W' || cmd == 'P') {
+            for (int i = 0; i < len; i++) {
+                uint8_t b = dmaRead(uint16_t(buf + i));
+                if (b == 0x9B) { printer.put(0x0D); printer.put(0x0A); break; }
+                printer.put(b & 0x7F);
+            }
+            st = 1;
+        } else if (cmd == 'S') {
+            const uint8_t stat[4] = {0x00, 0x00, 0x10, 0x00};
+            for (int i = 0; i < std::min(len, 4); i++) write(uint16_t(buf + i), stat[i]);
+            st = 1;
+        } else st = 0x8B;
     } else if (dev == 0x60 && (cmd == 'W' || cmd == 'P')) {
         // a cassette record: 55 55, the control byte, 128 bytes, and the checksum SIO adds
         std::vector<uint8_t> rec;

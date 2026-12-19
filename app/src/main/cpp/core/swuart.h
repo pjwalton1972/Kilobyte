@@ -12,7 +12,8 @@
 
 class SoftUart {
 public:
-    explicit SoftUart(int clock) : clock(clock) { reset(); }
+    // baud: the rate it starts out expecting (the computer's usual one)
+    explicit SoftUart(int clock, int baud = 9600) : clock(clock), baud(baud) { reset(); }
 
     // The line's level (true = mark, the idle state) at time t (clock ticks).
     template <typename F> void line(bool mark, int64_t t, F&& out) {
@@ -33,10 +34,10 @@ public:
         if (!inFrame && !held.empty() && t - lastEnd > clock / 10) flush(out);
     }
 
-    void reset() { level = true; inFrame = false; edges.clear(); held.clear(); bitT = clock / 9600.0; lastEnd = 0; sure = false; }
+    void reset() { level = true; inFrame = false; edges.clear(); held.clear(); bitT = double(clock) / baud; lastEnd = 0; sure = false; }
 
 private:
-    int clock;
+    int clock, baud;
     double bitT;                                            // the rate in use, in clock ticks a bit
     bool level = true, inFrame = false;
     int64_t start = 0, lastEnd = 0;
@@ -81,6 +82,9 @@ private:
     template <typename F> void finish(F&& out) {
         inFrame = false;
         lastEnd = start;
+        // a space longer than any start bit (the line low since power on, or a
+        // break) isn't a byte, nor is a glitch shorter than any
+        if (edges.empty() || edges[0] > int64_t(clock / 110.0 * 10) || edges[0] < int64_t(clock / 19200.0 * 0.75)) return;
         double c = snap(minPulse());
         if (c < bitT * 0.75) { bitT = c; sure = true; flush(out); out(decode(edges, bitT)); return; }   // faster than thought
         if (c > bitT * 1.5) {

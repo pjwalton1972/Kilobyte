@@ -25,6 +25,7 @@ public:
     static constexpr int W = 640, H = 512;
     static constexpr int CLOCK = 8000000;
     int width() const override { return W; }
+    bool hasPrinter() const override { return true; }
     int height() const override { return H; }
     double frameRate() const override { return 50.0; }
     void reset() override;
@@ -169,6 +170,7 @@ private:
         bool loaded = false, modified = false;
     };
     Disk disks[2];
+    uint8_t prnData = 0;
     uint8_t latchA = 0xFF, latchB = 0;
     int drive = -1, side = 0;
     uint8_t fdcStatus = 0, fdcTrack = 0, fdcSector = 0, fdcData = 0, fdcCmd = 0;

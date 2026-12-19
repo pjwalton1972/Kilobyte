@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// arctest: disk F | run N | key K | type TEXT | mouse DX DY B | png F | regs | trace N
+// arctest: disk F | run N | key K | type TEXT | mouse DX DY B | png F | regs | trace N | prn
 #include "../app/src/main/cpp/machines/archimedes/archimedes.h"
 #include "../app/src/main/cpp/core/econetfs.h"
 #include <chrono>
@@ -62,6 +62,7 @@ int main(int argc, char** argv) {
         else if (cmd == "until") { uint32_t a = strtoul(argv[++i], 0, 16); auto& p = m.cpuForTest(); long k = 0; while (p.pc != a && k < 200000000) { m.stepForTest(); k++; } printf("after %ld: ", k); for (int q = 0; q < 15; q++) printf("R%d=%08X ", q, p.r[q]); printf("psr=%08X\n", p.psr); }
         else if (cmd == "histuntil") { uint32_t a = strtoul(argv[++i], 0, 16); auto& p = m.cpuForTest(); uint32_t h[64] = {}; int hp = 0; long k = 0; while (!(a & 0x80000000u ? (p.pc >= (a & 0x7FFFFFFF) && p.pc < (a & 0x7FFFFFFF) + 0x400000) : p.pc == a) && k < 200000000) { h[hp++ & 63] = p.pc; m.stepForTest(); k++; } for (int q = 0; q < 64; q++) printf("%08X ", h[(hp + q) & 63]); printf("\n"); }
         else if (cmd == "mem") { uint32_t a = strtoul(argv[++i], 0, 16); int n = atoi(argv[++i]); for (int q = 0; q < n; q++) { printf("%08X ", m.read32(a + q * 4)); if (q % 8 == 7) printf("\n"); } printf("\n"); }
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (cmd == "png") { std::string f = argv[++i]; FILE* o = fopen("/tmp/_r.ppm", "wb"); fprintf(o, "P6 %d %d 255\n", Archimedes::W, Archimedes::H); for (int k = 0; k < Archimedes::W * Archimedes::H; k++) { fputc((px[k] >> 16) & 255, o); fputc((px[k] >> 8) & 255, o); fputc(px[k] & 255, o); } fclose(o); std::string cc = "python3 -c \"from PIL import Image; im=Image.open('/tmp/_r.ppm'); im.save('" + f + "')\""; if (system(cc.c_str())) {} }
     }
 }

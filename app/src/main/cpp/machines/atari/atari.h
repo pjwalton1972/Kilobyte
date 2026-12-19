@@ -23,6 +23,7 @@ class Atari : public Machine, public Bus6502 {
 public:
     // An 850 interface's R: device (port 1) goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: XL OS (16K) then Atari BASIC (8K).
     Atari(const uint8_t* roms, size_t romLen);
 

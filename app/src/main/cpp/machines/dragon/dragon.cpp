@@ -46,7 +46,8 @@ void Dragon::powerOn() {
     memset(ram, 0, sizeof ram);
     pia0 = Pia6821();
     pia1 = Pia6821();
-    if (!coco) pia1.inB = 0xFE;           // PB0: the printer not busy
+    pia1.inB = 0xFE;                      // PB0: the printer not busy (on the CoCo, its serial printer's status line)
+    prnLine.reset();
     acia.setup(&serial, clockHz());
     acia.reset();
     fdc.reset(); dskCtrl = 0; nmiLast = false; fdc.drive = nullptr;
@@ -126,6 +127,9 @@ void Dragon::write(uint16_t a, uint8_t v) {
             recordDac();
             // the Dragon's printer: PIA1 PA1 rising strobes PIA0 port B's byte into it
             if (!coco && (pia1.outA() & 0x02) && !(was & 0x02)) printer.put(pia0.outB());
+            // the CoCo's: a serial printer on PA1, which BASIC drives bit by bit (600 baud)
+            if (coco && ((pia1.outA() ^ was) & 0x02))
+                prnLine.line(pia1.outA() & 0x02, cycBase + cyc, [this](uint8_t b) { printer.put(b); });
             return;
         }
         if (dosOn()) {
@@ -520,6 +524,8 @@ int Dragon::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     }
     while (lineDone < nLines) endOfLine(lineDone++);
     cyc -= frame;
+    cycBase += frame;
+    if (coco) prnLine.poll(cycBase + cyc, [this](uint8_t b) { printer.put(b); });
     lineDone = 0;
     frames++;
     memcpy(pixels, fb, sizeof fb);
