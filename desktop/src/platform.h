@@ -43,6 +43,9 @@ void kbRunOnMainThread(std::function<void()> fn);
 void kbRunMainThreadWork();
 // Show a folder in the Finder, Explorer, a file manager, or the Files app.
 void kbShowFolder(const std::string& path);
+// Print a PDF: the system's print sheet on iOS; elsewhere it opens in the PDF
+// viewer, which prints it.
+void kbPrintPdf(const std::string& path, const std::string& title);
 // The battery: percent (-1: none, or not known yet), charging, and minutes
 // left on battery (-1 when not known).
 void kbBattery(int& percent, bool& charging, int& minutesLeft);

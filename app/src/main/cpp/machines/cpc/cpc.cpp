@@ -218,7 +218,7 @@ uint8_t Cpc::in(uint16_t port) {
             case 0: v = ppiReadA(); break;
             case 1: {
                 bool tapeIn = tape.isPlaying() && motor && tape.level;
-                v = 0x5E | (vsync ? 1 : 0) | (tapeIn ? 0x80 : 0);
+                v = 0x1E | (vsync ? 1 : 0) | (tapeIn ? 0x80 : 0);        // (bit 6 low: the printer isn't busy)
                 break;
             }
             case 2: v = ppiC; break;
@@ -259,6 +259,10 @@ void Cpc::out(uint16_t port, uint8_t v) {
         }
     }
     if (!(port & 0x2000)) romSelect = v;                        // upper ROM select
+    if (!(port & 0x1000)) {                                     // the printer port: bit 7 the strobe, set then cleared
+        if ((lptOut & 0x80) && !(v & 0x80)) printer.put(uint8_t(lptOut & 0x7F));
+        lptOut = v;
+    }
     if (serial.enabled && (port & 0xFFFC) == 0xFADC) dartWrite(port & 3, v);
     if (serial.enabled && (port & 0xFFFC) == 0xFBDC) {          // 8253
         int n = port & 3;

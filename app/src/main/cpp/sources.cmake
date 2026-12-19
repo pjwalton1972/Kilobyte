@@ -6,6 +6,7 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/core/media.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/z80.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/i8080.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/printer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/tape.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/ay8912.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/fdc765.cpp

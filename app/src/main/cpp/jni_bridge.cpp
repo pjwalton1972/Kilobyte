@@ -258,6 +258,32 @@ Java_uk_kilobyteduo_NativeMachine_nTapeImageExt(JNIEnv* env, jclass, jlong h) {
     return env->NewStringUTF(M(h)->tapeImageExt().c_str());
 }
 
+// ---- the printer: what the machine has printed, as a PDF or text
+extern "C" JNIEXPORT jboolean JNICALL
+Java_uk_kilobyteduo_NativeMachine_nHasPrinter(JNIEnv*, jclass, jlong h) { return M(h)->hasPrinter(); }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_uk_kilobyteduo_NativeMachine_nPrinterPages(JNIEnv*, jclass, jlong h) { return M(h)->printer.used() ? M(h)->printer.pageCount() : 0; }
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_uk_kilobyteduo_NativeMachine_nPrinterPdf(JNIEnv* env, jclass, jlong h) {
+    std::vector<uint8_t> s = M(h)->printer.pdf();
+    jbyteArray a = env->NewByteArray((jsize)s.size());
+    env->SetByteArrayRegion(a, 0, (jsize)s.size(), reinterpret_cast<const jbyte*>(s.data()));
+    return a;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_uk_kilobyteduo_NativeMachine_nPrinterText(JNIEnv* env, jclass, jlong h) {
+    std::string s = M(h)->printer.text();
+    jbyteArray a = env->NewByteArray((jsize)s.size());
+    env->SetByteArrayRegion(a, 0, (jsize)s.size(), reinterpret_cast<const jbyte*>(s.data()));
+    return a;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_uk_kilobyteduo_NativeMachine_nPrinterClear(JNIEnv*, jclass, jlong h) { M(h)->printer.clear(); }
+
 // ---- WiFi modem: swap bytes with the machine's serial port once a frame
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_uk_kilobyteduo_NativeMachine_nSerialExchange(JNIEnv* env, jclass, jlong h, jbyteArray in, jboolean enabled, jboolean carrier) {

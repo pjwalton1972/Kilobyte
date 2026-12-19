@@ -61,6 +61,7 @@ public:
     void tapeRewind() override { tapePos = 0; tapeWait = 0; }
     void tapeEject() override { tape.clear(); tapeGaps.clear(); saved.clear(); tapePos = 0; tapeOn = false; }
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // Two drives: North Star discs (.NSI) on its controller at E800h, or Helios
     // discs (.SVH, or Catweasel .RAW captures) on the Helios II at F0h-F7h
     int floppyDrives() const override { return 2; }

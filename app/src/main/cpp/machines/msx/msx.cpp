@@ -117,6 +117,7 @@ void Msx::write(uint16_t a, uint8_t v) {
 }
 
 uint8_t Msx::in(uint16_t port) {
+    if ((port & 0xFF) == 0x90) return 0xFD;                     // the printer: bit 1 low, not busy
     if (rs232On() && (port & 0xF8) == 0x80) {
         int p = port & 7;
         if (p < 2) return usart.read(p);
@@ -158,6 +159,9 @@ uint8_t Msx::in(uint16_t port) {
 }
 
 void Msx::out(uint16_t port, uint8_t v) {
+    // the printer port: 91h the data, 90h bit 0 the strobe (low: the printer takes the byte)
+    if ((port & 0xFF) == 0x91) { lptData = v; return; }
+    if ((port & 0xFF) == 0x90) { if (!(v & 1) && (lptStrobe & 1)) printer.put(lptData); lptStrobe = v; return; }
     if (rs232On() && (port & 0xF8) == 0x80) {
         int p = port & 7;
         if (p < 2) usart.write(p, v);

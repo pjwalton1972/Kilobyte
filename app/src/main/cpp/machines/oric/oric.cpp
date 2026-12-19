@@ -95,9 +95,12 @@ void Oric::write(uint16_t a, uint8_t v) {
     }
     if ((a & 0xFF00) == 0x0300) {
         int r = a & 15;
+        uint8_t pb = via.orb;
         via.write(r, v);
         if (r == 1 || r == 15 || r == 12) ayBus();
         if (r == 0 || r == 2) updateKeySense();
+        // the printer: PB4 low strobes port A's byte into it, and its ACK comes back on CA1
+        if (r == 0 && (pb & 0x10) && !(via.orb & 0x10) && (via.ddrb & 0x10)) { printer.put(via.ora); via.flagCA1(); }
         cpu.irqLine = via.irq();
         return;
     }

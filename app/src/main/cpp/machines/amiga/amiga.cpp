@@ -1023,7 +1023,8 @@ uint8_t Amiga::ciaRead(int n, int reg) {
     Cia& c = cia[n];
     switch (reg) {
         case 0: {
-            uint8_t in = n == 0 ? ciaAPortA() : 0xFF;
+            // (CIA-B port A bits 0-2: the printer's BUSY and POUT low, SEL high: ready)
+            uint8_t in = n == 0 ? ciaAPortA() : 0xFC;
             // CIA-B port A: the serial port's /CD, /CTS and /DSR (low = active) from the modem.
             if (n == 1 && serial.enabled) in = uint8_t(in & ~(0x10 | 0x08 | (serial.carrier ? 0x20 : 0)));
             return uint8_t((c.pra & c.ddra) | (in & ~c.ddra));
@@ -1054,7 +1055,11 @@ void Amiga::ciaWrite(int n, int reg, uint8_t v) {
     Cia& c = cia[n];
     switch (reg) {
         case 0: c.pra = v; break;
-        case 1: c.prb = v; break;
+        case 1:
+            c.prb = v;
+            // CIA-A port B is the parallel port: a write strobes the printer, whose ACK comes back on FLAG
+            if (n == 0 && c.ddrb == 0xFF) { printer.put(v); c.icr |= 0x10; ciaIrqCheck(); }
+            break;
         case 2: c.ddra = v; break;
         case 3: c.ddrb = v; break;
         case 4: c.taLatch = uint16_t((c.taLatch & 0xFF00) | v); break;

@@ -75,8 +75,8 @@ uint8_t KayproII::in(uint16_t port) {
         case 0x10: return fdc.read(p & 3);
         case 0x1C:
             if (p & 1) return 0xFF;
-            // system port A: bit 7 pulled high, bit 3 the printer's BUSY (not busy)
-            return (p & 2) ? sysB.read(0xFF) : sysA.read(0x80);
+            // system port A: bit 7 pulled high, bit 3 the printer ready (high: not busy)
+            return (p & 2) ? sysB.read(0xFF) : sysA.read(0x88);
         default: return 0xFF;
     }
 }
@@ -103,7 +103,9 @@ void KayproII::out(uint16_t port, uint8_t v) {
 // bit 5 the density (low double), bit 4 the printer strobe, bit 2 the side,
 // bits 1 and 0 drives B and A.
 void KayproII::sysChanged() {
+    uint8_t was = sysPort;
     sysPort = sysA.pins();
+    if ((sysPort & 0x10) && !(was & 0x10)) printer.put(genA.out);     // the strobe: the printer takes port A's byte
     int s = (sysPort & 1) ? 0 : (sysPort & 2) ? 1 : -1;
     if (s != selected) { selected = s; fdc.drive = s >= 0 ? &disks[s] : nullptr; }
     bool single = sysPort & 0x20;

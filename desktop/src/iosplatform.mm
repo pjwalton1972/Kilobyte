@@ -66,6 +66,17 @@ void kbShowFolder(const std::string& path) {
     if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
+void kbPrintPdf(const std::string& path, const std::string& title) {
+    NSURL* url = [NSURL fileURLWithPath:@(path.c_str())];
+    UIPrintInteractionController* pc = UIPrintInteractionController.sharedPrintController;
+    UIPrintInfo* info = [UIPrintInfo printInfo];
+    info.outputType = UIPrintInfoOutputGeneral;
+    info.jobName = @(title.c_str());
+    pc.printInfo = info;
+    pc.printingItem = url;
+    [pc presentAnimated:YES completionHandler:nil];
+}
+
 // (monitoring turned on once and left on: UIKit gives no level until it has been on a moment)
 void kbBattery(int& percent, bool& charging, int& minutesLeft) {
     UIDevice* d = [UIDevice currentDevice];

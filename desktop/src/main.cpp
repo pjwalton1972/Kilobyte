@@ -39,6 +39,7 @@
 #include <deque>
 #include <functional>
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -278,6 +279,7 @@ private:
     std::string driveName(int d);
     void ejectDrive(int d);
     void newBlankTape();
+    void printoutAction(int what);       // 0 print, 1 save a PDF, 2 save text
     void insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject = true);
     void showDiskContents();
     void swapMedia(size_t i);
@@ -738,6 +740,25 @@ void App::writeBackTape(bool force) {
 }
 
 // Take the tape out: the next SAVE starts a new tape file.
+// The printout: printed through the system (iOS) or opened in the PDF viewer to print,
+// or saved in the computer's folder under Printouts.
+void App::printoutAction(int what) {
+    if (!m || !m->printer.used()) return;
+    char stamp[32];
+    time_t now = time(nullptr);
+    strftime(stamp, sizeof stamp, "%Y-%m-%d %H%M%S", localtime(&now));
+    std::string name = std::string(prof->familyName) + " printout " + stamp;
+    std::string dir = documentsDir(prof->familyName) + "Printouts/";
+    SDL_CreateDirectory(dir.c_str());
+    std::string path = dir + name + (what == 2 ? ".txt" : ".pdf");
+    Bytes data;
+    if (what == 2) { std::string t = m->printer.text(); data.assign(t.begin(), t.end()); }
+    else data = m->printer.pdf();
+    if (!writeFileAtomic(path, data)) { toast("Couldn't save the printout"); return; }
+    if (what == 0) kbPrintPdf(path, name);
+    else toast("Saved " + baseName(path) + " in Printouts");
+}
+
 void App::newBlankTape() {
     writeBackTape(true);
     m->tapeEject();
@@ -1974,6 +1995,19 @@ std::vector<MenuNode> App::buildMenus() {
             cd.push_back(N::item("Start from the CD", [this, boot] { m->setOption(OPT_BOOT_CD, !boot); m->reset(); }, 0, boot));
             file.push_back(N::sub("CD-ROM Drive", cd));
         }
+    }
+    if (m && m->hasPrinter()) {
+        // the printer: what the computer has printed
+        std::vector<N> pr;
+        int pages = m->printer.used() ? m->printer.pageCount() : 0;
+        bool any = pages > 0;
+        pr.push_back(N::item(any ? (pages == 1 ? std::string("1 page printed") : std::to_string(pages) + " pages printed") : "Nothing printed yet",
+                             nullptr, 0, false, false));
+        pr.push_back(N::item(KB_TOUCH ? "Print..." : "Print (opens the PDF)...", [this] { printoutAction(0); }, 0, false, any));
+        pr.push_back(N::item("Save as PDF", [this] { printoutAction(1); }, 0, false, any));
+        pr.push_back(N::item("Save as Text", [this] { printoutAction(2); }, 0, false, any));
+        pr.push_back(N::item("Tear Off (Start a New Printout)", [this] { m->printer.clear(); toast("New paper in the printer"); }, 0, false, any));
+        file.push_back(N::sub("Printer", pr));
     }
     file.push_back(N::sep());
     file.push_back(N::item("Save State", [this] { saveState(); }, 's'));
@@ -3809,6 +3843,11 @@ void App::run() {
                         SDL_DestroySurface(sfc);
                     }
                     printf("aspect %g\n", m->pixelAspect());
+                }
+                if (const char* po = SDL_getenv("KILOBYTE_PRINTOUT"); po && m) {     // the printout, as text and PDF
+                    std::string t = m->printer.text();
+                    writeFileAtomic(std::string(po) + ".txt", Bytes(t.begin(), t.end()));
+                    writeFileAtomic(std::string(po) + ".pdf", m->printer.pdf());
                 }
                 quit = true;
             }

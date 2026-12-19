@@ -18,6 +18,7 @@ class AtariST : public Machine, public Bus68k {
 public:
     // The MFP's USART (the modem port) goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: TOS 1.00, 1.02, 1.04 (192K each), in that order.
     AtariST(const uint8_t* roms, size_t romLen);
 

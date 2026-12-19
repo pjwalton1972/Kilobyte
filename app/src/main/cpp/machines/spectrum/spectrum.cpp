@@ -248,6 +248,7 @@ uint8_t Spectrum::in(uint16_t port) {
             if ((port & 0xF002) == 0x2000) return fdc.readStatus();                 // 0x2FFD
             if ((port & 0xF002) == 0x3000) return fdc.readData();                   // 0x3FFD
         }
+        if ((port & 0xF002) == 0x0000) return 0xFE;                                 // 0x0FFD: the printer isn't busy
         return 0xFF;                                                                // no floating bus
     }
     if (model == MODEL_PENTAGON) return 0xFF;
@@ -301,6 +302,12 @@ void Spectrum::out(uint16_t port, uint8_t v) {
     }
     if (!is128()) return;
     if (amstrad()) {
+        // the printer port: 0x0FFD the data, 0x1FFD bit 4 the strobe (even with the paging locked)
+        if ((port & 0xF002) == 0x0000) lptData = v;
+        if ((port & 0xF002) == 0x1000) {
+            if ((lptStrobe & 0x10) && !(v & 0x10)) printer.put(lptData);
+            lptStrobe = v;
+        }
         if ((port & 0xC002) == 0x4000 && !pagingLocked) {                          // 0x7FFD
             updateDisplay(t);
             port7ffd = v;

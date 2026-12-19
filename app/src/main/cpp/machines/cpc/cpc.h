@@ -17,6 +17,7 @@ public:
     // With the WiFi modem on, the Amstrad RS232 interface is fitted: its ROM
     // as upper ROM 1 (|TERMINAL etc.), a Z80 DART at &FADC and an 8253 at &FBDC.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     Cpc(const uint8_t* roms, size_t romLen, Model model);
 
     int width() const override { return W; }
@@ -77,6 +78,7 @@ private:
     uint8_t gaMode = 1, gaPendingMode = 1;
     bool lowerRom = true, upperRom = true;
     uint8_t ramConfig = 0, romSelect = 0;
+    uint8_t lptOut = 0;                 // the last byte on the printer port
     int gaCounter = 0, vsyncDelay = 0;
     bool irq = false;
     uint32_t inkRgb[17];

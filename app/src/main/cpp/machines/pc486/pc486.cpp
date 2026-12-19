@@ -289,6 +289,10 @@ uint8_t Pc486::in8(uint16_t port) {
     }
     if (port >= 0x388 && port <= 0x38B) return sb.opl.status();
     if (port >= 0x3F8 && port <= 0x3FF) { uint8_t v = com1.read(port & 7); irq(4, com1.irq()); return v; }
+    // LPT1, with the printer on it: not busy, selected, paper, no error
+    if (port == 0x378) return lptData;
+    if (port == 0x379) return 0xDF;
+    if (port == 0x37A) return uint8_t(lptCtrl | 0xE0);
     if (port >= 0xCFC && port <= 0xCFF) {
         if (!(pciAddr & 0x80000000u) || ((pciAddr >> 16) & 0xFF)) return 0xFF;
         int idx = pciIndex((pciAddr >> 11) & 31, (pciAddr >> 8) & 7);
@@ -371,6 +375,8 @@ void Pc486::out8(uint16_t port, uint8_t v) {
     }
     if (port >= 0x388 && port <= 0x38B) { sb.oplWrite(!(port & 1), (port >> 1) & 1, v); return; }
     if (port >= 0x3F8 && port <= 0x3FF) { com1.write(port & 7, v); irq(4, com1.irq()); return; }
+    if (port == 0x378) { lptData = v; return; }
+    if (port == 0x37A) { if ((v & 1) && !(lptCtrl & 1)) printer.put(lptData); lptCtrl = v & 0x1F; return; }   // the strobe prints
     if (port >= 0xCFC && port <= 0xCFF) {
         if (!(pciAddr & 0x80000000u) || ((pciAddr >> 16) & 0xFF)) return;
         int idx = pciIndex((pciAddr >> 11) & 31, (pciAddr >> 8) & 7);

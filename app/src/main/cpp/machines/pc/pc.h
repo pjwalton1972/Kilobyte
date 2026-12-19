@@ -295,7 +295,12 @@ private:
 
     // ---- joystick (game port)
     uint8_t joy = 0;
-    uint8_t lptData = 0, lptCtrl = 0;     // Tandy: built-in printer port (nothing attached)
+    uint8_t lptData = 0, lptCtrl = 0;     // the printer port (LPT1 at 378h)
+    // the strobe (control bit 0, inverted) prints the data as it's set
+    void lptControl(uint8_t v) { if ((v & 1) && !(lptCtrl & 1)) printer.put(lptData); lptCtrl = v & 0x1F; }
+public:
+    bool hasPrinter() const override { return true; }
+private:
     int joyTimer[4] = {};
 
     // ---- typing

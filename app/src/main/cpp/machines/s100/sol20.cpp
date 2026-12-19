@@ -40,7 +40,7 @@ uint8_t Sol20::in(uint8_t port) {
     switch (port) {
         case 0xF8: return uint8_t(0x80 | (serDav ? 0x40 : 0));          // the serial port: transmitter empty, data available
         case 0xF9: serDav = false; return serByte;
-        case 0xFA: return uint8_t(0x26 | 0x80 | (tapeDav ? 0x40 : 0) | (fa & 1));
+        case 0xFA: return uint8_t(0x22 | 0x80 | (tapeDav ? 0x40 : 0) | (fa & 1));   // (bit 2 low: the printer is ready)
         case 0xFB: tapeDav = false; return tapeByte;
         case 0xFC: fa |= 1; keyGap = CLOCK / 60; return fc;
         case 0xFD: return 0;
@@ -117,6 +117,7 @@ void Sol20::out(uint8_t port, uint8_t v) {
             helios.out(port, v, [this](uint16_t a) { return read(a); }, [this](uint16_t a, uint8_t b) { write(a, b); });
             break;
         case 0x02: termPut(v); break;
+        case 0xFD: printer.put(v); break;                                 // the parallel port, with the printer on it
     }
 }
 

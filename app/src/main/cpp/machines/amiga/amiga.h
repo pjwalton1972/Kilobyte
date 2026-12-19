@@ -20,6 +20,7 @@ class Amiga : public Machine, public Bus68k {
 public:
     // Paula's serial port goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: Kickstart 1.3 (256K), then Kickstart 2.04 (512K) and 3.1 for the A1200 (512K) if present.
     Amiga(const uint8_t* roms, size_t romLen);
 

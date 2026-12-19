@@ -37,6 +37,8 @@ public:
     void setMouse(int dx, int dy, int buttons) override { kbc.mouse(dx, dy, buttons); }
     bool hasMouse() const override { return true; }
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
+    uint8_t lptData = 0, lptCtrl = 0;        // LPT1 (378h)
     bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
     void tapePlay(bool) override {}
     bool tapePlaying() const override { return false; }

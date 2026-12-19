@@ -43,6 +43,10 @@ void kbShowOpenFileDialog(SDL_DialogFileCallback cb, void* ud, SDL_Window* win, 
 void kbShowFolder(const std::string& path) {
     SDL_OpenURL(("file://" + path).c_str());
 }
+
+void kbPrintPdf(const std::string& path, const std::string&) {
+    SDL_OpenURL(("file://" + path).c_str());
+}
 #endif
 
 #ifndef __APPLE__

@@ -896,9 +896,10 @@ uint8_t Pc::in(uint16_t port) {
         return 0xFF;
     }
     if (tandy && port == 0xA0) return tandyA0;
-    if (tandy && port == 0x378) return lptData;
-    if (tandy && port == 0x379) return 0xDF;
-    if (tandy && port == 0x37A) return uint8_t(lptCtrl | 0xE0);
+    // the printer port (the Tandy's own, a parallel card on the others), with the printer on it
+    if (port == 0x378) return lptData;
+    if (port == 0x379) return 0xDF;                                 // not busy, selected, paper, no error
+    if (port == 0x37A) return uint8_t(lptCtrl | 0xE0);
     if (port == 0x3F4) return fdcStatus();
     if (port == 0x3F5) return fdcReadData();
     if (port >= 0x3F8) return uartRead(port & 7);
@@ -985,8 +986,8 @@ void Pc::out(uint16_t port, uint8_t v) {
     }
     if (port == 0x3F2 && dbgFdc) { fprintf(stderr, "DOR %02X at %04X:%04X stack", v, cpu.sr[1], cpu.ip); for (int i = 0; i < 12; i++) fprintf(stderr, " %04X", read(cpu.linear(I8088::SS, uint16_t(cpu.r[I8088::SP] + i * 2))) | (read(cpu.linear(I8088::SS, uint16_t(cpu.r[I8088::SP] + i * 2 + 1))) << 8)); fprintf(stderr, "\n"); }
     if (tandy && port == 0xA0) { tandyA0 = v; return; }
-    if (tandy && port == 0x378) { lptData = v; return; }
-    if (tandy && port == 0x37A) { lptCtrl = v & 0x1F; return; }
+    if (port == 0x378) { lptData = v; return; }
+    if (port == 0x37A) { lptControl(v); return; }
     if (port == 0x3F2 && dbgTrace && v == 0x18 && !dbgDumped) {
         dbgDumped = true;
         uint32_t last = 0;
@@ -1695,7 +1696,7 @@ bool Pc::amsOut(uint16_t port, uint8_t v) {
         case 0x83: dma[0].page = dma[1].page = v & 0x0F; return true;
         case 0xA0: case 0xA1: return true;                            // the NMI mask (no 8087 here)
         case 0x378: lptData = v; return true;
-        case 0x37A: lptCtrl = v & 0x1F; return true;
+        case 0x37A: lptControl(v); return true;
         case 0x3D8: {
             int was = amsMode();
             cgaMode = v;

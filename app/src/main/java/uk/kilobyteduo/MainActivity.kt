@@ -1127,7 +1127,60 @@ class MainActivity : Activity() {
                 applyFastLoad()
             }
         }
+        items += printerItems()
         return items
+    }
+
+    // ---- the printer: what the computer has printed, printed for real, or saved as a PDF or text
+    private fun printerItems(): List<MenuItem> {
+        if (!emu.hasPrinter) return emptyList()
+        val pages = emu.printerPages
+        if (pages == 0) return listOf(MenuItem("Printer: nothing printed yet") { toast("Print from the computer, then come back here") })
+        val n = if (pages == 1) "1 page" else "$pages pages"
+        return listOf(
+            MenuItem("Print the printout ($n)…") { printPrintout() },
+            MenuItem("Save the printout as a PDF") { savePrintout(false) },
+            MenuItem("Save the printout as text") { savePrintout(true) },
+            MenuItem("Tear off the printout (start a new one)") { emu.printerClear(); toast("New paper in the printer") })
+    }
+
+    private fun printoutName(): String =
+        "${profile.familyName} printout " + java.text.SimpleDateFormat("yyyy-MM-dd HHmmss", java.util.Locale.UK).format(java.util.Date())
+
+    private fun savePrintout(text: Boolean) {
+        withStorageAccess {
+            try {
+                val folder = profile.familyName.replace(Regex("[^A-Za-z0-9+ -]"), "").trim()
+                val base = File(Storage.root, "$folder/Printouts")
+                val dir = if (Storage.ready() && (base.isDirectory || base.mkdirs())) base else File(filesDir, "printouts").apply { mkdirs() }
+                val f = File(dir, printoutName() + if (text) ".txt" else ".pdf")
+                if (text) f.writeText(emu.printerText()) else f.writeBytes(emu.printerPdf())
+                toast("Saved ${f.name} in $folder/Printouts")
+            } catch (e: Exception) {
+                toast("Couldn't save the printout: ${e.message}")
+            }
+        }
+    }
+
+    private fun printPrintout() {
+        val pdf = emu.printerPdf()
+        val name = printoutName()
+        val pm = getSystemService(PRINT_SERVICE) as android.print.PrintManager
+        pm.print(name, object : android.print.PrintDocumentAdapter() {
+            override fun onLayout(old: android.print.PrintAttributes?, new: android.print.PrintAttributes, cancel: android.os.CancellationSignal?,
+                                  cb: android.print.PrintDocumentAdapter.LayoutResultCallback, extras: Bundle?) {
+                if (cancel?.isCanceled == true) { cb.onLayoutCancelled(); return }
+                cb.onLayoutFinished(android.print.PrintDocumentInfo.Builder("$name.pdf")
+                    .setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true)
+            }
+            override fun onWrite(pages: Array<out android.print.PageRange>, dest: android.os.ParcelFileDescriptor,
+                                 cancel: android.os.CancellationSignal?, cb: android.print.PrintDocumentAdapter.WriteResultCallback) {
+                try {
+                    java.io.FileOutputStream(dest.fileDescriptor).use { it.write(pdf) }
+                    cb.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES))
+                } catch (e: Exception) { cb.onWriteFailed(e.message) }
+            }
+        }, android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build())
     }
 
     private fun computerItems(): List<MenuItem> {

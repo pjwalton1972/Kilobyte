@@ -52,9 +52,10 @@ uint8_t Trs80::read(uint16_t a) {
                 eiClock = false;
                 return v;
             }
-            if (a == 0x37E8) return 0x30;                  // printer: not ready
+            if (a == 0x37E8 || a == 0x37E9) return 0x30;   // the printer: ready (not busy, paper, selected, no fault)
             return 0xFF;
         }
+        if (a == 0x37E8 || a == 0x37E9) return 0x30;       // (the printer, on the expansion interface or a printer card)
         if (a < 0x3800) return 0xFF;                       // expansion interface not fitted
     }
     if (a < 0x3C00) {
@@ -67,6 +68,7 @@ uint8_t Trs80::read(uint16_t a) {
 }
 
 void Trs80::write(uint16_t a, uint8_t v) {
+    if (model != MODEL_III && (a == 0x37E8 || a == 0x37E9)) { printer.put(v); return; }
     if (model != MODEL_III && diskMode && a >= 0x37E0 && a < 0x37F0) {
         if ((a & 0xFFFC) == 0x37EC) { fdc.write(a & 3, v); fdcLines(); }
         else if (a < 0x37E4) driveSelect(v);
@@ -96,7 +98,7 @@ uint8_t Trs80::in(uint16_t port) {
     if (model == MODEL_III) {
         if ((p & 0xFC) == 0xE0) return uint8_t(~(rtcPending ? 0x04 : 0x00));     // interrupt latch
         if ((p & 0xFC) == 0xEC) { rtcPending = false; return 0xFF; }          // acknowledge the clock
-        if ((p & 0xFC) == 0xF8) return 0x30;                                  // printer: not ready
+        if ((p & 0xFC) == 0xF8) return 0x30;                                  // the printer: ready (not busy, paper, selected, no fault)
         return 0xFF;
     }
     return 0xFF;
@@ -121,6 +123,7 @@ void Trs80::out(uint16_t port, uint8_t v) {
     if (model == MODEL_III) {
         if ((p & 0xFC) == 0xE0) intMask = v;
         if ((p & 0xFC) == 0xEC) portEC = v;
+        if ((p & 0xFC) == 0xF8) printer.put(v);                                // the printer
     }
 }
 

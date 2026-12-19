@@ -77,9 +77,8 @@ public:
     uint64_t cyclesForTest() const { return cycles; }
     void typeForTest(const std::string& s) { typeQueue += s; }
     bool typingForTest() const { return !typeQueue.empty(); }
-    // A printer on the parallel port: each byte the BBC prints (none if unset,
-    // as with no printer plugged in).
-    std::function<void(uint8_t)> printer;
+    // The printer on the parallel port (user VIA port A, ACK on CA1)
+    bool hasPrinter() const override { return true; }
     // Type this in once the machine has started (a frame count from now).
     void typeLater(const std::string& s, int frames) { typeQueue += s; typeAtFrame = frameCount + uint32_t(frames); }
     const uint8_t* crtcForTest() const { return crtc; }

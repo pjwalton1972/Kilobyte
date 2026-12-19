@@ -45,7 +45,7 @@ void AtariST::powerOn() {
     line = 0; lineCycle = 0; frameCycles = 0;
     vblPending = hblPending = false;
     mfp = Mfp{};
-    mfp.inputs = 0xFF;                 // nothing pending; colour monitor (GPIP7 high)
+    mfp.inputs = 0xFE;                 // nothing pending; colour monitor (GPIP7 high); the printer not busy (GPIP0 low)
     mfpFrac = 0;
     aciaCr = 0; aciaSr = 0x02; aciaRx = 0;
     ikbdReset();
@@ -202,7 +202,11 @@ void AtariST::write8(uint32_t a, uint8_t v) {
     if (a >= 0xFF8800 && a < 0xFF8900) {
         if ((a & 3) == 0) ym.select(v);
         else if ((a & 3) == 2) {
-            if (ym.selected() == 14) ymPortA = v;
+            if (ym.selected() == 14) {
+                // port A bit 5: the printer's strobe; port B (register 15) holds the byte
+                if ((ymPortA & 0x20) && !(v & 0x20)) printer.put(ym.regs[15]);
+                ymPortA = v;
+            }
             ym.write(v);
         }
         return;

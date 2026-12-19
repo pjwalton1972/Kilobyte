@@ -118,6 +118,11 @@ object NativeMachine {
     @JvmStatic external fun nTapeImageExt(h: Long): String
     @JvmStatic external fun nSerialExchange(h: Long, toMachine: ByteArray?, enabled: Boolean, carrier: Boolean): ByteArray
     @JvmStatic external fun nHasSerialPort(h: Long): Boolean
+    @JvmStatic external fun nHasPrinter(h: Long): Boolean
+    @JvmStatic external fun nPrinterPages(h: Long): Int
+    @JvmStatic external fun nPrinterPdf(h: Long): ByteArray
+    @JvmStatic external fun nPrinterText(h: Long): ByteArray
+    @JvmStatic external fun nPrinterClear(h: Long)
     @JvmStatic external fun nDiskEject(h: Long)
     // Drives B / DF1: and on (drive 0 is the one nLoad and nDiskImage use)
     @JvmStatic external fun nFloppyDrives(h: Long): Int

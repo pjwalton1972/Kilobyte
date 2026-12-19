@@ -15,6 +15,17 @@ Menu → WiFi modem: off unless switched on. Like the serial-to-WiFi boxes for r
 
 The serial chips run at the baud rate the program sets; bytes wait for the receiver instead of being lost. Carrier detect follows the connection.
 
+## Printer
+
+The computers with a printer port have an Epson-compatible dot matrix printer on it (the FX-80 and the common ESC/P codes) with A4 paper: pica, elite, 15 cpi and condensed type, double width, bold, italic, underlining, super- and subscript, line spacing, form length, margins and tabs, and bit-image graphics at all the usual densities (8, 9 and 24 pins). Print as the computer would (`VDU2` on a BBC, `LPRINT` in most BASICs, `PRINT #8` on the CPC, `COPY CON PRN` or a program's Print in DOS).
+
+**Tapes, disks and drives → Printer** (on the desktop: **File → Printer**) shows how many pages have been printed and offers:
+- **Print**: through the device's own printing (Android's and iOS's print dialogs; on the desktop the PDF opens in your PDF viewer to print from there).
+- **Save as PDF** and **Save as Text**: into the computer's folder, under `Printouts`. The text is what was printed without the printer codes, pages separated by form feeds.
+- **Tear off**: start a new printout.
+
+The printer is on: the BBC Micro and Master (the parallel port), the Amstrad CPC, the Spectrum +2A and +3, the IBM PC, Tandy 1000, PC1512, PC1640 and 486 PC (LPT1), the MSX, the TRS-80 Model I and III, the Oric, the Atari ST, the Amiga, the Kaypro and the Sol-20 (its parallel port: `SET O=2` in SOLOS).
+
 ## Saving to disk
 
 Disks are written back to their files as they're used. On the C64, C128, VIC-20 and Plus/4, SAVE "NAME",8 now writes into the .D64 with the fast virtual drive, and with the real 1541 what the drive writes is decoded back into the .D64 (so OPEN/PRINT#, SCRATCH and the rest work too in that mode). Settings → New blank disk makes a ready-to-use disk for the C64/C128/VIC-20/Plus/4 (.D64), +3 and CPC (.DSK), BBC (.SSD), Atom, MSX, PC and Atari ST (formatted FAT), Atari 800 (DOS 2 .ATR), TI-99, and unformatted ones for the Apple II (INIT HELLO), IIGS, Mac, Amiga, Archimedes and Victor 9000 that their own software formats.

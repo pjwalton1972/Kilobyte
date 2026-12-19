@@ -88,6 +88,12 @@ class Emulator(rom: ByteArray, machineId: Int) {
     @Volatile var modem: WifiModem? = null
     private var modemIn: ByteArray? = null
     val hasSerialPort: Boolean get() = locked { NativeMachine.nHasSerialPort(handle) }
+    // The printer: pages printed so far (0: nothing), as a PDF or plain text (UTF-8)
+    val hasPrinter: Boolean get() = locked { NativeMachine.nHasPrinter(handle) }
+    val printerPages: Int get() = locked { NativeMachine.nPrinterPages(handle) }
+    fun printerPdf(): ByteArray = locked { NativeMachine.nPrinterPdf(handle) }
+    fun printerText(): String = locked { String(NativeMachine.nPrinterText(handle), Charsets.UTF_8) }
+    fun printerClear() = locked { NativeMachine.nPrinterClear(handle) }
 
     /** Swap the serial port's bytes with the modem (call with [lock] held, after a frame). */
     private fun serialExchange() {

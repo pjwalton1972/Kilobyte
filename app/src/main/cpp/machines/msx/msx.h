@@ -22,6 +22,8 @@ class Msx : public Machine, public Z80Bus {
 public:
     // An RS-232C cartridge (8251, 8253, its ROM) in slot 1 when no game is in, for the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
+    uint8_t lptData = 0, lptStrobe = 1;      // the printer port
     // roms: MSX BIOS + BASIC (32K), the Disk BASIC ROM (16K), the MSX2 BIOS +
     // BASIC (32K) and the MSX2 sub-ROM (16K).
     Msx(const uint8_t* roms, size_t romLen);

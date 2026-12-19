@@ -27,6 +27,7 @@ public:
     // The RS-232-C interface (the Model I's add-on board, the Model III's own):
     // a TR1602 UART at &E8-&EB, polled, at the rate the BR1941 is set to.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // Disks: the Model I's Expansion Interface (FD1771 at 37EC, drive select
     // at 37E0, a 40 Hz clock interrupt) or the Model III's controller (FD1793
     // at ports F0-F3, drive select at F4, NMI on INTRQ), fitted when a disk

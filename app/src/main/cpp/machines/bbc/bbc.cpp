@@ -655,7 +655,7 @@ void Bbc::sheilaWrite(uint16_t a, uint8_t v) {
             userVia.write(a & 15, v);
             // The parallel printer on port A: a byte written with the handshake
             // (register 1) is printed, and the printer's ACK comes back on CA1.
-            if ((a & 15) == 1 && printer) { printer(v); userVia.flagCA1(); }
+            if ((a & 15) == 1) { printer.put(v); userVia.flagCA1(); }
             return;
         case 0x80:
             if (on8271()) { fdc8271.write(a & 7, v); return; }
