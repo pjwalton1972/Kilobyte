@@ -26,6 +26,15 @@ Electron::Electron(const uint8_t* roms, size_t romLen) : cpu(this) {
     if (romLen >= 0x10000) { memcpy(dfsRom, roms + 0xC000, 0x4000); haveDfs = true; }
     memset(plus1Rom, 0xFF, sizeof plus1Rom);
     if (romLen >= 0x11000 && roms[0x10000 + 7] != 0xFF) { memcpy(plus1Rom, roms + 0x10000, 0x1000); havePlus1 = true; }
+    // After the Plus 1: PRES ADFS 1.13 and 1.15, then ACP's Advanced 1770 DFS 2.00 (each 16K, optional).
+    auto choice = [&](size_t off) {
+        std::vector<uint8_t> v;
+        if (romLen >= off + 0x4000 && roms[off + 7] != 0xFF) v.assign(roms + off, roms + off + 0x4000);
+        return v;
+    };
+    if (haveAdfs) adfsChoices[0].assign(adfsRom, adfsRom + 0x4000);
+    if (haveDfs) dfsChoices[0].assign(dfsRom, dfsRom + 0x4000);
+    adfsChoices[1] = choice(0x11000); adfsChoices[2] = choice(0x15000); dfsChoices[1] = choice(0x19000);
     for (int i = 0; i < 8; i++)
         colours[i] = 0xFF000000u | ((i & 1) ? 0xFF0000u : 0) | ((i & 2) ? 0x00FF00u : 0) | ((i & 4) ? 0x0000FFu : 0);
     for (auto& p : fb) p = 0xFF000000u;
@@ -434,8 +443,19 @@ bool Electron::load(const uint8_t* data, size_t len, const std::string& ext, boo
     return false;
 }
 
+void Electron::pickPlus3Roms() {
+    if (!adfsChoices[adfsPick].empty()) { memcpy(adfsRom, adfsChoices[adfsPick].data(), 0x4000); haveAdfs = true; }
+    if (!dfsChoices[dfsPick].empty()) { memcpy(dfsRom, dfsChoices[dfsPick].data(), 0x4000); haveDfs = true; }
+}
+
 void Electron::setOption(int id, int value) {
     if (id == OPT_FAST_LOAD) fastTape = value != 0;
+    if (id == OPT_ELK_ADFS && value >= 0 && value < 3 && !adfsChoices[value].empty() && value != adfsPick) {
+        adfsPick = value; pickPlus3Roms(); reset();
+    }
+    if (id == OPT_ELK_DFS && value >= 0 && value < 2 && !dfsChoices[value].empty() && value != dfsPick) {
+        dfsPick = value; pickPlus3Roms(); reset();
+    }
 }
 
 int Electron::getOption(int id) const {
@@ -443,6 +463,8 @@ int Electron::getOption(int id) const {
     switch (id) {
         case OPT_FAST_LOAD: return fastTape ? 1 : 0;
         case OPT_MODEL: return 1;
+        case OPT_ELK_ADFS: return adfsChoices[1].empty() && adfsChoices[2].empty() ? -1 : adfsPick;
+        case OPT_ELK_DFS: return dfsChoices[1].empty() ? -1 : dfsPick;
         case OPT_DISK_LOADED: return disks[0].present();
         case OPT_DISK_MODIFIED: return disks[0].dirty;
         case OPT_DRIVE_BUSY: return plus3 && fdc.busy();

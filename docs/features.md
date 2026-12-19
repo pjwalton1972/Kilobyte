@@ -49,7 +49,7 @@ The Electron has a Plus 1 fitted: its ROM in slot 12, the Centronics printer por
 
 ## Electron Plus 3
 
-Putting an Electron disc in (.ADF/.ADL for ADFS, .SSD/.DSD for DFS) plugs in a Plus 3: a WD1770 at &FCC4 (its NMIs move the bytes), ADFS in ROM 4 and Acorn's 1770 DFS in ROM 5. *ADFS or *DISC picks the filing system; reading, writing and saving go back into the file. New blank disk makes formatted ADFS and DFS discs.
+Putting an Electron disc in (.ADF/.ADL for ADFS, .SSD/.DSD for DFS) plugs in a Plus 3: a WD1770 at &FCC4 (its NMIs move the bytes), ADFS in ROM 4 and Acorn's 1770 DFS in ROM 5. *ADFS or *DISC picks the filing system; reading, writing and saving go back into the file. New blank disk makes formatted ADFS and DFS discs. The computer's options pick the Plus 3's ROMs: **Plus 3 ADFS** is Acorn's ADFS 1.00 or PRES's Advanced DFS (their ADFS) 1.13 or 1.15, and **Plus 3 DFS** is ACP's 1770 DFS 2.10 or their Advanced 1770 DFS 2.00 (with sideways RAM commands); changing one resets the Electron.
 
 ## TRS-80 disks
 

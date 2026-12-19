@@ -13461,7 +13461,7 @@ static const GenJoy atari800_joys[] = {
 static const char* const atari800_pad[] = {"fire", "key:67", "key:68", "key:33", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
 static const GenKeyName atari800_keynames[] = {{-1, nullptr}};
 
-static const char* const electron_roms[] = {"electron-os100.rom", "bbc-basic2.rom", "electron-adfs.rom", "electron-dfs.rom", "electron-plus1.rom", nullptr};
+static const char* const electron_roms[] = {"electron-os100.rom", "bbc-basic2.rom", "electron-adfs.rom", "electron-dfs.rom", "electron-plus1.rom", "electron-adfs113.rom", "electron-adfs115.rom", "electron-dfs200.rom", nullptr};
 static const char* const electron_types[] = {"adf", "adl", "dsd", "ssd", "uef", nullptr};
 static const GenModel electron_models[] = {
     {1, "Acorn Electron", "32K; UEF tapes"},

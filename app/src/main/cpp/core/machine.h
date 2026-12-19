@@ -43,6 +43,8 @@ enum MachineOption {
     OPT_FDC_8271 = 24,      // BBC Model A and B: 1 = the original Intel 8271 disc interface with Acorn's 8271 DFS (resets); -1 when it can't be
     OPT_MUSIC5000 = 25,     // BBC: 1 = Hybrid's Music 5000 synthesiser on the 1 MHz bus; -1 when it can't be (the Compact)
     OPT_VDM1 = 26,          // Altair/IMSAI: 1 = Processor Technology's VDM-1 display at CC00h, shown in place of the terminal
+    OPT_ELK_ADFS = 27,      // Electron: the Plus 3's ADFS, 0 Acorn 1.00, 1 PRES 1.13, 2 PRES 1.15 (resets); -1 when only 1.00 is here
+    OPT_ELK_DFS = 28,       // Electron: the Plus 3's DFS, 0 ACP 1770 DFS 2.10, 1 ACP Advanced 1770 DFS 2.00 (resets); -1 when only 2.10 is here
     OPT_ROM_SOCKET = 23,    // BBC: the socket (0-15) for the next sideways ROM loaded, -1 = the highest free one; a sideways RAM bank takes the ROM's image
 };
 

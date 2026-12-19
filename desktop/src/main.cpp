@@ -583,6 +583,7 @@ void App::applyOptions() {
     if (fam == "bbc") m->setOption(OPT_SECOND_PROCESSOR, settings.geti("bbcCopro", settings.geti("bbcTube", 0)));
     if (fam == "bbc") m->setOption(OPT_SIDEWAYS_RAM, settings.geti("bbcSidewaysRam", 0));
     if (fam == "altair") m->setOption(OPT_VDM1, settings.geti("altairVdm1", 0));
+    if (fam == "electron") { m->setOption(OPT_ELK_ADFS, settings.geti("elkAdfs", 0)); m->setOption(OPT_ELK_DFS, settings.geti("elkDfs", 0)); }
     if (fam == "bbc") m->setOption(OPT_FDC_8271, settings.geti("bbc8271", 0));
     if (fam == "bbc") m->setOption(OPT_MUSIC5000, settings.geti("bbcMusic5000", 0));
     if (fam == "bbc") { m->setOption(OPT_TELETEXT, settings.geti("bbcTeletext", 0)); applyTeletext(); }
@@ -2139,6 +2140,25 @@ std::vector<MenuNode> App::buildMenus() {
                     toast(!ram ? "Sideways RAM fitted: 64K in banks 4-7 (*SRLOAD with DFS 2.26)" : "Sideways RAM removed");
                 }, 0, ram));
             }
+        }
+        if (std::string(prof->family) == "electron") {
+            static const char* const ADFS[] = {"Acorn ADFS 1.00", "PRES ADFS 1.13", "PRES ADFS 1.15"};
+            static const char* const DFS[] = {"ACP 1770 DFS 2.10", "ACP Advanced 1770 DFS 2.00"};
+            auto pick = [&](const char* title, const char* key, int opt, const char* const* names, int n) {
+                if (m->getOption(opt) < 0) return;
+                int cur = m->getOption(opt);
+                std::vector<N> o;
+                for (int i = 0; i < n; i++)
+                    o.push_back(N::item(names[i], [this, key, opt, names, i] {
+                        settings.seti(key, i);
+                        writeBackDisk(true);
+                        m->setOption(opt, i);
+                        toast(std::string(names[i]) + " (reset)");
+                    }, 0, cur == i));
+                comp.push_back(N::sub(title, o));
+            };
+            pick("Plus 3 ADFS", "elkAdfs", OPT_ELK_ADFS, ADFS, 3);
+            pick("Plus 3 DFS", "elkDfs", OPT_ELK_DFS, DFS, 2);
         }
         if (std::string(prof->family) == "altair") {
             bool on = settings.geti("altairVdm1", 0);

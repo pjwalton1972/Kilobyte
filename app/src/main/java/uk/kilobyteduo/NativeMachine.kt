@@ -78,6 +78,8 @@ object NativeMachine {
     const val OPT_TELETEXT = 21          // BBC: Acorn's Teletext Adapter fitted (resets); -1 when it can't be
     const val OPT_SIDEWAYS_RAM = 22      // BBC Model A, B, B+: 64K of sideways RAM in banks 4-7 (resets); -1 on models with their own
     const val OPT_FDC_8271 = 24          // BBC Model A, B: the original 8271 disc interface with Acorn's 8271 DFS (resets); -1 when it can't be
+    const val OPT_ELK_ADFS = 27          // Electron: the Plus 3's ADFS, 0 Acorn 1.00, 1 PRES 1.13, 2 PRES 1.15 (resets); -1 when only 1.00 is here
+    const val OPT_ELK_DFS = 28           // Electron: the Plus 3's DFS, 0 ACP 2.10, 1 ACP Advanced 2.00 (resets); -1 when only 2.10 is here
     const val OPT_VDM1 = 26              // Altair/IMSAI: Processor Technology's VDM-1 display at CC00h, shown in place of the terminal
     const val OPT_MUSIC5000 = 25         // BBC: Hybrid's Music 5000 on the 1 MHz bus; -1 when it can't be
     const val OPT_ROM_SOCKET = 23        // BBC: the socket for the next sideways ROM loaded, -1 = the highest free

@@ -125,6 +125,10 @@ private:
     // busy in bit 7 of &FC72) and the ADC0844 joystick port (&FC70; bit 6 of
     // &FC72 goes low when a conversion is done, bits 4-5 are the fire buttons).
     uint8_t plus1Rom[0x1000];
+    // The Plus 3's ROMs to choose from: ADFS 1.00, PRES ADFS 1.13 and 1.15; ACP DFS 2.10 and Advanced DFS 2.00.
+    std::vector<uint8_t> adfsChoices[3], dfsChoices[2];
+    int adfsPick = 0, dfsPick = 0;
+    void pickPlus3Roms();
     bool havePlus1 = false;
     uint8_t joy = 0, adcValue = 0x80;
     int adcBusy = 0;                    // CPU cycles until the conversion ends; -1 = result read
