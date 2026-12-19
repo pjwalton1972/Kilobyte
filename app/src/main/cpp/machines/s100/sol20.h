@@ -21,6 +21,7 @@
 #include "../../core/machine.h"
 #include "../../core/i8080.h"
 #include "../../core/stateio.h"
+#include "northstar.h"
 #include <deque>
 #include <string>
 #include <vector>
@@ -59,6 +60,15 @@ public:
     void tapeRewind() override { tapePos = 0; tapeWait = 0; }
     void tapeEject() override { tape.clear(); tapeGaps.clear(); saved.clear(); tapePos = 0; tapeOn = false; }
     bool hasSerialPort() const override { return true; }
+    // North Star discs (.NSI) on its floppy controller at E800h
+    int floppyDrives() const override { return 2; }
+    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override { (void)ext; return ns.load(d, data, len, err); }
+    std::vector<uint8_t> driveImage(int d) override { return ns.image(d); }
+    bool driveLoaded(int d) const override { return ns.loaded(d); }
+    bool driveModified(int d) const override { return ns.modified(d); }
+    void driveEject(int d) override { ns.eject(d); }
+    std::vector<uint8_t> diskImage() override { return ns.image(0); }
+    void diskEject() override { ns.eject(0); }
     // What SOLOS has SAVEd (the tape UART's bytes while a motor runs), as a Solace tape
     std::vector<uint8_t> tapeImage() override;
     std::string tapeImageExt() const override { return "svt"; }
@@ -116,5 +126,6 @@ private:
 
     uint32_t fb[W * H];
     void render(uint32_t* pixels);
+    NorthStar ns{true};
     void io(StateIO& s);
 };

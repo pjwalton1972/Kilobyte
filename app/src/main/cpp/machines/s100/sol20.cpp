@@ -25,11 +25,13 @@ uint8_t Sol20::read(uint16_t a) {
     const uint8_t* monitor = rom + (model == DPMON ? 0x800 : 0);
     if (a >= 0xC000 && a < 0xC800) { shadow = false; return monitor[a - 0xC000]; }
     if (shadow && a < 0x800) return monitor[a];
+    if (ns.mapped(a)) return ns.read(a);
     return ram[a];
 }
 
 void Sol20::write(uint16_t a, uint8_t v) {
     if (a >= 0xC000 && a < 0xC800) return;
+    if (ns.mapped(a)) return;
     ram[a] = v;
 }
 
@@ -267,6 +269,15 @@ static int hexDigit(uint8_t c) {
 
 bool Sol20::load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) {
     char cmd[32];
+    if (ext == "nsi" || NorthStar::isImage(len)) {
+        if (!ns.load(0, data, len, err)) return false;
+        if (autoStart) {
+            // boot it from the controller's PROM
+            if (model == DPMON) { cpu.reset(); cpu.PC = NorthStar::BASE; shadow = false; }
+            else for (const char* p = "EX E800\r"; *p; p++) keyQueue.push_back(uint8_t(*p));
+        }
+        return true;
+    }
     if (ext == "svt" || ext == "svz" || ext == "zip") {
         bool ok;
         if (ext == "svt") ok = loadSvt(data, len, err);
@@ -466,17 +477,18 @@ void Sol20::io(StateIO& s) {
     uint64_t pos = tapePos; s.v(pos); tapePos = size_t(pos);
     s.v(tapeWait); s.v(tapeOn); s.v(tapeDav); s.v(tapeByte); s.v(serDav); s.v(serByte);
     s.bytes(saved, 1 << 22);
+    ns.io(s);
 }
 
 std::vector<uint8_t> Sol20::saveState() {
-    std::vector<uint8_t> out = {'S', 'O', 'L', '2', 2};
+    std::vector<uint8_t> out = {'S', 'O', 'L', '2', 3};
     StateIO s(out);
     io(s);
     return out;
 }
 
 bool Sol20::loadState(const uint8_t* data, size_t len) {
-    if (len < 5 || memcmp(data, "SOL2", 4) != 0 || data[4] != 2) return false;
+    if (len < 5 || memcmp(data, "SOL2", 4) != 0 || data[4] != 3) return false;
     StateIO s(data + 5, len - 5);
     io(s);
     if (!s.ok || tape.size() != tapeGaps.size()) { tapeEject(); reset(); return false; }

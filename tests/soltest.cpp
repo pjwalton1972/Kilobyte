@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// Sol-20 tests. Usage (from tests/): soltest [-dpmon] [file.svt|.hex|.ent] [frames] [type TEXT frames]... [png out.ppm]
+// Sol-20 tests. Usage (from tests/): soltest [-dpmon] [file.svt|.hex|.ent] [frames] [type TEXT frames]... [disc out.nsi] [png out.ppm]
 #include "../app/src/main/cpp/machines/s100/sol20.h"
 #include <cstdio>
 #include <cstring>
@@ -23,7 +23,8 @@ int main(int argc, char** argv) {
     if (i < argc && !strcmp(argv[i], "-dpmon")) { m->setOption(OPT_MODEL, Sol20::DPMON); i++; }
     for (; i < argc; i++) {
         std::string a = argv[i];
-        if (a == "type" && i + 2 < argc) { m->typeForTest(argv[i + 1]); run(atoi(argv[i + 2])); i += 2; }
+        if (a == "disc" && i + 1 < argc) { auto t = m->driveImage(0); FILE* f = fopen(argv[++i], "wb"); fwrite(t.data(), 1, t.size(), f); fclose(f); printf("disc: %zu bytes\n", t.size()); }
+        else if (a == "type" && i + 2 < argc) { m->typeForTest(argv[i + 1]); run(atoi(argv[i + 2])); i += 2; }
         else if (a == "svt" && i + 1 < argc) { auto t = m->tapeImage(); FILE* f = fopen(argv[++i], "wb"); fwrite(t.data(), 1, t.size(), f); fclose(f); }
         else if (a == "play") m->tapePlay(true);
         else if (a == "png" && i + 1 < argc) {

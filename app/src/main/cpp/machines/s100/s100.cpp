@@ -58,12 +58,13 @@ void S100::reset() {
 // ------------------------------------------------------------------ the bus
 
 uint8_t S100::read(uint16_t a) {
+    if (ns.mapped(a)) return ns.read(a);
     if (a >= BOOT_AT) { size_t i = a - BOOT_AT; return i < sizeof BOOT ? (i == bootSectorsAt ? bootSectors : BOOT[i]) : 0xFF; }
     return ram[a];
 }
 
 void S100::write(uint16_t a, uint8_t v) {
-    if (a >= BOOT_AT) return;          // (the boot PROM)
+    if (a >= BOOT_AT || ns.mapped(a)) return;          // (the boot PROMs)
     ram[a] = v;
 }
 
@@ -372,10 +373,15 @@ int S100::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
 }
 
 bool S100::driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) {
-    (void)ext;
     if (d < 0 || d >= DRIVES) { err = "No such drive"; return false; }
+    if (ext == "nsi" || NorthStar::isImage(len)) {
+        // a North Star disc goes in that controller's drive instead
+        driveEject(d);
+        return ns.load(d, data, len, err);
+    }
     if (!isDiscImage(len)) { err = "Not an Altair 8-inch (337,568 bytes) or minidisk (76,720 bytes) disc image"; return false; }
     if (cur == d && dirty) writeBack();
+    ns.eject(d);
     drv[d].img.assign(data, data + len);
     drv[d].modified = false;
     drv[d].track = 0; drv[d].sector = 0xFF; drv[d].byte = 0xFF;
@@ -385,6 +391,7 @@ bool S100::driveLoad(int d, const uint8_t* data, size_t len, const std::string& 
 
 std::vector<uint8_t> S100::driveImage(int d) {
     if (d < 0 || d >= DRIVES) return {};
+    if (ns.loaded(d)) return ns.image(d);
     if (cur == d && dirty) writeBack();
     drv[d].modified = false;
     return drv[d].img;
@@ -392,6 +399,7 @@ std::vector<uint8_t> S100::driveImage(int d) {
 
 void S100::driveEject(int d) {
     if (d < 0 || d >= DRIVES) return;
+    ns.eject(d);
     if (cur == d) { dirty = false; cur = DRIVES; }
     drv[d].img.clear();
     drv[d].modified = false;
@@ -461,9 +469,9 @@ bool S100::load(const uint8_t* data, size_t len, const std::string& ext, bool au
         } else if (autoStart) tapeOn = true;
         return true;
     }
-    if (ext == "dsk") {
+    if (ext == "dsk" || ext == "nsi") {
         if (!driveLoad(0, data, len, ext, err)) return false;
-        if (autoStart) { reset(); examine(BOOT_AT); running = true; }
+        if (autoStart) { reset(); examine(ns.loaded(0) ? NorthStar::BASE : BOOT_AT); running = true; }
         return true;
     }
     if (ext == "hex" || ext == "ihx") {
@@ -539,17 +547,18 @@ void S100::io(StateIO& s) {
     uint64_t tp = tapePos; s.v(tp); tapePos = size_t(tp);
     s.v(tapeWait); s.v(tapeOn); s.v(tapeRx); s.v(tapeByte);
     s.v(vdmCtl); s.v(dazAddr); s.v(dazFmt); s.v(frameCycle);
+    ns.io(s);
 }
 
 std::vector<uint8_t> S100::saveState() {
-    std::vector<uint8_t> out = {'S', '1', '0', '0', 2};
+    std::vector<uint8_t> out = {'S', '1', '0', '0', 3};
     StateIO s(out);
     io(s);
     return out;
 }
 
 bool S100::loadState(const uint8_t* data, size_t len) {
-    if (len < 5 || memcmp(data, "S100", 4) != 0 || data[4] != 2) return false;
+    if (len < 5 || memcmp(data, "S100", 4) != 0 || data[4] != 3) return false;
     StateIO s(data + 5, len - 5);
     io(s);
     if (!s.ok) { reset(); return false; }

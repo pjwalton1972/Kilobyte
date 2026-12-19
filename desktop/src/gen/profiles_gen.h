@@ -25557,9 +25557,9 @@ static const char* const pcw_pad[] = {"fire", "key:47", "key:18", "key:8", "save
 static const GenKeyName pcw_keynames[] = {{-1, nullptr}};
 
 static const char* const altair_roms[] = {nullptr};
-static const char* const altair_types[] = {"bin", "dsk", "hex", "ihx", "tap", nullptr};
+static const char* const altair_types[] = {"bin", "dsk", "hex", "ihx", "nsi", "tap", nullptr};
 static const GenModel altair_models[] = {
-    {1, "Altair 8800", "8080, 64K, front panel; terminal on an 88-2SIO, 8-inch drives on an 88-DCDD: CP/M and Altair BASIC from .DSK"},
+    {1, "Altair 8800", "8080, 64K, front panel; terminal on an 88-2SIO, 8-inch drives on an 88-DCDD: CP/M and Altair BASIC from .DSK; North Star DOS from .NSI"},
     {2, "IMSAI 8080", "8080, 64K, front panel with programmed output lights; the same terminal and Altair disc cards"},
     {0, nullptr, nullptr}};
 static const GenModelLayout altair_layouts[] = {{1, &layout104, &layout105}, {2, &layout106, &layout107}, {0, nullptr, nullptr}};
@@ -25897,9 +25897,9 @@ static const char* const altair_pad[] = {"key:13", "key:8", "key:27", "key:3", "
 static const GenKeyName altair_keynames[] = {{-1, nullptr}};
 
 static const char* const sol20_roms[] = {"sol20.rom", nullptr};
-static const char* const sol20_types[] = {"ent", "hex", "svt", "svz", nullptr};
+static const char* const sol20_types[] = {"ent", "hex", "nsi", "svt", "svz", nullptr};
 static const GenModel sol20_models[] = {
-    {1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files"},
+    {1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files, North Star DOS from disc (.NSI)"},
     {2, "Sol-20 (DPMON)", "The same Sol with the DPMON monitor"},
     {0, nullptr, nullptr}};
 static const GenModelLayout sol20_layouts[] = {{1, &layout108, nullptr}, {2, &layout108, nullptr}, {0, nullptr, nullptr}};

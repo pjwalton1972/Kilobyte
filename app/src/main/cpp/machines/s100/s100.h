@@ -33,6 +33,7 @@
 #include "../../core/machine.h"
 #include "../../core/i8080.h"
 #include "../../core/stateio.h"
+#include "northstar.h"
 #include <deque>
 #include <string>
 #include <vector>
@@ -82,8 +83,8 @@ public:
     int floppyDrives() const override { return 2; }
     bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override;
     std::vector<uint8_t> driveImage(int d) override;
-    bool driveLoaded(int d) const override { return d >= 0 && d < DRIVES && !drv[d].img.empty(); }
-    bool driveModified(int d) const override { return d >= 0 && d < DRIVES && drv[d].modified; }
+    bool driveLoaded(int d) const override { return d >= 0 && d < DRIVES && (!drv[d].img.empty() || ns.loaded(d)); }
+    bool driveModified(int d) const override { return d >= 0 && d < DRIVES && (drv[d].modified || ns.modified(d)); }
     void driveEject(int d) override;
     std::vector<uint8_t> diskImage() override { return driveImage(0); }
     void diskEject() override { driveEject(0); }
@@ -168,6 +169,7 @@ private:
         int tracks() const;
     };
     Drive drv[DRIVES];
+    NorthStar ns{false};                       // a North Star controller at E800h, for .NSI discs
     int cur = DRIVES;                  // the selected drive (DRIVES: none)
     bool sectorTrue = false;
     uint8_t secBuf[137] = {};

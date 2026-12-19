@@ -148,7 +148,7 @@ The notices for all of these are in `app/src/main/assets/licenses/NOTICES.txt`, 
 | Grundy NewBrain and COP420 details | MAME's newbrain driver and cop400 core (read for reference) | BSD-3-Clause |
 | NewBrain Datapack and MicroPage paging | Chris Despoinidis' NB-Emulator V.3 (read for reference) | BSD-3-Clause |
 | NewBrain PI box ports and paging | The NBUG PI box documentation (N.C.Bane, GFG, 1986-87) | Documentation |
-| Altair 88-DCDD disc controller behaviour | SIMH AltairZ80 (Peter Schorn; read for reference) | MIT-style |
+| Altair 88-DCDD and North Star disc controller behaviour | SIMH AltairZ80 (Peter Schorn, Howard Harte, Mike Douglas; read for reference) | MIT-style |
 | Altair and IMSAI terminal and panel fonts | Bedstead (Ben Harris) | CC0 |
 | Sol-20 hardware details and its .SVT tapes | MAME's ptcsol driver and sol_cas format (read for reference) | BSD-3-Clause |
 | Osborne 1, Osborne Executive and Kaypro II hardware details | MAME's osborne1, osbexec and kaypro drivers (read for reference) | BSD-3-Clause |

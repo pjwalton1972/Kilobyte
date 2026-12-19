@@ -33,8 +33,8 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_IMPORT = 4711
         private val SUPPORTED get() = Machines.allFileTypes
-        private val MEDIA = setOf("adl", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t", "atd", "do", "po", "woz", "atr", "cas", "img", "ima", "vfd", "flp", "st", "msa", "image", "dc42", "diskcopy", "dc", "adf", "adz", "dms", "imd", "dmk", "2mg", "2img", "hdv", "d80", "d82", "td0", "imd", "pzx", "csw", "trd", "scl", "mdv", "mdr")
-        private val WRITABLE_DISKS = setOf("adl", "dsk", "vdk", "d64", "d80", "d82", "40t", "atd", "ssd", "dsd", "do", "po", "woz", "atr", "img", "ima", "vfd", "flp", "st", "image", "dc42", "diskcopy", "dc", "adf", "imd", "2mg", "2img", "trd", "mdv", "mdr")
+        private val MEDIA = setOf("adl", "nsi", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t", "atd", "do", "po", "woz", "atr", "cas", "img", "ima", "vfd", "flp", "st", "msa", "image", "dc42", "diskcopy", "dc", "adf", "adz", "dms", "imd", "dmk", "2mg", "2img", "hdv", "d80", "d82", "td0", "imd", "pzx", "csw", "trd", "scl", "mdv", "mdr")
+        private val WRITABLE_DISKS = setOf("adl", "nsi", "dsk", "vdk", "d64", "d80", "d82", "40t", "atd", "ssd", "dsd", "do", "po", "woz", "atr", "img", "ima", "vfd", "flp", "st", "image", "dc42", "diskcopy", "dc", "adf", "imd", "2mg", "2img", "trd", "mdv", "mdr")
         private val PC_HARD_DISKS = setOf("hdd", "vhd", "hdf")
         /** File types that are tapes: computers without any have no tape button. */
         private val TAPE_TYPES = setOf("tap", "tzx", "pzx", "csw", "cdt", "cas", "uef", "atm", "p", "81", "p81", "t64")

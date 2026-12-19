@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // Altair 8800 / IMSAI 8080 tests. Usage:
-//   s100test [-imsai] [disc.dsk | prog.hex | prog.bin] [frames] [type TEXT frames]... [png out.png]
+//   s100test [-imsai] [disc.dsk | prog.hex | prog.bin] [frames] [type TEXT frames]... [disc out] [png out.png]
 //   s100test -selftest    (a made-up boot disc, and a program toggled in on the switches)
 #include "../app/src/main/cpp/machines/s100/s100.h"
 #include <cstdio>
@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
     }
     for (; i < argc; i++) {
         if (!strcmp(argv[i], "type") && i + 2 < argc) { m.typeForTest(argv[i + 1]); run(m, atoi(argv[i + 2])); i += 2; }
+        else if (!strcmp(argv[i], "disc") && i + 1 < argc) { auto t = m.driveImage(0); FILE* f = fopen(argv[++i], "wb"); fwrite(t.data(), 1, t.size(), f); fclose(f); printf("disc: %zu bytes\n", t.size()); }
         else if (!strcmp(argv[i], "png") && i + 1 < argc) { savePpm(argv[i + 1], pix.data(), S100::W, S100::H); i++; }
         else run(m, atoi(argv[i]));
     }

@@ -267,10 +267,10 @@ object AltairProfile : MachineProfile() {
     // No ROMs: the front panel starts them. The disc boot loader at FF00h is the emulator's own.
     override val roms = emptyList<String>()
     override val models = listOf(
-        ModelInfo(1, "Altair 8800", "8080, 64K, front panel; terminal on an 88-2SIO, 8-inch drives on an 88-DCDD: CP/M and Altair BASIC from .DSK"),
+        ModelInfo(1, "Altair 8800", "8080, 64K, front panel; terminal on an 88-2SIO, 8-inch drives on an 88-DCDD: CP/M and Altair BASIC from .DSK; North Star DOS from .NSI"),
         ModelInfo(2, "IMSAI 8080", "8080, 64K, front panel with programmed output lights; the same terminal and Altair disc cards"))
-    // .DSK disc images (8-inch or minidisk), Intel HEX, and binaries loaded at 0000h.
-    override val fileTypes = setOf("dsk", "tap", "hex", "ihx", "bin")
+    // .DSK disc images (8-inch or minidisk), North Star discs (.NSI), Intel HEX, and binaries loaded at 0000h.
+    override val fileTypes = setOf("dsk", "nsi", "tap", "hex", "ihx", "bin")
     override fun layoutFor(model: Int) = if (model == 2) AltairLayout.imsaiTerminal else AltairLayout.altairTerminal
     // "Classic": the front panel's switches
     override fun classicLayoutFor(model: Int) = if (model == 2) AltairLayout.imsaiPanel else AltairLayout.altairPanel
@@ -352,10 +352,11 @@ object Sol20Profile : MachineProfile() {
     // The personality modules SOLOS and DPMON (2K each), then the 6574 and 6575 character ROMs.
     override val roms = listOf("sol20.rom")
     override val models = listOf(
-        ModelInfo(1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files"),
+        ModelInfo(1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files, North Star DOS from disc (.NSI)"),
         ModelInfo(2, "Sol-20 (DPMON)", "The same Sol with the DPMON monitor"))
-    // (.svz: a ZIP of a tape and the ENT files its F lines name, as the app passes it on)
-    override val fileTypes = setOf("svt", "svz", "ent", "hex")
+    // (.svz: a ZIP of a tape and the ENT files its F lines name, as the app passes it on;
+    // .nsi: North Star discs, on its controller at E800h)
+    override val fileTypes = setOf("svt", "svz", "ent", "hex", "nsi")
     override fun layoutFor(model: Int) = Sol20Layout.layout
     override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(Sol20Layout.RETURN)
@@ -2600,6 +2601,8 @@ object Machines {
             "ldf" -> LynxProfile
             "nbt" -> NewBrainProfile
             "hex" -> if (hint === Sol20Profile) Sol20Profile else AltairProfile
+            // North Star discs: the Sol-20's usual drives, or an Altair's or IMSAI's
+            "nsi" -> if (hint === AltairProfile) AltairProfile else Sol20Profile
             "bas", "dat" -> if (hint === NewBrainProfile || NewBrainProfile.isTapeFile(data)) NewBrainProfile else null
             "tap" -> when {
                 hint === AtomProfile -> AtomProfile
