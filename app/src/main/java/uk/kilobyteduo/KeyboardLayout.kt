@@ -423,6 +423,15 @@ object Themes {
         brand = "IMSAI ", brandColor = 0xFFF2F2F2.toInt(), brandAccent = "8080 front panel",
         brandAccentColor = 0xFFFF7060.toInt(),
     )
+    // Processor Technology Sol-20: the blue case, off-white keys, grey control keys and orange MODE SELECT.
+    val SOL20 = KeyTheme(
+        case = 0xFF2F4E7E.toInt(), key = 0xFFEDEAE2.toInt(), label = 0xFF22252B.toInt(),
+        special = 0xFF8C93A0.toInt(), specialLabel = 0xFFFFFFFF.toInt(),
+        function = 0xFFD9772B.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A5852.toInt(), symbol = 0xFF5A5852.toInt(),
+        brand = "Sol", brandColor = 0xFFF2F2F2.toInt(), brandAccent = "-20",
+        brandAccentColor = 0xFFF2B36A.toInt(),
+    )
     // Grundy NewBrain: charcoal case, black keys with cream legends.
     val GRUNDY_NEWBRAIN = KeyTheme(
         case = 0xFF1E1E20.toInt(), key = 0xFF101012.toInt(), label = 0xFFEAE5D8.toInt(),
@@ -2260,6 +2269,50 @@ object AltairLayout {
     )
     val altairPanel = panel("Altair 8800 front panel", Themes.ALTAIR_PANEL)
     val imsaiPanel = panel("IMSAI 8080 front panel", Themes.IMSAI_PANEL)
+}
+
+/** Sol-20: ASCII keys (letters as capitals) and its own: codes as Sol20 in machines/s100/sol20.h. */
+object Sol20Layout {
+    const val SHIFT = 0x100
+    const val CTRL = 0x101
+    const val UPPER = 0x102
+    const val UP = 0x110
+    const val DOWN = 0x111
+    const val RIGHT = 0x112
+    const val LEFT = 0x113
+    const val MODE = 0x120
+    const val CLEAR = 0x121
+    const val HOME = 0x122
+    const val ESC = 27
+    const val TAB = 9
+    const val RETURN = 13
+    const val LINEFEED = 10
+    const val BACKSPACE = 8
+    const val DELETE = 127
+    const val SPACE = 32
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun f(label: String, code: Int, w: Float = 1f) = KeyDef(label, code, weight = w, style = KeyDef.FUNCTION)
+    private fun n(label: String, sym: String = "") = KeyDef(label, label[0].code, symbol = sym)
+
+    val layout = KeyboardLayout(
+        "Sol-20",
+        listOf(
+            listOf(f("MODE SELECT", MODE, 1.5f), s("CLEAR", CLEAR, 1.25f), s("HOME CURSOR", HOME, 1.25f), KeyDef.gap(0.5f),
+                s("←", LEFT), s("↑", UP), s("↓", DOWN), s("→", RIGHT), KeyDef.gap(0.5f), s("DEL", DELETE, 1.25f), KeyDef.gap(5f)),
+            listOf(s("ESC", ESC, 1.25f), n("1", "!"), n("2", "\""), n("3", "#"), n("4", "$"), n("5", "%"), n("6", "&"), n("7", "'"),
+                n("8", "("), n("9", ")"), n("0", "_"), n(":", "*"), n("-", "="), n("^", "~"), s("BACK SPACE", BACKSPACE, 1.75f)),
+            listOf(s("TAB", TAB, 1.5f), n("Q"), n("W"), n("E"), n("R"), n("T"), n("Y"), n("U"), n("I"), n("O"), n("P"),
+                n("@", "`"), n("[", "{"), n("]", "}"), s("LINE FEED", LINEFEED, 1.5f)),
+            listOf(s("CTRL", CTRL, 1.75f, true), n("A"), n("S"), n("D"), n("F"), n("G"), n("H"), n("J"), n("K"), n("L"),
+                n(";", "+"), n("\\", "|"), s("RETURN", RETURN, 2.25f)),
+            listOf(s("SHIFT", SHIFT, 2.25f, true), n("Z"), n("X"), n("C"), n("V"), n("B"), n("N"), n("M"),
+                n(",", "<"), n(".", ">"), n("/", "?"), s("SHIFT", SHIFT, 2.75f, true)),
+            listOf(s("UPPER CASE", UPPER, 2.25f), KeyDef("", SPACE, weight = 10.75f), KeyDef.gap(2f)),
+        ),
+        theme = Themes.SOL20,
+    )
 }
 
 /**

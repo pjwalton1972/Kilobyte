@@ -52,6 +52,7 @@ Atari ST (EmuTOS) and the QL (Minerva). Other computers need your own copies of 
 | Camputers | Lynx 48K, 96K, 128K |
 | MITS | Altair 8800, with its front panel |
 | IMSAI | IMSAI 8080, with its front panel |
+| Processor Technology | Sol-20 (SOLOS or DPMON) |
 | Grundy | NewBrain AD (alone, with the Expansion Interface Module, with the EIM and discs, with a Datapack, a MicroPage or the PI box), NewBrain A |
 
 The Android app leaves out the Lisa, Apricot, Victor 9000, Rainbow, Plexus, MAX-80 and the RM machines, which are only of interest
@@ -149,6 +150,7 @@ The notices for all of these are in `app/src/main/assets/licenses/NOTICES.txt`, 
 | NewBrain PI box ports and paging | The NBUG PI box documentation (N.C.Bane, GFG, 1986-87) | Documentation |
 | Altair 88-DCDD disc controller behaviour | SIMH AltairZ80 (Peter Schorn; read for reference) | MIT-style |
 | Altair and IMSAI terminal and panel fonts | Bedstead (Ben Harris) | CC0 |
+| Sol-20 hardware details and its .SVT tapes | MAME's ptcsol driver and sol_cas format (read for reference) | BSD-3-Clause |
 | Osborne 1, Osborne Executive and Kaypro II hardware details | MAME's osborne1, osbexec and kaypro drivers (read for reference) | BSD-3-Clause |
 | PET 6702 dongle, Lisa video PROM walk, Rainbow DC012 video, Victor 9000 floppy motor speed | MAME's mos6702, lisavideo, vtvideo and victor9k_fdc files | BSD-3-Clause |
 | DMS disk unpacking | xDMS (Andre Rodrigues de la Rocha) | Public domain |

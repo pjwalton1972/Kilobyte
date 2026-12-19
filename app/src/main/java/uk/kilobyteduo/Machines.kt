@@ -321,6 +321,64 @@ object AltairProfile : MachineProfile() {
     fun isAltairDisk(size: Int) = size in (337568 - 4096)..(337568 + 4096) || size in (76720 - 4096)..(76720 + 4096)
 }
 
+object Sol20Profile : MachineProfile() {
+    override val family = "sol20"
+    override val nativeId = NativeMachine.SOL20
+    override val familyName = "Processor Technology Sol-20"
+    // The personality modules SOLOS and DPMON (2K each), then the 6574 and 6575 character ROMs.
+    override val roms = listOf("sol20.rom")
+    override val models = listOf(
+        ModelInfo(1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files"),
+        ModelInfo(2, "Sol-20 (DPMON)", "The same Sol with the DPMON monitor"))
+    override val fileTypes = setOf("svt", "ent", "hex")
+    override fun layoutFor(model: Int) = Sol20Layout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(Sol20Layout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(Sol20Layout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(Sol20Layout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(Sol20Layout.CTRL)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(Sol20Layout.UPPER)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(Sol20Layout.ESC)
+        KeyEvent.KEYCODE_TAB -> intArrayOf(Sol20Layout.TAB)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(Sol20Layout.BACKSPACE)
+        KeyEvent.KEYCODE_FORWARD_DEL -> intArrayOf(Sol20Layout.DELETE)
+        KeyEvent.KEYCODE_MOVE_HOME -> intArrayOf(Sol20Layout.HOME)
+        KeyEvent.KEYCODE_F1 -> intArrayOf(Sol20Layout.MODE)
+        KeyEvent.KEYCODE_F2 -> intArrayOf(Sol20Layout.CLEAR)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(Sol20Layout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(Sol20Layout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(Sol20Layout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(Sol20Layout.RIGHT)
+        KeyEvent.KEYCODE_MINUS -> intArrayOf('-'.code)
+        KeyEvent.KEYCODE_EQUALS -> intArrayOf('='.code)
+        KeyEvent.KEYCODE_LEFT_BRACKET -> intArrayOf('['.code)
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> intArrayOf(']'.code)
+        KeyEvent.KEYCODE_BACKSLASH -> intArrayOf('\\'.code)
+        KeyEvent.KEYCODE_SEMICOLON -> intArrayOf(';'.code)
+        KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf('\''.code)
+        KeyEvent.KEYCODE_COMMA -> intArrayOf(','.code)
+        KeyEvent.KEYCODE_PERIOD -> intArrayOf('.'.code)
+        KeyEvent.KEYCODE_SLASH -> intArrayOf('/'.code)
+        else -> byLabel(keyCode, Sol20Layout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${Sol20Layout.RETURN}"
+        PadButton.B -> "key:${Sol20Layout.SPACE}"
+        PadButton.X -> "key:${Sol20Layout.MODE}"
+        PadButton.Y -> "key:${'Y'.code}"
+        else -> commonDefault(b)
+    }
+    // The Sol's games steer with 8, 2, 4 and 6 (the numeric pad's arrows)
+    override val joystickTypes = listOf(JoystickType.BBC_CURSOR)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+        if (bits and NativeMachine.JOY_UP != 0) add('8'.code)
+        if (bits and NativeMachine.JOY_DOWN != 0) add('2'.code)
+        if (bits and NativeMachine.JOY_LEFT != 0) add('4'.code)
+        if (bits and NativeMachine.JOY_RIGHT != 0) add('6'.code)
+        if (bits and NativeMachine.JOY_FIRE != 0) add(Sol20Layout.SPACE)
+    }
+}
+
 object Zx81Profile : MachineProfile() {
     override val family = "zx81"
     override val nativeId = NativeMachine.ZX81
@@ -2390,7 +2448,7 @@ object Machines {
         return sz == 1 && (ns == 10 || ns == 16)
     }
 
-    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile, Rm380zProfile, Rm480zProfile, NimbusProfile, Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, Pc1512Profile, Pc1640Profile, PcwProfile, AltairProfile)
+    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile, Rm380zProfile, Rm480zProfile, NimbusProfile, Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, Pc1512Profile, Pc1640Profile, PcwProfile, AltairProfile, Sol20Profile)
 
     fun forFamily(family: String): MachineProfile = all.firstOrNull { it.family == family } ?: SpectrumProfile
 
@@ -2423,6 +2481,7 @@ object Machines {
         LynxProfile -> "Camputers"
         NewBrainProfile -> "Grundy"
         AltairProfile -> if (model == 2) "IMSAI" else "MITS"
+        Sol20Profile -> "Processor Technology"
         Pc1512Profile, Pc1640Profile, PcwProfile -> "Amstrad"
         else -> "Tandy"                                  // TRS-80, CoCo
     }
@@ -2444,6 +2503,7 @@ object Machines {
         "Oric" to "Atmos, Oric-1",
         "PC compatible" to "486 PC (SVGA, Sound Blaster 16, CD-ROM)",
         "Plexus" to "P/20",
+        "Processor Technology" to "Sol-20",
         "Research Machines" to "380Z, LINK 480Z, Nimbus PC-186",
         "Pentagon" to "Pentagon 128 (Spectrum clone with TR-DOS)",
         "Sinclair" to "ZX Spectrum 16K, 48K, 128K, +2, +2A, +3, ZX81, QL",
@@ -2460,7 +2520,7 @@ object Machines {
     private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, AtariProfile, AtariStProfile,
         C64Profile, C128Profile, Vic20Profile, Plus4Profile, PetProfile, AmigaProfile, DragonProfile, PcProfile, Pc1512Profile, Pc1640Profile, PcwProfile, Pc486Profile, MsxProfile, OricProfile, SpectrumProfile, Zx81Profile, QlProfile,
         Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, Rm380zProfile, Rm480zProfile, NimbusProfile,
-        Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, AltairProfile)
+        Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, AltairProfile, Sol20Profile)
 
     /** Every computer grouped by manufacturer, alphabetically. */
     val makers: List<Maker> by lazy {
@@ -2514,6 +2574,7 @@ object Machines {
             "adl" -> if (hint === ElectronProfile) ElectronProfile else ArchimedesProfile
             "ldf" -> LynxProfile
             "nbt" -> NewBrainProfile
+            "hex" -> if (hint === Sol20Profile) Sol20Profile else AltairProfile
             "bas", "dat" -> if (hint === NewBrainProfile || NewBrainProfile.isTapeFile(data)) NewBrainProfile else null
             "tap" -> when {
                 hint === AtomProfile -> AtomProfile

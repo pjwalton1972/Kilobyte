@@ -95,6 +95,21 @@ Hardware details follow MAME's BSD-licensed camplynx driver and its tape and dis
 
 The 88-DCDD's behaviour follows SIMH's AltairZ80 (MIT-style licence), read for reference; the code is new. The terminal and panel fonts are drawn from Bedstead (CC0). No ROMs are needed. Not yet: the Altair's cassette interface and its paper tape loader, interrupts, Cromemco's Dazzler and the VDM-1.
 
+## Processor Technology Sol-20
+
+| Feature | Status |
+|---|---|
+| Hardware | The 8080 at 2.045 MHz, 48K of RAM, the 2K personality module at C000h (SOLOS, or DPMON as the second model; also seen at 0000h until the first jump into it), 1K of system RAM |
+| Video | 64 x 16 characters from CC00h through the 6574 character ROM, 7 x 9 in a 9 x 13 cell (descenders dropped as on the real board), the blinking cursor in bit 7, the scroll register (port FEh) |
+| Keyboard | ASCII and the Sol's own keys (MODE SELECT, CLEAR, HOME CURSOR, the cursor keys), UPPER CASE lock; the d-pad sends 8, 2, 4 and 6 for the games |
+| Tapes | Solace's .SVT tapes (the C, H and D lines) turned into the bytes the tape UART receives; fast loading by default. Opening a tape types XE, so the first program loads and runs |
+| Programs | ENT files (EN or ENTER, then the bytes; started at their EX address, else where they load) and Intel HEX, both started with SOLOS's EX |
+| Serial | The serial port (F8h-F9h) is the WiFi modem |
+| Sound | The speaker on the 8080's interrupt enable line, as the Sol's music software uses it |
+| Tested | SOLOS (DU), and the games Trap, Shooting Stars (Galaxy) and Chase from ENT files; Trap from a tape with XE |
+
+Hardware details follow MAME's BSD-licensed ptcsol driver and its sol_cas tape format, read for reference; the code is new. ROM: `sol20.rom` = SOLOS, DPMON, the 6574 and the 6575 (2K each); Processor Technology no longer trades, so it is in personal builds only. Not yet: saving to tape, SVT files that refer to other files (F lines), the parallel port, disc drives.
+
 ## Grundy NewBrain
 
 | Feature | Status |
