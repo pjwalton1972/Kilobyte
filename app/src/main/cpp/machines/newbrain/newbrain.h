@@ -13,6 +13,7 @@
 // read for reference; the code is new.
 #pragma once
 #include "../../core/machine.h"
+#include "../../core/swuart.h"
 #include "../../core/z80.h"
 #include "../../core/cop420.h"
 #include "../../core/z80peri.h"
@@ -41,6 +42,7 @@ public:
     static constexpr int CLOCK = 4000000;
     static constexpr int FRAME_T = CLOCK / 50;
     static constexpr int SAMPLE_RATE = 44100;
+    bool hasPrinter() const override { return true; }
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return 50.0; }
@@ -177,6 +179,10 @@ private:
 
     // interrupts
     uint8_t enrg = 0;
+    // The printer port: PO (ENRG1 bit 7, high = mark) driven bit by bit by the ROM's driver
+    SoftUart prnLine{CLOCK};
+    int64_t frameBase = 0;
+    int64_t nowT() const { return frameBase + cpu.t; }
     bool clk = false, clkint = true, copint = true;
     int clkT = 0;
     bool intLine() const { return (!clk && !clkint) || !copint || (eim() && anint && (enrg2 & 2)); }

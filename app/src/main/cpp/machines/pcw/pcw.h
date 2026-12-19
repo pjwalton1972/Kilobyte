@@ -32,6 +32,7 @@ public:
     static constexpr int FRAME_T = CLOCK / 50;
     static constexpr int SAMPLE_RATE = 44100;
 
+    bool hasPrinter() const override { return true; }
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return 50.0; }
@@ -71,6 +72,10 @@ public:
 
     // test access
     uint16_t pcForTest() const { return cpu.PC; }
+private:
+    uint16_t biosBase = 0;
+    bool listTrap();
+public:
     void typeForTest(const std::string& s) { typeQueue += s; }
     uint8_t peekBank(int bank, int off) const { return ram[(size_t(bank % banksFitted()) << 14) | (off & 0x3FFF)]; }
 

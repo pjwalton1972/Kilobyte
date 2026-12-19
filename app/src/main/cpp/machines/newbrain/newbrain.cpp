@@ -63,6 +63,7 @@ NewBrain::NewBrain(const uint8_t* roms, size_t len) : cpu(this), fcpu(&fdcBus) {
 void NewBrain::reset() {
     memset(ram, 0, sizeof ram);
     sinceReset = 0; running = false; pwrup = false;
+    prnLine.reset();
     enrg = 0; clk = false; clkint = true; copint = true; clkT = 0;
     tvp = rv = fs = w32 = ucr = l80 = false; tvl = 0;
     memset(keys, 0, sizeof keys);
@@ -221,8 +222,9 @@ uint8_t NewBrain::mainIn(uint16_t port) {
             return 0xFF;
         case 5:
             if (port & 2) {
-                // RDDK, _CTSD, TPIN, _CTSP: nothing on the serial ports
-                return uint8_t(0x5C | 0x01 | 0x02 | 0x80 | (tapeLevel() ? 0x20 : 0));
+                // RDDK, _CTSD, TPIN, _CTSP: nothing on the V24 port; the printer
+                // on its port always ready (_CTSP low)
+                return uint8_t(0x5C | 0x01 | 0x02 | (tapeLevel() ? 0x20 : 0));
             } else {
                 uint8_t v = 0x5C;
                 v |= ((enrg >> 6) & 3) == 2 ? (tapeLevel() ? 1 : 0) : 1;   // TPIN, or 1
@@ -265,6 +267,7 @@ void NewBrain::out(uint16_t port, uint8_t v) {
                 case 2: cop.busWrite(v); break;                      // to the COP: Q, and G0 low
                 case 3:                                              // ENRG1
                     enrg = v; clk = v & 1; tvp = (v >> 2) & 1;
+                    prnLine.line(v & 0x80, nowT(), [this](uint8_t b) { printer.put(b); });
                     break;
             }
             break;
@@ -462,6 +465,8 @@ int NewBrain::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
         if (clkT >= FRAME_T) { clkT -= FRAME_T; clkint = false; }
     }
     cpu.t -= FRAME_T;
+    frameBase += FRAME_T;
+    prnLine.poll(nowT(), [this](uint8_t b) { printer.put(b); });
     // once the tape has stopped inside the first file's last block, RUN it
     // (NEW LINE ends a LOAD); after each later file, NEW LINE again for the program that loaded it
     if (runAfterFile >= 0 && size_t(runAfterFile) < tapeEnds.size() && tapePos >= tapeEnds[runAfterFile] && !motor) {

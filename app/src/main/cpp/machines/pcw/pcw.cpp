@@ -20,6 +20,7 @@ constexpr int LINES = 312, VISIBLE = 256;
 Pcw::Pcw() : cpu(this), ram(0x80000) { reset(); }
 
 void Pcw::reset() {
+    biosBase = 0;
     std::fill(ram.begin(), ram.end(), 0);
     bankForce = 0xF0;
     bankReg[0] = 0x80; bankReg[1] = 0x81; bankReg[2] = 0x82; bankReg[3] = 0x83;
@@ -188,6 +189,27 @@ void Pcw::render() {
 
 // ------------------------------------------------------------------ running
 
+// The printer, for CP/M: the BIOS's LIST and LISTST entries (found from the
+// JP WBOOT at 0000h) are taken over, so what CP/M prints goes to the shared
+// printer. The 8256/8512's own printer is driven needle by needle through its
+// 8041 controller, whose program isn't here, so LocoScript can't print.
+bool Pcw::listTrap() {
+    if (read(0) == 0xC3) {
+        uint16_t w = uint16_t(read(1) | (read(2) << 8));
+        if (w >= 0xC003) biosBase = uint16_t(w - 3);
+    }
+    if (!biosBase) return false;
+    uint16_t list = uint16_t(biosBase + 0x0F), listst = uint16_t(biosBase + 0x2D);
+    if (cpu.PC != list && cpu.PC != listst) return false;
+    if (read(cpu.PC) != 0xC3) return false;
+    if (cpu.PC == list) printer.put(uint8_t(cpu.BC & 0xFF));
+    else cpu.A = 0xFF;                                  // always ready
+    cpu.PC = uint16_t(read(cpu.SP) | (read(uint16_t(cpu.SP + 1)) << 8));
+    cpu.SP = uint16_t(cpu.SP + 2);
+    cpu.t += 10;
+    return true;
+}
+
 int Pcw::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     typeStep();
     while (cpu.t < FRAME_T) {
@@ -198,7 +220,7 @@ int Pcw::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
         bool intLine = pulseT > 0 || (fdcRoute == 1 && fi);
         if (nmiHeld && fdcRoute == 0) { nmiHeld = false; cpu.nmi(); }
         else if (intLine && cpu.iff1 && !cpu.eiDelay) { pulseT = 0; cpu.interrupt(0xFF); }
-        else cpu.step();
+        else if (!(cpu.PC >= 0xC000 && listTrap())) cpu.step();
         int dt = cpu.t - t0;
         fdc.tick(dt);
         if (pulseT > 0) pulseT = std::max(0, pulseT - dt);

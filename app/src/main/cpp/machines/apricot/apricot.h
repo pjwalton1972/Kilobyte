@@ -17,6 +17,7 @@ class Apricot : public Machine, public Bus8088, public Bus8089 {
 public:
     // SIO channel A (the RS-232 port) goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // rom: the 16K boot ROM (even/odd chips interleaved)
     Apricot(const uint8_t* rom, size_t romLen);
 

@@ -89,7 +89,8 @@ uint8_t Apricot::ioRead(uint16_t port, bool cpuSide) {
             int r = (port >> 1) & 3;
             if (r == 0) return ppiA;
             if (r == 1) return ppiB;
-            if (r == 2) return uint8_t(0x05 | (displayEnable() ? 0x08 : 0) | (ppiC & 0xF0));
+            // PC0 paper out (no), PC2 fault (high: none), PC3 display enable
+            if (r == 2) return uint8_t(0x04 | (displayEnable() ? 0x08 : 0) | (ppiC & 0xF0));
             return ppiCtrl;
         }
         case 0x58: return pitRead((port >> 1) & 3);
@@ -112,6 +113,7 @@ void Apricot::out(uint16_t port, uint8_t v) {
         case 0x40: fdcWrite((port >> 1) & 3, v); break;
         case 0x48: {
             int r = (port >> 1) & 3;
+            uint8_t c0 = ppiC;
             if (r == 0) ppiA = v;
             else if (r == 1) {
                 ppiB = v;
@@ -125,6 +127,9 @@ void Apricot::out(uint16_t port, uint8_t v) {
                     if (v & 1) ppiC |= uint8_t(1 << b); else ppiC &= uint8_t(~(1 << b));
                 }
             }
+            // The Centronics port: data on port A, a byte printed as PC4 (STROBE, as the BIOS pulses it)
+            // goes low; BUSY and ACK come back on the SIO's DCD B and CTS B (ready).
+            if ((c0 & 0x10) && !(ppiC & 0x10)) printer.put(ppiA);
             break;
         }
         case 0x50: psgWrite(v); break;

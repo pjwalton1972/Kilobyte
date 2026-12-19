@@ -138,7 +138,7 @@ uint8_t Max80::ioRead(int off) {
             sioPtr[ch] = 0;
             return r;
         }
-        case 0x7E8: return 0xF0;                 // no printer
+        case 0x7E8: return 0x30;                 // printer: bits 7-4 BUSY, OUT OF PAPER, SELECTED, FAULT (high = none): ready
         case 0x7EC: return uint8_t(~fdcRead(off & 3));
         case 0x7F0: return 0xFF;                 // SASI data: nothing attached
         case 0x7F4:
@@ -167,6 +167,7 @@ void Max80::ioWrite(int off, uint8_t v) {
             } else sioPtr[ch] = v & 7;
             break;
         }
+        case 0x7E8: printer.put(v); break;     // the parallel printer port
         case 0x7EC: fdcWrite(off & 3, uint8_t(~v)); break;
         case 0x7F8: {   // the beep, to the fourth tick after the write
             // With drive A empty the boot ROM beeps on and on for a disk:

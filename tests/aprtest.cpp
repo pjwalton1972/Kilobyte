@@ -24,6 +24,7 @@ int main(int argc, char** argv) {
         else if (cmd == "key") { int k = atoi(argv[++i]); m.setKey(k, true); runN(atoi(argv[++i])); m.setKey(k, false); runN(2); }
         else if (cmd == "lcd") { auto t = m.keyboardDisplay(); printf("[%s]\n[%s]\n", t.substr(0, 40).c_str(), t.substr(40).c_str()); }
         else if (cmd == "text") printf("%s", m.screenText().c_str());
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (cmd == "regs") { auto& c = m.cpuForTest(); printf("CS:IP=%04X:%04X AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X\n", c.sr[1], c.ip, c.r[0], c.r[3], c.r[1], c.r[2], c.r[4]); }
         else if (cmd == "peek") { int a = strtol(argv[++i], 0, 0); for (int q = 0; q < 16; q++) printf("%02X ", m.peek(a + q)); printf("\n"); }
         else if (cmd == "frames") { int n = atoi(argv[++i]); for (int f = 0; f < n; f++) { m.runFrame(px, au, 4096); auto& c = m.cpuForTest(); printf("%d %04X:%04X SP=%04X\n", f, c.sr[1], c.ip, c.r[4]); } }

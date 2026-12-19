@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// Grundy NewBrain test harness: nbtest [run N] [type TEXT] [key K] [shot out.ppm] [regs] [state]
+// Grundy NewBrain test harness: nbtest [run N] [type TEXT] [key K] [shot out.ppm] [regs] [state] [prn]
 #include "../app/src/main/cpp/machines/newbrain/newbrain.h"
 #include <cmath>
 #include <cstdio>
@@ -45,6 +45,7 @@ int main(int argc, char** argv) {
         else if (cmd == "key") { int k = atoi(argv[++i]); m.setKey(k, true); runN(5); m.setKey(k, false); runN(5); }
         else if (cmd == "savetape") { auto t = m.tapeImage(); FILE* o = fopen(argv[++i], "wb"); fwrite(t.data(), 1, t.size(), o); fclose(o); printf("tape image %zu bytes\n", t.size()); }
         else if (cmd == "tinfo") printf("%s\n", m.tapeInfo().c_str());
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (cmd == "regs") printf("PC=%04X VFD [%s]\n", m.pcForTest(), m.vfdText().c_str());
         else if (cmd == "shot") {
             FILE* o = fopen(argv[++i], "wb"); fprintf(o, "P6 %d %d 255\n", NewBrain::W, NewBrain::H);

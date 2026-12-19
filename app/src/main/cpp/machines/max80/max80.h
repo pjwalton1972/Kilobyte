@@ -5,7 +5,8 @@
 // keyboard matrix, devices, 2K of video RAM and 2K of programmable font RAM),
 // an HD46505 CRTC giving 80 x 24 text in 8 x 9 cells, an MB8876 floppy
 // controller with 5.25- and 8-inch drive connectors (disks as .IMD images),
-// a 61 Hz tick interrupt, an MSM5832 clock chip and a beeper.
+// a 61 Hz tick interrupt, an MSM5832 clock chip, a beeper and a Centronics
+// printer port.
 //
 // The device logic follows Fletto's MIT-licensed lobo_max80 emulator
 // (github.com/fletto2/lobo_max80), read from Lobo's boot ROM source, BIOS,
@@ -20,6 +21,7 @@ class Max80 : public Machine, public Z80Bus {
 public:
     // The SIO's channel A (serial port A) goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // rom: the 512-byte boot ROM (E12).
     Max80(const uint8_t* rom, size_t romLen);
 
