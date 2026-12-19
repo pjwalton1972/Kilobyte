@@ -22,6 +22,7 @@
 #include "../../core/i8080.h"
 #include "../../core/stateio.h"
 #include "northstar.h"
+#include "helios.h"
 #include <deque>
 #include <string>
 #include <vector>
@@ -60,15 +61,16 @@ public:
     void tapeRewind() override { tapePos = 0; tapeWait = 0; }
     void tapeEject() override { tape.clear(); tapeGaps.clear(); saved.clear(); tapePos = 0; tapeOn = false; }
     bool hasSerialPort() const override { return true; }
-    // North Star discs (.NSI) on its floppy controller at E800h
+    // Two drives: North Star discs (.NSI) on its controller at E800h, or Helios
+    // discs (.SVH, or Catweasel .RAW captures) on the Helios II at F0h-F7h
     int floppyDrives() const override { return 2; }
-    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override { (void)ext; return ns.load(d, data, len, err); }
-    std::vector<uint8_t> driveImage(int d) override { return ns.image(d); }
-    bool driveLoaded(int d) const override { return ns.loaded(d); }
-    bool driveModified(int d) const override { return ns.modified(d); }
-    void driveEject(int d) override { ns.eject(d); }
-    std::vector<uint8_t> diskImage() override { return ns.image(0); }
-    void diskEject() override { ns.eject(0); }
+    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override;
+    std::vector<uint8_t> driveImage(int d) override { return helios.loaded(d) ? helios.image(d) : ns.image(d); }
+    bool driveLoaded(int d) const override { return ns.loaded(d) || helios.loaded(d); }
+    bool driveModified(int d) const override { return ns.modified(d) || helios.modified(d); }
+    void driveEject(int d) override { ns.eject(d); helios.eject(d); }
+    std::vector<uint8_t> diskImage() override { return driveImage(0); }
+    void diskEject() override { driveEject(0); }
     // What SOLOS has SAVEd (the tape UART's bytes while a motor runs), as a Solace tape
     std::vector<uint8_t> tapeImage() override;
     std::string tapeImageExt() const override { return "svt"; }
@@ -127,6 +129,7 @@ private:
     uint32_t fb[W * H];
     void render(uint32_t* pixels);
     NorthStar ns{true};
+    Helios helios;
     // the Horizon-style port's terminal (see termPut)
     bool termOn = false;
     int tRow = 0, tCol = 0, tEsc = 0;

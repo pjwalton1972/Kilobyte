@@ -151,6 +151,7 @@ The notices for all of these are in `app/src/main/assets/licenses/NOTICES.txt`, 
 | Altair 88-DCDD and North Star disc controller behaviour | SIMH AltairZ80 (Peter Schorn, Howard Harte, Mike Douglas; read for reference) | MIT-style |
 | Altair and IMSAI terminal and panel fonts | Bedstead (Ben Harris) | CC0 |
 | Sol-20 hardware details and its .SVT tapes | MAME's ptcsol driver and sol_cas format (read for reference) | BSD-3-Clause |
+| Helios II disc formats (.SVH, Catweasel .RAW) and controller behaviour | Jim Battle's Virtual Helios utilities (read for reference) | GPL-2.0-or-later |
 | Osborne 1, Osborne Executive and Kaypro II hardware details | MAME's osborne1, osbexec and kaypro drivers (read for reference) | BSD-3-Clause |
 | PET 6702 dongle, Lisa video PROM walk, Rainbow DC012 video, Victor 9000 floppy motor speed | MAME's mos6702, lisavideo, vtvideo and victor9k_fdc files | BSD-3-Clause |
 | DMS disk unpacking | xDMS (Andre Rodrigues de la Rocha) | Public domain |

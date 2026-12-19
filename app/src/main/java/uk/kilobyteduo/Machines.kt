@@ -352,11 +352,21 @@ object Sol20Profile : MachineProfile() {
     // The personality modules SOLOS and DPMON (2K each), then the 6574 and 6575 character ROMs.
     override val roms = listOf("sol20.rom")
     override val models = listOf(
-        ModelInfo(1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files, North Star DOS from disc (.NSI)"),
+        ModelInfo(1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files, North Star DOS and CP/M (.NSI) and PTDOS on the Helios (.SVH) from disc"),
         ModelInfo(2, "Sol-20 (DPMON)", "The same Sol with the DPMON monitor"))
     // (.svz: a ZIP of a tape and the ENT files its F lines name, as the app passes it on;
-    // .nsi: North Star discs, on its controller at E800h)
-    override val fileTypes = setOf("svt", "svz", "ent", "hex", "nsi")
+    // .nsi: North Star discs, on its controller at E800h; .svh and .raw: Helios discs,
+    // Solace's and Catweasel captures)
+    override val fileTypes = setOf("svt", "svz", "ent", "hex", "nsi", "svh", "raw")
+    /** A Catweasel capture of a Helios disc: "HELIOS raw" after any comment lines. */
+    fun isHeliosRaw(d: ByteArray): Boolean {
+        var i = 0
+        while (i < d.size && i < 4096) {
+            if (d[i] == '#'.code.toByte()) { while (i < d.size && d[i] != '\n'.code.toByte()) i++; i++; continue }
+            return d.size - i >= 10 && String(d, i, 10, Charsets.ISO_8859_1) == "HELIOS raw"
+        }
+        return false
+    }
     override fun layoutFor(model: Int) = Sol20Layout.layout
     override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(Sol20Layout.RETURN)
@@ -2603,6 +2613,8 @@ object Machines {
             "hex" -> if (hint === Sol20Profile) Sol20Profile else AltairProfile
             // North Star discs: the Sol-20's usual drives, or an Altair's or IMSAI's
             "nsi" -> if (hint === AltairProfile) AltairProfile else Sol20Profile
+            "svh" -> Sol20Profile
+            "raw" -> if (Sol20Profile.isHeliosRaw(data)) Sol20Profile else null
             "bas", "dat" -> if (hint === NewBrainProfile || NewBrainProfile.isTapeFile(data)) NewBrainProfile else null
             "tap" -> when {
                 hint === AtomProfile -> AtomProfile

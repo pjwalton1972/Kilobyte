@@ -25897,9 +25897,9 @@ static const char* const altair_pad[] = {"key:13", "key:8", "key:27", "key:3", "
 static const GenKeyName altair_keynames[] = {{-1, nullptr}};
 
 static const char* const sol20_roms[] = {"sol20.rom", nullptr};
-static const char* const sol20_types[] = {"ent", "hex", "nsi", "svt", "svz", nullptr};
+static const char* const sol20_types[] = {"ent", "hex", "nsi", "raw", "svh", "svt", "svz", nullptr};
 static const GenModel sol20_models[] = {
-    {1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files, North Star DOS from disc (.NSI)"},
+    {1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files, North Star DOS and CP/M (.NSI) and PTDOS on the Helios (.SVH) from disc"},
     {2, "Sol-20 (DPMON)", "The same Sol with the DPMON monitor"},
     {0, nullptr, nullptr}};
 static const GenModelLayout sol20_layouts[] = {{1, &layout108, nullptr}, {2, &layout108, nullptr}, {0, nullptr, nullptr}};

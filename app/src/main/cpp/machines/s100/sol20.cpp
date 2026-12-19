@@ -45,6 +45,7 @@ uint8_t Sol20::in(uint8_t port) {
         case 0xFC: fa |= 1; keyGap = CLOCK / 60; return fc;
         case 0xFD: return 0;
         case 0xFF: return 0xFF;                                         // the sense switches, all off
+        case 0xF0: return helios.in(port);                              // the Helios II's status
         // a North Star Horizon's first serial port (an 8251), for CP/M discs set up for the
         // Horizon: the keyboard in, the screen out (bit 0 may send, bit 1 received, bit 7 DSR)
         case 0x02: if (!(fa & 1)) { fa |= 1; keyGap = CLOCK / 60; return fc; } return 0;
@@ -52,6 +53,17 @@ uint8_t Sol20::in(uint8_t port) {
         case 0x05: return 0x85;                                         // (its second port: nothing comes)
     }
     return 0xFF;
+}
+
+bool Sol20::driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) {
+    if (ext == "svh" || ext == "raw" || Helios::isImage(data, len)) {
+        if (!helios.load(d, data, len, err)) return false;
+        ns.eject(d);
+        return true;
+    }
+    if (!ns.load(d, data, len, err)) return false;
+    helios.eject(d);
+    return true;
 }
 
 // The Horizon-style port's output: a terminal (the ADM-3A's codes) drawn straight into
@@ -101,6 +113,9 @@ void Sol20::out(uint8_t port, uint8_t v) {
         case 0xFB: if ((fa & 0xC0) && saved.size() < (1u << 22)) saved.push_back(v); break;   // recording
         case 0xFA: fa = uint8_t((fa & 1) | (v & 0xF0)); break;           // bits 7, 6: the cassette motors
         case 0xFE: fe = v; break;
+        case 0xF1: case 0xF3: case 0xF4: case 0xF5: case 0xF6: case 0xF7:   // the Helios II (its DMA reaches all memory but the ROM)
+            helios.out(port, v, [this](uint16_t a) { return read(a); }, [this](uint16_t a, uint8_t b) { write(a, b); });
+            break;
         case 0x02: termPut(v); break;
     }
 }
@@ -317,8 +332,20 @@ static int hexDigit(uint8_t c) {
 
 bool Sol20::load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) {
     char cmd[32];
+    if (ext == "svh" || Helios::isImage(data, len)) {
+        if (!driveLoad(0, data, len, ext, err)) return false;
+        if (autoStart) {
+            // boot PTDOS as the Helios's bootstrap does: track 0's first block to 0000h, started at 0004h
+            auto b = helios.bootBlock();
+            if (b.size() < 8) { err = "This Helios disc has no boot block (it isn't a PTDOS system disc)"; return true; }
+            for (size_t i = 0; i < b.size() && i < 0x8000; i++) ram[i] = b[i];
+            if (model == DPMON) { cpu.reset(); cpu.PC = 0x0004; shadow = false; }
+            else for (const char* p = "EX 4\r"; *p; p++) keyQueue.push_back(uint8_t(*p));
+        }
+        return true;
+    }
     if (ext == "nsi" || NorthStar::isImage(len)) {
-        if (!ns.load(0, data, len, err)) return false;
+        if (!driveLoad(0, data, len, ext, err)) return false;
         if (autoStart) {
             // boot it from the controller's PROM
             if (model == DPMON) { cpu.reset(); cpu.PC = NorthStar::BASE; shadow = false; }
@@ -526,19 +553,20 @@ void Sol20::io(StateIO& s) {
     s.v(tapeWait); s.v(tapeOn); s.v(tapeDav); s.v(tapeByte); s.v(serDav); s.v(serByte);
     s.bytes(saved, 1 << 22);
     ns.io(s);
+    helios.io(s);
     s.v(termOn); s.v(tRow); s.v(tCol); s.v(tEsc);
     tRow = std::clamp(tRow, 0, ROWS - 1); tCol = std::clamp(tCol, 0, COLS);
 }
 
 std::vector<uint8_t> Sol20::saveState() {
-    std::vector<uint8_t> out = {'S', 'O', 'L', '2', 3};
+    std::vector<uint8_t> out = {'S', 'O', 'L', '2', 4};
     StateIO s(out);
     io(s);
     return out;
 }
 
 bool Sol20::loadState(const uint8_t* data, size_t len) {
-    if (len < 5 || memcmp(data, "SOL2", 4) != 0 || data[4] != 3) return false;
+    if (len < 5 || memcmp(data, "SOL2", 4) != 0 || data[4] != 4) return false;
     StateIO s(data + 5, len - 5);
     io(s);
     if (!s.ok || tape.size() != tapeGaps.size()) { tapeEject(); reset(); return false; }
