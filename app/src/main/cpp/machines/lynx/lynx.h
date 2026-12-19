@@ -41,7 +41,8 @@ public:
     // Keys: line (0-9) x 8 + bit, as the keyboard is read at port (line << 8) | 80h.
     enum : int { KEY_SHIFT = 0 * 8 + 7, KEY_ESC = 0 * 8 + 6, KEY_CTRL = 2 * 8 + 6, KEY_RETURN = 9 * 8 + 3, KEY_SPACE = 4 * 8 + 3 };
     void setKey(int key, bool down) override;
-    void setJoystick(uint8_t) override {}
+    void setJoystick(uint8_t bits) override { joy = bits; }
+    bool hasPrinter() const override { return model != 48; }   // the 96K and 128K ROMs drive the Centronics port
     bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
     void tapePlay(bool play) override { tapeOn = play; }
     bool tapePlaying() const override { return tapeOn; }
@@ -86,6 +87,7 @@ private:
     // banking: each 8K slot's page (0-7 a ROM page, 8 and up an 8K RAM page),
     // and which banks the writes go to
     int rdPage[8] = {};
+    uint8_t joy = 0;
     uint8_t bankData = 0, wbyte = 0, port58 = 0, port80 = 0;
     void bank48(uint8_t v);
     void bank128(uint8_t v);

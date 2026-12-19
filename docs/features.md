@@ -25,7 +25,7 @@ The computers with a printer port have an Epson-compatible dot matrix printer on
 - **Tear off**: start a new printout.
 
 The printer is on:
-- the parallel ports of the BBC Micro and Master, the Atom, the Nimbus, the Amstrad CPC, the Spectrum +2A and +3, the IBM PC, Tandy 1000, PC1512, PC1640 and 486 PC (LPT1), the MSX, the TRS-80 Model I and III, the Dragon (`PRINT #-2`), the Oric, the Atari ST, the Amiga, the Kaypro, the Electron's Plus 1 (`VDU2`), the Apricot PC and Xi (`PRN` in MS-DOS), the MAX-80 (`(P)` in LDOS, `PPRT` in CP/M 3) and the Sol-20 (`SET O=2` in SOLOS);
+- the parallel ports of the BBC Micro and Master, the Atom, the Nimbus, the Amstrad CPC, the Spectrum +2A and +3, the IBM PC, Tandy 1000, PC1512, PC1640 and 486 PC (LPT1), the MSX, the TRS-80 Model I and III, the Dragon (`PRINT #-2`), the Oric, the Atari ST, the Amiga, the Kaypro, the Electron's Plus 1 (`VDU2`), the Apricot PC and Xi (`PRN` in MS-DOS), the MAX-80 (`(P)` in LDOS, `PPRT` in CP/M 3), the Victor 9000 (the `PARALLEL` device in MS-DOS; `CLST` in AUTOEXEC.BAT says which port PRN is), the Lynx 96K and 128K (`LPRINT`, `LLIST`) and the Sol-20 (`SET O=2` in SOLOS);
 - the Apple II's slot 1, on a printer card of Kilobyte's own (`PR#1`; what's printed shows on the screen too);
 - the IEEE-488 bus of the PET and CBM as device 4, a printer on the bus beside the disk drive (`OPEN 4,4` and `PRINT#4`, `CMD 4`; secondary address 7 for lower case);
 - the serial bus of the Commodore 64, 128, VIC-20, 16 and Plus/4 as device 4 (`OPEN 4,4` and `PRINT#4` or `CMD 4`), with the Commodore KERNAL (not the free Open ROMs); secondary address 7 prints in lower case;
@@ -48,6 +48,10 @@ Putting a disk in (.VDK or .DSK) plugs in the disk system: DragonDOS 1.0 on the 
 ## Electron Plus 1
 
 The Electron has a Plus 1 fitted: its ROM in slot 12, the Centronics printer port (`VDU2`, see Printer) and the analogue joystick port. With the Analogue joystick type picked, the joystick is read by `ADVAL1` (left and right), `ADVAL2` (up and down) and `ADVAL0` (fire), as on the BBC.
+
+## Lynx joysticks
+
+The Lynx's joystick ports read the controller: `INP(&7A)` is joystick 1 (`INP(&7B)` joystick 2), with up, down, left, right and fire in bits 0, 1, 2, 3 and 5, low when pressed.
 
 ## Electron Plus 3
 

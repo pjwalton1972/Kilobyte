@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// Camputers Lynx test harness: lynxtest [model 48/96/128] [disk A.dsk] [diskb B.dsk] [run N] [type TEXT] [key K] [shot out.ppm] [regs]
+// Camputers Lynx test harness: lynxtest [model 48/96/128] [disk A.dsk] [diskb B.dsk] [run N] [type TEXT] [key K] [shot out.ppm] [regs] [prn] [joy BITS]
 #include "../app/src/main/cpp/machines/lynx/lynx.h"
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +33,8 @@ int main(int argc, char** argv) {
         else if (cmd == "dump") { int a = strtol(argv[++i], 0, 16), n = strtol(argv[++i], 0, 16); FILE* o = fopen("/tmp/osbt/dump.bin", "wb"); for (int k = 0; k < n; k++) fputc(m.read(uint16_t(a + k)), o); fclose(o); }
         else if (cmd == "hist") { int n = atoi(argv[++i]); std::map<int,int> h; for (int f = 0; f < n; f++) { m.runFrame(px, au, 4096); h[m.pcForTest() & 0xFFF0]++; } for (auto& e : h) printf("%04X %d\n", e.first, e.second); }
         else if (cmd == "regs") printf("PC=%04X\n", m.pcForTest());
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
+        else if (cmd == "joy") m.setJoystick(uint8_t(atoi(argv[++i])));
         else if (cmd == "shot") {
             FILE* o = fopen(argv[++i], "wb"); fprintf(o, "P6 %d %d 255\n", Lynx::W, Lynx::H);
             for (int k = 0; k < Lynx::W * Lynx::H; k++) { uint32_t p = px[k]; fputc((p >> 16) & 255, o); fputc((p >> 8) & 255, o); fputc(p & 255, o); }

@@ -131,6 +131,14 @@ uint8_t Lynx::in(uint16_t port) {
     }
     if (p == 0x82 && is128()) return uint8_t(0xFB | (tapeLevel() ? 4 : 0));
     if (p == 0x86) return 0;
+    // The joystick ports (7Ah, 7Bh): up, down, left, right and fire (bit 5), low when pressed
+    if ((p & 0x7E) == 0x7A) {
+        uint8_t j = (p & 1) ? 0 : joy;
+        return uint8_t(0xFF & ~(((j & JOY_UP) ? 1 : 0) | ((j & JOY_DOWN) ? 2 : 0) | ((j & JOY_LEFT) ? 4 : 0) |
+                                ((j & JOY_RIGHT) ? 8 : 0) | ((j & JOY_FIRE) ? 0x20 : 0)));
+    }
+    // The Centronics port's status (7Ch): bit 0 BUSY (high: ready), 1 PE (high: paper), 2 SEL
+    if ((p & 0x7F) == 0x7C) return 0xFF;
     if (p == 0x87) return crtcSel >= 12 && crtcSel < 18 ? crtc[crtcSel] : 0;
     return 0xFF;
 }
@@ -148,6 +156,7 @@ void Lynx::out(uint16_t port, uint8_t v) {
         return;
     }
     if (!is128() && (p & 0x7F) == 0x7F) { bank48(v); return; }
+    if ((p & 0x7F) == 0x7E) { printer.put(v); return; }                  // the Centronics port's data
     switch (p) {
         case 0x80: port80 = v; if (!is128()) rebank(); break;
         case 0x82: if (is128()) bank128(v); break;

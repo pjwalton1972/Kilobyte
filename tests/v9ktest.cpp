@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// v9ktest: file F | run N | type TEXT | key K N | png F | regs | peek A | state | dsk F
+// v9ktest: file F | run N | type TEXT | key K N | png F | regs | peek A | state | dsk F | prn
 #include "../app/src/main/cpp/machines/victor9k/victor9k.h"
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +23,7 @@ int main(int argc, char** argv) {
         else if (cmd == "type") { std::string s = argv[++i]; for (auto& c : s) if (c == '|') c = '\r';  runN(int(s.size()) * 8 + 40); }
         else if (cmd == "key") { int k = atoi(argv[++i]); m.setKey(k, true); runN(atoi(argv[++i])); m.setKey(k, false); runN(2); }
         else if (cmd == "regs") printf("CS:IP=%04X:%04X\n", m.cpuForTest().sr[1], m.cpuForTest().ip);
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (cmd == "peek") { int a = strtol(argv[++i], 0, 0); for (int q = 0; q < 16; q++) printf("%02X ", m.peek(a + q)); printf("\n"); }
         else if (cmd == "state") { auto s = m.saveState(); printf("state %zu, reload %d\n", s.size(), m.loadState(s.data(), s.size())); }
         else if (cmd == "dsk") { auto d = m.diskImage(); FILE* o = fopen(argv[++i], "wb"); fwrite(d.data(), 1, d.size(), o); fclose(o); printf("modified %d\n", m.getOption(OPT_DISK_MODIFIED)); }

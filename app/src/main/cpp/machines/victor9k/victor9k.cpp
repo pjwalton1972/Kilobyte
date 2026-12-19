@@ -97,6 +97,7 @@ void Victor9k::reset() {
     for (auto& p : pit) p = PitCh();
     memset(crtc, 0, sizeof crtc);
     for (Via6522* v : {&via1, &via2, &via3, &via4, &via5, &via6}) v->reset();
+    via1.inB = 0xDF;                     // the printer: not busy (PB5), ACK and SELECT high
     kbCpu->reset();
     scp->reset();
     scpReset = true;
@@ -275,7 +276,15 @@ void Victor9k::write(uint32_t a, uint8_t v) {
         case 0xE0020: pitWrite(a & 3, v); return;
         case 0xE0040: mpscWrite(a & 3, v); return;
         case 0xE8000: if (a & 1) { if (crtcSel < 18) crtc[crtcSel] = v; } else crtcSel = v & 31; return;
-        case 0xE8020: via1.write(a & 15, v); return;
+        case 0xE8020: {
+            // The parallel printer port: data on port A, STROBE on PB0; a byte
+            // printed as STROBE goes low, then ACK (CA1) for the next.
+            auto pb0 = [this] { return ((via1.orb & via1.ddrb) | ~via1.ddrb) & 1; };
+            int before = pb0();
+            via1.write(a & 15, v);
+            if (before && !pb0()) { printer.put(uint8_t((via1.ora & via1.ddra) | ~via1.ddra)); via1.flagCA1(); updateIrqs(); }
+            return;
+        }
         case 0xE8040:
             via2.write(a & 15, v);
             kbackctl = ((via2.orb & via2.ddrb) | ~via2.ddrb) & 2;

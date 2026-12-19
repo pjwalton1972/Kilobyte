@@ -20,6 +20,7 @@ class Victor9k : public Machine, public Bus8088 {
 public:
     // The 7201's channel A (serial port A) goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: BIOS (8K), floppy GCR ROM (2K), SCP 8048 ROM (1K), keyboard 8021 ROM (1K)
     Victor9k(const uint8_t* roms, size_t romLen);
 
