@@ -17,6 +17,7 @@ class Rainbow : public Machine, public Bus8088 {
 public:
     // The communications port (7201 channel A) goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: boot ROM 23-022E5 (16K), language ROM 23-020E5 (16K), characters 23-037E3 (4K),
     // then the Set-Up settings (256 nibbles of NVRAM) for 256K and for 896K
     Rainbow(const uint8_t* roms, size_t len);

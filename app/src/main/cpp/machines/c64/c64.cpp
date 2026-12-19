@@ -735,6 +735,7 @@ int C64::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     while (!frameDone) {
         if (cpu.PC == 0xFFD5 && (c128Mode ? ((mmuCr >> 4) & 3) == 0 : (portBits() & 2) != 0) && !driveActive() && trapLoad()) continue;
         if (cpu.PC == 0xFFD8 && (c128Mode ? ((mmuCr >> 4) & 3) == 0 : (portBits() & 2) != 0) && !driveActive() && trapSave()) continue;
+        if (cpu.PC >= 0xED0C && cpu.PC <= 0xEDFE && !c128Mode && (portBits() & 2) && printerTrap()) continue;
         int stepCycles = cpu.step();
         if (serial.enabled) {
             swift.tick(stepCycles);
@@ -942,6 +943,52 @@ bool C64::findFile(int device, const std::vector<uint8_t>& patIn, std::vector<ui
     for (auto& f : files) {
         if ((f.type & 7) != 2 || f.data.size() < 2) continue;
         if (pat.empty() || matchName(f.name, pat)) { out = f.data; return true; }
+    }
+    return false;
+}
+
+// The printer as device 4 on the serial bus (an MPS-801-style printer): the
+// KERNAL's LISTEN, SECOND, CIOUT and UNLSN for it are caught, and what's sent
+// turned from PETSCII into ASCII (secondary address 7: the lower case set).
+bool C64::printerTrap() {
+    const uint8_t* k = kernal - 0xE000;
+    auto rts = [&]() {
+        uint16_t lo = ram[0x100 | uint8_t(cpu.S + 1)], hi = ram[0x100 | uint8_t(cpu.S + 2)];
+        cpu.S += 2;
+        cpu.PC = uint16_t(((hi << 8) | lo) + 1);
+        cpu.P &= ~M6502::FC;
+        ram[0x90] = 0;                                   // (the status: all well)
+    };
+    switch (cpu.PC) {
+        case 0xED0C:                                     // LISTEN, A = the device
+            if (k[0xED0C] != 0x09 || k[0xED0D] != 0x20) return false;   // (only the Commodore KERNAL)
+            if ((cpu.A & 0x1F) != 4) { prnListening = false; return false; }
+            prnListening = true; prnSecondary = 0;
+            rts();
+            return true;
+        case 0xEDB9:                                     // SECOND: the secondary address
+            if (!prnListening || k[0xEDB9] != 0x85) return false;
+            prnSecondary = cpu.A & 0x0F;
+            rts();
+            return true;
+        case 0xEDDD: {                                   // CIOUT: a byte
+            if (!prnListening || k[0xEDDD] != 0x24) return false;
+            uint8_t c = cpu.A;
+            bool lower = prnSecondary == 7;
+            if (c == 0x0D) { printer.put(0x0D); printer.put(0x0A); }
+            else if (c == 0x0A || c == 0x0C) printer.put(c);
+            else if (c >= 0x41 && c <= 0x5A) printer.put(lower ? uint8_t(c + 0x20) : c);
+            else if (c >= 0xC1 && c <= 0xDA) printer.put(uint8_t(c - 0x80));
+            else if (c >= 0x20 && c < 0x41) printer.put(c);
+            else if (c >= 0x5B && c <= 0x5F) printer.put(c == 0x5C ? '#' : c == 0x5E ? '^' : c == 0x5F ? '<' : c);
+            rts();
+            return true;
+        }
+        case 0xEDFE:                                     // UNLSN
+            if (!prnListening || k[0xEDFE] != 0xA9) return false;
+            prnListening = false;
+            rts();
+            return true;
     }
     return false;
 }

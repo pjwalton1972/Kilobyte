@@ -75,6 +75,7 @@ void Atom::powerOn() {
 void Atom::reset() {
     cpu.reset();
     via.reset();
+    via.inA = 0x7F;                        // PA7: the printer not busy
     ppiA = 0; ppiC = 0;
     fdcStatus = 0; fdcResult = 0; fdcParamCount = fdcParamNeed = 0; fdcXferLeft = 0; fdcDoneTimer = 0;
     fdcWriting = fdcFormatting = false;
@@ -169,7 +170,11 @@ void Atom::write(uint16_t a, uint8_t v) {
         }
         return;
     }
-    if (a >= 0xB800 && a < 0xBC00) via.write(a & 15, v);
+    if (a >= 0xB800 && a < 0xBC00) {
+        via.write(a & 15, v);
+        // the printer: port A's byte (PA0-PA6), strobed by CA2 as it's written; ACK back on CA1
+        if ((a & 15) == 1) { printer.put(uint8_t(v & 0x7F)); via.flagCA1(); }
+    }
     if (econetStation && a >= 0xB400 && a < 0xB800 && !(a & 4)) adlc.write(a & 3, v);
 }
 

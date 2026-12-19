@@ -38,6 +38,7 @@ public:
 
     // The Dragon 64's built-in 6551 (&FF04), or a CoCo RS-232 Pak (&FF68) when no cartridge is in.
     bool hasSerialPort() const override { return coco || have64; }
+    bool hasPrinter() const override { return !coco; }
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return double(clockHz()) / frameCycles(); }

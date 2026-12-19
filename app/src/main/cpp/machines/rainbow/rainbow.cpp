@@ -526,7 +526,7 @@ void Rainbow::mpscTick(int cyc) {
             else kbLoop.push_back(c.txByte);
         } else if (i == 0) {
             serial.send(c.txByte);
-        }
+        } else printer.put(c.txByte);                  // the printer port: a serial printer
         updateCommIrq();
     }
 }

@@ -282,8 +282,16 @@ uint8_t Apple2::floatingBus() {
     return main[a];
 }
 
+// Slot 1: a parallel printer card of our own. Its firmware (PR#1) sends each
+// character to C090 and shows it on the screen too.
+static const uint8_t PRINTER_ROM[8] = {
+    0x8D, 0x90, 0xC0,               // STA $C090 : the printer
+    0x4C, 0xF0, 0xFD,               // JMP $FDF0 : and the screen (COUT1)
+    0x00, 0x00};
+
 uint8_t Apple2::io(uint16_t a, bool isWrite, uint8_t v) {
     uint8_t lo = a & 0xFF;
+    if (lo == 0x90) { if (isWrite) printer.put(uint8_t(v & 0x7F)); return 0; }   // slot 1: the printer
     if (lo < 0x10) {
         if (isWrite && isIIe()) {
             switch (lo) {
@@ -378,6 +386,7 @@ uint8_t Apple2::memRead(uint16_t a) {
     if (a < 0xD000) {
         if (a == 0xCFFF) c8Ssc = false;
         if (!isIIe()) {
+            if (a >= 0xC100 && a < 0xC200) return (a & 0xFF) < sizeof PRINTER_ROM ? PRINTER_ROM[a & 0xFF] : 0;
             if (a >= 0xC600 && a < 0xC700) return diskPresent() ? diskRom[a & 0xFF] : floatingBus();
             if (a >= 0xC700 && a < 0xC800 && hd.present()) return hdRom[a & 0xFF];
             if (sscOn() && a >= 0xC200 && a < 0xC300) { c8Ssc = true; return sscRom[0x700 + (a & 0xFF)]; }
@@ -389,6 +398,7 @@ uint8_t Apple2::memRead(uint16_t a) {
         if (a < 0xC800) {
             int slot = (a >> 8) & 7;
             if (slot == 3 && !slotc3rom) { intc8rom = true; return r[a - 0xC000]; }
+            if (slot == 1) return (a & 0xFF) < sizeof PRINTER_ROM ? PRINTER_ROM[a & 0xFF] : 0;
             if (slot == 6) return diskPresent() ? diskRom[a & 0xFF] : floatingBus();
             if (slot == 7 && hd.present()) return hdRom[a & 0xFF];
             if (slot == 2 && sscOn()) { c8Ssc = true; return sscRom[0x700 + (a & 0xFF)]; }

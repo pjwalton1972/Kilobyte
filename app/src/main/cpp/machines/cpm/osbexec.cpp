@@ -38,6 +38,8 @@ void OsborneExec::reset() {
     cpu.reset();
     pia0 = Pia6821(); pia1 = Pia6821();
     sio.reset();
+    // the printer port is the SIO's channel B (a serial printer)
+    sio.send = [this](int ch, uint8_t b) { if (ch == 1) printer.put(b); };
     porta = 0xC0;                     // the ROM and the video RAM in
     portb = 0;
     tempAttr = 0;

@@ -120,8 +120,9 @@ void Ql::write8(uint32_t a, uint8_t v) {
             if ((tcr & 0x18) == 0x10) {             // Microdrive: a byte pair at a time
                 if (txCount < 2) txBuf[txCount++] = v;
                 if (txCount == 2) status |= 0x02;
-            } else {                                // serial: to the WiFi modem
-                serial.send(v);
+            } else {                                // serial: SER1 to the WiFi modem (or the printer while it's off), SER2 to the printer
+                if ((tcr & 0x18) == 0x00 && serial.enabled) serial.send(v);
+                else printer.put(v);
                 status |= 0x02;
                 int baud = 19200 >> (tcr & 7);
                 txBusy = CPU_CLOCK / baud * 11;

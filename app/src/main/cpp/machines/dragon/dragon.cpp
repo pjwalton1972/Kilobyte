@@ -46,6 +46,7 @@ void Dragon::powerOn() {
     memset(ram, 0, sizeof ram);
     pia0 = Pia6821();
     pia1 = Pia6821();
+    if (!coco) pia1.inB = 0xFE;           // PB0: the printer not busy
     acia.setup(&serial, clockHz());
     acia.reset();
     fdc.reset(); dskCtrl = 0; nmiLast = false; fdc.drive = nullptr;
@@ -120,8 +121,11 @@ void Dragon::write(uint16_t a, uint8_t v) {
             return;
         }
         if (a < 0xFF40) {
+            uint8_t was = pia1.outA();
             pia1.write(a & 3, v); cpu.firqLine = pia1.irq();
             recordDac();
+            // the Dragon's printer: PIA1 PA1 rising strobes PIA0 port B's byte into it
+            if (!coco && (pia1.outA() & 0x02) && !(was & 0x02)) printer.put(pia0.outB());
             return;
         }
         if (dosOn()) {

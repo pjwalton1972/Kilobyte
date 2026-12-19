@@ -32,8 +32,8 @@ public:
     void setKey(int key, bool down) override;
     // The 128K models' RS232 port (AY port A) goes to the WiFi modem.
     bool hasSerialPort() const override { return is128() && model != MODEL_PENTAGON; }
-    // the +2A and +3's printer port
-    bool hasPrinter() const override { return amstrad(); }
+    // the 128's RS232 port (with the modem off) and the +2A and +3's printer port
+    bool hasPrinter() const override { return is128() && model != MODEL_PENTAGON; }
     uint8_t lptData = 0, lptStrobe = 0;
     void setJoystick(uint8_t bits) override { kempston = bits & 0x1F; }
     // Kempston mouse.

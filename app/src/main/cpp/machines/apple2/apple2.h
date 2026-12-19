@@ -18,6 +18,7 @@
 class Apple2 : public Machine, public Bus6502 {
 public:
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: ][ (12K), ][+ (12K), //e (16K), enhanced //e (16K), Disk II boot ROM (256),
     // ][ character ROM (2K), //e character ROM (4K), optionally the //c ROM (16K).
     Apple2(const uint8_t* roms, size_t romLen);

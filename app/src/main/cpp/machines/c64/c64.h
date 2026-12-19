@@ -19,6 +19,7 @@
 class C64 : public Machine, public Bus6502 {
 public:
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: BASIC (8K), KERNAL (8K), CHARGEN (4K), optionally the 1541 DOS ROM (16K).
     // As a C128 (c128 = true): C64 BASIC (8K), C64 KERNAL (8K), CHARGEN (8K: the C64 set,
     // then the C128 set), C128 BASIC low and high (16K each), C128 KERNAL (16K).
@@ -212,6 +213,9 @@ private:
     std::vector<uint8_t> d64;
     std::vector<VFile> vfiles;       // from .T64 / .PRG (device 1 and 8)
     bool trapLoad();
+    bool printerTrap();
+    bool prnListening = false;
+    int prnSecondary = 0;
     bool trapSave();
     bool d64Dirty = false, d64Writable = false;    // SAVEd to; loaded as a .D64 (so it can go back)
     bool findFile(int device, const std::vector<uint8_t>& pattern, std::vector<uint8_t>& out);

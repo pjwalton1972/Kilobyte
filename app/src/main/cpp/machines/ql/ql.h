@@ -29,6 +29,7 @@ public:
 
     // SER1/SER2 go to the WiFi modem: out through the ZX8302, in through the IPC.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return double(CPU_CLOCK) / FRAME_CYCLES; }

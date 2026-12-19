@@ -29,6 +29,7 @@ public:
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return double(CLOCK) / (256 * 260); }
+    bool hasPrinter() const override { return true; }
     double pixelAspect() const override { return 0.5; }
     void reset() override;
     int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;

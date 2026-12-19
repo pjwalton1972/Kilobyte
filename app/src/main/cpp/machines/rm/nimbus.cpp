@@ -214,7 +214,13 @@ void Nimbus::out(uint16_t port, uint8_t v) {
         fdc.write((port - 0x408) >> 1, v);
         return;
     }
-    if (port >= 0x480 && port <= 0x49E) { via.write((port - 0x480) >> 1, v); return; }
+    if (port >= 0x480 && port <= 0x49E) {
+        int r = (port - 0x480) >> 1;
+        via.write(r, v);
+        // the parallel printer, as on the BBC: port A's byte, strobed by CA2 as it's written; ACK on CA1
+        if (r == 1) { printer.put(v); via.flagCA1(); }
+        return;
+    }
 }
 
 bool Nimbus::in16(uint16_t port, uint16_t& v) {

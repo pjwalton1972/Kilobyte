@@ -234,7 +234,7 @@ uint8_t Spectrum::in(uint16_t port) {
     }
     if (is128() && (port & 0xC002) == 0xC000) {
         // AY port A: with the WiFi modem on, DTR (bit 6) says ready and bit 7 is the received data.
-        if (ay.selected() == 14 && serial.enabled) { rsIf1 = false; return uint8_t((ay.read() & 0x3F) | (rsRxLine() ? 0x80 : 0)); }
+        if (ay.selected() == 14 && (serial.enabled || model != MODEL_PENTAGON)) { rsIf1 = false; return uint8_t((ay.read() & 0x3F) | (rsRxLine() ? 0x80 : 0)); }
         return ay.read();
     }
     if ((port & 0xFF) == 0x1F) return kempston;
@@ -333,7 +333,7 @@ void Spectrum::out(uint16_t port, uint8_t v) {
     if ((port & 0xC002) == 0xC000) ay.select(v);           // 0xFFFD register select
     else if ((port & 0xC002) == 0x8000) {                  // 0xBFFD register write
         audioAdvance(t);
-        if (ay.selected() == 14 && serial.enabled) { rsIf1 = false; rsTxWrite((v & 0x08) != 0, t); }
+        if (ay.selected() == 14 && (serial.enabled || model != MODEL_PENTAGON)) { rsIf1 = false; rsTxWrite((v & 0x08) != 0, t); }
         ay.write(v);
     }
 }
@@ -406,7 +406,12 @@ void Spectrum::rsTxAdvance(int64_t now) {
         int64_t at = rsTxStart + int64_t(rsTxBit) * bitT + bitT / 2;
         if (at > now) break;
         if (rsTxBit >= 1 && rsTxBit <= 8 && rsTxLevel) rsTxByte |= uint8_t(1 << (rsTxBit - 1));
-        if (rsTxBit == 9) { if (rsTxLevel) serial.send(rsTxByte); rsTxBit = -1; break; }
+        if (rsTxBit == 9) {
+            // (with the modem off, the 128's RS232 port has the printer on it: LPRINT and LLIST)
+            if (rsTxLevel) { if (serial.enabled) serial.send(rsTxByte); else if (!rsIf1) printer.put(rsTxByte); }
+            rsTxBit = -1;
+            break;
+        }
         rsTxBit++;
     }
 }

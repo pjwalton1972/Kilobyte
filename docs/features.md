@@ -24,7 +24,11 @@ The computers with a printer port have an Epson-compatible dot matrix printer on
 - **Save as PDF** and **Save as Text**: into the computer's folder, under `Printouts`. The text is what was printed without the printer codes, pages separated by form feeds.
 - **Tear off**: start a new printout.
 
-The printer is on: the BBC Micro and Master (the parallel port), the Amstrad CPC, the Spectrum +2A and +3, the IBM PC, Tandy 1000, PC1512, PC1640 and 486 PC (LPT1), the MSX, the TRS-80 Model I and III, the Oric, the Atari ST, the Amiga, the Kaypro and the Sol-20 (its parallel port: `SET O=2` in SOLOS).
+The printer is on:
+- the parallel ports of the BBC Micro and Master, the Atom, the Nimbus, the Amstrad CPC, the Spectrum +2A and +3, the IBM PC, Tandy 1000, PC1512, PC1640 and 486 PC (LPT1), the MSX, the TRS-80 Model I and III, the Dragon (`PRINT #-2`), the Oric, the Atari ST, the Amiga, the Kaypro and the Sol-20 (`SET O=2` in SOLOS);
+- the Apple II's slot 1, on a printer card of Kilobyte's own (`PR#1`; what's printed shows on the screen too);
+- the Commodore 64's serial bus as device 4 (`OPEN 4,4` and `PRINT#4` or `CMD 4`), with the Commodore KERNAL (not the free Open ROMs); secondary address 7 prints in lower case;
+- the serial printer ports of the Spectrum 128 and +2 (while the WiFi modem is off: `LPRINT`), the QL (SER2, and SER1 while the modem is off), the Rainbow and the Osborne Executive.
 
 ## Saving to disk
 
