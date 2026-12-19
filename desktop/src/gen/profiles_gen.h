@@ -25215,7 +25215,7 @@ static const GenJoy pc1640_joys[] = {
 static const char* const pc1640_pad[] = {"fire", "key:28", "key:1", "key:56", "save", "load", "none", "ff", "none", "none", "menu", "kbd"};
 static const GenKeyName pc1640_keynames[] = {{-1, nullptr}};
 
-static const char* const pcw_roms[] = {nullptr};
+static const char* const pcw_roms[] = {"pcw-printer.rom", nullptr};
 static const char* const pcw_types[] = {"dsk", "imd", "td0", nullptr};
 static const GenModel pcw_models[] = {
     {8256, "PCW8256", "Z80, 256K, one 180K 3\" drive"},

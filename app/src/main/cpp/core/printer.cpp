@@ -19,6 +19,7 @@ void Printer::reset() {
 void Printer::clear() {
     pages.clear(); cur = Page(); plain.clear();
     y = 0; x = leftMargin;
+    needleTop = needleY;                     // a needle printer's new paper starts where the head is
 }
 
 double Printer::charW() const {
@@ -75,6 +76,13 @@ void Printer::printChar(uint8_t c) {
     else cur.runs.push_back({x, y, w, size, font, raise, under, std::string(1, char(ch))});
     plain += ch == 0xA3 ? std::string("\xC2\xA3") : std::string(1, char(ch));
     x += w;
+}
+
+void Printer::needle(double px, double py, double w, double h) {
+    while (py - needleTop >= formLen()) { cur.fed = true; newPage(); needleTop += formLen(); }
+    cur.fed = true;
+    needleY = py;
+    dot(px, py - needleTop, w, h);
 }
 
 void Printer::rasterRow(const uint8_t* dots, int n, double width) {

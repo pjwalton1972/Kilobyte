@@ -65,7 +65,7 @@ Machine* createMachine(int id, const std::vector<uint8_t>& r) {
         case MACHINE_TRS80: m = new Trs80(r.data(), r.size()); break;
         case MACHINE_PC: m = new Pc(r.data(), r.size()); break;
         case MACHINE_PC1512: m = new Pc(r.data(), r.size(), 1512); break;
-        case MACHINE_PCW: m = new Pcw(); break;
+        case MACHINE_PCW: m = new Pcw(r.data(), r.size()); break;
         case MACHINE_LYNX: m = new Lynx(r.data(), r.size()); break;
         case MACHINE_NEWBRAIN: m = new NewBrain(r.data(), r.size()); break;
         case MACHINE_ALTAIR: m = new S100(); break;

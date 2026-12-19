@@ -119,8 +119,9 @@ object PcwProfile : MachineProfile() {
     override val family = "pcw"
     override val nativeId = NativeMachine.PCW
     override val familyName = "Amstrad PCW"
-    // No ROM: the start-up loader the printer controller feeds the Z80 is done by the emulator.
-    override val roms = emptyList<String>()
+    // No boot ROM: the start-up loader the printer controller feeds the Z80 is done by the
+    // emulator. The printer controller's own program (optional) runs the 8256/8512's printer.
+    override val roms = listOf("pcw-printer.rom")
     override val models = listOf(
         ModelInfo(8256, "PCW8256", "Z80, 256K, one 180K 3\" drive"),
         ModelInfo(8512, "PCW8512", "Z80, 512K, a 180K drive A and a 720K drive B"),

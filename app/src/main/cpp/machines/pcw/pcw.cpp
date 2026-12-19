@@ -17,10 +17,37 @@ constexpr int PULSE_T = Pcw::CLOCK / 10000;         // its INT pulse, 100 us
 constexpr int LINES = 312, VISIBLE = 256;
 }
 
-Pcw::Pcw() : cpu(this), ram(0x80000) { reset(); }
+Pcw::Pcw(const uint8_t* rom, size_t romLen) : cpu(this), ram(0x80000) {
+    if (rom && romLen >= sizeof prnRom && std::any_of(rom, rom + sizeof prnRom, [](uint8_t b) { return b != 0 && b != 0xFF; })) {
+        memcpy(prnRom, rom, sizeof prnRom);
+        prn = std::make_unique<Mcs48>(prnRom, int(sizeof prnRom), 64);
+        prn->upi = true;
+        prn->p1Out = [this](uint8_t v) { prnPins = uint16_t((prnPins & 0x100) | v); };
+        prn->p1In = [this] { return uint8_t(prnPins); };
+        prn->p2Out = [this](uint8_t v) { prnP2Write(v); };
+        prn->p2In = [] { return uint8_t(0xFF); };                                          // the bail bar in (bit 7)
+        prn->t0In = [this] { return headPos > 0; };
+        prn->t1In = [] { return true; };                                                    // paper in (F0)
+    }
+    reset();
+}
 
 void Pcw::reset() {
     biosBase = 0;
+    if (prn) {
+        prn->reset();
+        prnAcc = 0; prnP2 = prnP2Prev = 0xFF; prnShift = prnShiftOut = 0; prnPins = 0x1FF;
+        headPhase = feedPhase = 0;
+        // At power on the controller feeds the Z80 its start-up code a byte at a
+        // time; that start is done here directly, so take its bytes off it
+        // until it goes quiet and waits for the computer.
+        int quiet = 0, got = 0;
+        for (int c = 0; c < 2000000 && quiet < 50000; ) {
+            int n = prn->step(); c += n;
+            if (prn->hostRead(true) & 1) { prn->hostRead(false); got++; quiet = 0; }
+            else if (got) quiet += n;
+        }
+    }
     std::fill(ram.begin(), ram.end(), 0);
     bankForce = 0xF0;
     bankReg[0] = 0x80; bankReg[1] = 0x81; bankReg[2] = 0x82; bankReg[3] = 0x83;
@@ -119,8 +146,10 @@ uint8_t Pcw::in(uint16_t port) {
         }
         // the 8256/8512's printer controller: no errors, idle, no printer;
         // the 9512's parallel port: no printer busy
-        case 0xFC: return model == 9512 ? 0x00 : 0xF8;
-        case 0xFD: return model == 9512 ? 0xDF : 0x40;
+        case 0xFC: case 0xFD:
+            if (prn && model != 9512) return prn->hostRead(p & 1);
+            if (p == 0xFC) return model == 9512 ? 0x00 : 0xF8;
+            return model == 9512 ? 0xDF : 0x40;
         case 0x9F: {                      // a Kempston joystick
             uint8_t v = 0;
             if (joy & JOY_RIGHT) v |= 1;
@@ -139,6 +168,7 @@ uint8_t Pcw::in(uint16_t port) {
 void Pcw::out(uint16_t port, uint8_t v) {
     uint8_t p = port & 0xFF;
     if (p < 0x80) { if (p & 1) fdc.writeData(v); return; }
+    if ((p == 0xFC || p == 0xFD) && prn && model != 9512) { prn->hostWrite(p & 1, v); return; }
     switch (p) {
         case 0xF0: case 0xF1: case 0xF2: case 0xF3: bankReg[p & 3] = v; mapBlock(p & 3); break;
         case 0xF4: bankForce = v; for (int b = 0; b < 4; b++) mapBlock(b); break;
@@ -210,6 +240,58 @@ bool Pcw::listTrap() {
     return true;
 }
 
+// ------------------------------------------------------------------ the printer
+
+static const uint8_t HALF_STEP[4] = {0x01, 0x02, 0x04, 0x08}, FULL_STEP[4] = {0x03, 0x06, 0x0C, 0x09};
+constexpr double PRN_MCU_PER_T = 11000000.0 / 15 / Pcw::CLOCK;      // 8041 cycles a Z80 T-state
+// points: a head step is 1/60 inch (CP/M's draft text is 6 steps a character, 10 to the inch), a
+// paper step 1/432 inch (72 to a 1/6 inch line); the needles are 1/72 inch apart
+constexpr double HEAD_STEP = 72.0 / 60, FEED_STEP = 72.0 / 432, PIN_PITCH = 72.0 / 72;
+
+void Pcw::prnRun(int zt) {
+    prnAcc += zt * PRN_MCU_PER_T;
+    while (prnAcc >= 1) prnAcc -= prn->step();
+}
+
+// P2: bit 0 the ninth needle (low fires), 1 the shift register's clock, 2 its
+// data, 3 its strobe (the outputs to the motors), 4 the head motor on (low),
+// 5 the paper motor on (low), 6 high while the needles are set up: they
+// strike as it falls.
+void Pcw::prnP2Write(uint8_t v) {
+    if (!(prnP2Prev & 2) && (v & 2)) prnShift = uint8_t((prnShift << 1) | ((v >> 2) & 1));   // clock a bit in
+    if (!(prnP2Prev & 8) && (v & 8)) {                                                     // strobe: new phases
+        uint8_t old = prnShiftOut;
+        prnShiftOut = prnShift;
+        if (!(v & 0x10) && ((old ^ prnShiftOut) & 0xF0)) prnStep(true);
+        if (!(v & 0x20) && ((old ^ prnShiftOut) & 0x0F)) prnStep(false);
+    }
+    prnPins = uint16_t((prnPins & 0xFF) | ((v & 1) << 8));
+    if ((prnP2Prev & 0x40) && !(v & 0x40)) prnFire();
+    prnP2Prev = prnP2 = v;
+}
+
+void Pcw::prnStep(bool head) {
+    uint8_t ph = head ? (prnShiftOut >> 4) & 15 : prnShiftOut & 15;
+    int& st = head ? headPhase : feedPhase;
+    int d = 0;
+    for (int k = 0; k < 4; k++) {
+        if (ph == FULL_STEP[k] || ph == HALF_STEP[k]) {
+            int diff = (k - st) & 3;
+            d = diff == 1 ? 1 : diff == 3 ? -1 : 0;
+            st = k;
+            break;
+        }
+    }
+    if (head) headPos = std::clamp(headPos + d, 0, 4000);
+    else if (d) { feedPos -= d; printer.paperFeed(); }          // the paper motor turns backwards to feed
+}
+
+void Pcw::prnFire() {
+    // 9 needles a column, the top pin in bit 0
+    for (int n = 0; n < 9; n++)
+        if (!(prnPins & (1 << n))) printer.needle(headPos * HEAD_STEP, feedPos * FEED_STEP + n * PIN_PITCH, PIN_PITCH, PIN_PITCH);
+}
+
 int Pcw::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     typeStep();
     while (cpu.t < FRAME_T) {
@@ -220,9 +302,10 @@ int Pcw::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
         bool intLine = pulseT > 0 || (fdcRoute == 1 && fi);
         if (nmiHeld && fdcRoute == 0) { nmiHeld = false; cpu.nmi(); }
         else if (intLine && cpu.iff1 && !cpu.eiDelay) { pulseT = 0; cpu.interrupt(0xFF); }
-        else if (!(cpu.PC >= 0xC000 && listTrap())) cpu.step();
+        else if (!((!prn || model == 9512) && cpu.PC >= 0xC000 && listTrap())) cpu.step();
         int dt = cpu.t - t0;
         fdc.tick(dt);
+        if (prn && model != 9512) prnRun(dt);
         if (pulseT > 0) pulseT = std::max(0, pulseT - dt);
         timerT -= dt;
         kbdT -= dt;

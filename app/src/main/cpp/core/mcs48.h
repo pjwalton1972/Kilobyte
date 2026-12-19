@@ -26,6 +26,18 @@ public:
     int step();
     void setInt(bool low) { intLine = low; }                 // true = /INT asserted
 
+    // UPI-41 (8041/8042): the slave interface to a host computer, with its
+    // data bus buffers in and out, the IBF/OBF flags and a status register.
+    // Opcodes 02 22 86 90 D6 E5 F5 become OUT DBB,A / IN A,DBB / JOBF /
+    // MOV STS,A / JNIBF / EN DMA / EN FLAGS, and the interrupt is IBF.
+    bool upi = false;
+    uint8_t hostRead(bool a0) {
+        if (a0) return uint8_t((sts & 0xF0) | (f1 ? 8 : 0) | ((psw & 0x20) ? 4 : 0) | (ibf ? 2 : 0) | (obf ? 1 : 0));
+        obf = false;
+        return dbbOut;
+    }
+    void hostWrite(bool a0, uint8_t v) { dbbIn = v; ibf = true; ibfIrq = true; f1 = a0; }
+
     uint8_t A = 0, psw = 0x08, p1 = 0xFF, p2 = 0xFF, bus = 0xFF, timer = 0;
     uint16_t pc = 0;
     uint8_t ram[128] = {};
@@ -42,6 +54,8 @@ private:
     bool intEnable = false, tintEnable = false, inIrq = false, intLine = false, timerOvf = false;
     bool afterRetr = false;          // one instruction runs after RETR before the next interrupt
     bool lastT1 = false;
+    uint8_t dbbIn = 0, dbbOut = 0, sts = 0;
+    bool ibf = false, obf = false, ibfIrq = false;
     int prescale = 0;
 
     uint8_t fetch() { uint8_t v = rom[pc & romMask]; pc = uint16_t((pc & 0x800) | ((pc + 1) & 0x7FF)); return v; }

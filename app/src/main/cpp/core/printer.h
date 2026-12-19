@@ -23,6 +23,10 @@ public:
     // A raster printer's row of dots (the ZX Printer's 256): n dots across the
     // given width in points, each a square; the paper then moves up one dot.
     void rasterRow(const uint8_t* dots, int n, double width);
+    // A needle printer driven dot by dot: a dot at x (points from the left
+    // margin) and y (points down the paper since it went in), w x h points.
+    void needle(double x, double y, double w, double h);
+    void paperFeed() { cur.fed = true; }
     // Something has been printed since the last clear().
     bool used() const { return !pages.empty() || pageStarted() || !plain.empty(); }
     int pageCount() const { return int(pages.size()) + (pageStarted() ? 1 : 0); }
@@ -52,6 +56,7 @@ private:
     std::string plain;
 
     double x = 0, y = 0;                     // the head, from LEFT and TOP
+    double needleTop = 0, needleY = 0;       // needle(): where on the paper this page starts, the last dot
     double lineSpacing = 12, pageLen = 0;    // 1/6 inch; the form's length (0: the paper's)
     double leftMargin = 0, rightMargin = 0;  // in points
     int pitch = 10;                          // characters an inch: 10, 12, 15 or 17 (condensed)

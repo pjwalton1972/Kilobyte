@@ -31,7 +31,7 @@ The printer is on:
 - the serial bus of the Commodore 64, 128, VIC-20, 16 and Plus/4 as device 4 (`OPEN 4,4` and `PRINT#4` or `CMD 4`), with the Commodore KERNAL (not the free Open ROMs); secondary address 7 prints in lower case;
 - the ZX Printer on the Spectrum 16K, 48K, 128 and +2 and on the ZX81 (`LPRINT`, `LLIST` and `COPY`): its 32-column silver paper comes out as pictures of the lines, 256 dots wide, as the real printer made them;
 - the serial printer ports of the Spectrum 128 and +2 (while the WiFi modem is off: `LPRINT`), the QL (SER2, and SER1 while the modem is off), the Rainbow, the Osborne Executive and the NewBrain (`OPEN#8,8` and `PRINT#8` or `LIST#8`, at any of its baud rates);
-- the PCW, for CP/M: what CP/M sends to the printer (`PIP LST:=`, CTRL-P) is printed. LocoScript drives the 8256 and 8512's own printer needle by needle through its 8041 controller, whose program isn't here, so it can't print.
+- the PCW8256 and 8512's own 9-pin printer, with the printer controller's program (`pcw-printer.rom`, the 8041's 40026 ROM): the controller runs it and its needles and motors are followed dot by dot, so anything that prints on the real machine (CP/M, LocoScript) prints the same. Without that ROM, and on the 9512, what CP/M sends to the printer (`PIP LST:=`, CTRL-P) is printed as text.
 
 ## Saving to disk
 

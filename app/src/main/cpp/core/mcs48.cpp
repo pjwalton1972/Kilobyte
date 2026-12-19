@@ -11,6 +11,7 @@ void Mcs48::reset() {
     pc = 0; psw = 0x08; A = 0;
     p1 = p2 = bus = 0xFF;
     f1 = mb = tf = timerRun = counterRun = false;
+    ibf = obf = ibfIrq = false; sts = 0;
     intEnable = tintEnable = inIrq = timerOvf = false;
     prescale = 0;
     if (p1Out) p1Out(p1);
@@ -63,7 +64,7 @@ void Mcs48::tickTimer(int cycles) {
 int Mcs48::step() {
     // Interrupts: external (/INT low) then timer overflow.
     if (!inIrq && !afterRetr) {
-        if (intEnable && intLine) { push(); pc = 3; inIrq = true; tickTimer(2); return 2; }
+        if (intEnable && (upi ? ibfIrq : intLine)) { ibfIrq = false; push(); pc = 3; inIrq = true; tickTimer(2); return 2; }
         if (tintEnable && timerOvf) { timerOvf = false; push(); pc = 7; inIrq = true; tickTimer(2); return 2; }
     }
     afterRetr = false;
@@ -71,6 +72,19 @@ int Mcs48::step() {
     int cycles = 1;
     auto port1 = [&]() { return uint8_t(p1In ? (p1In() & p1) : p1); };
     auto port2 = [&]() { return uint8_t(p2In ? (p2In() & p2) : p2); };
+    if (upi) {
+        bool done = true;
+        switch (op) {
+            case 0x02: dbbOut = A; obf = true; break;                    // OUT DBB,A
+            case 0x22: A = dbbIn; ibf = false; break;                    // IN A,DBB
+            case 0x86: jumpIf(obf); cycles = 2; break;                   // JOBF
+            case 0xD6: jumpIf(!ibf); cycles = 2; break;                  // JNIBF
+            case 0x90: sts = A & 0xF0; break;                            // MOV STS,A
+            case 0xE5: case 0xF5: break;                                 // EN DMA, EN FLAGS (not wired)
+            default: done = false; break;
+        }
+        if (done) { tickTimer(cycles); return cycles; }
+    }
     switch (op) {
         case 0x00: break;
         case 0x02: bus = A; if (busOut) busOut(A); cycles = 2; break;
