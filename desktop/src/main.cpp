@@ -580,6 +580,7 @@ void App::applyOptions() {
     if (fam == "amiga") m->setOption(OPT_SECOND_DRIVE, settings.geti("amigaDf1", 1));
     if (fam == "bbc") m->setOption(OPT_SECOND_PROCESSOR, settings.geti("bbcCopro", settings.geti("bbcTube", 0)));
     if (fam == "bbc") m->setOption(OPT_SIDEWAYS_RAM, settings.geti("bbcSidewaysRam", 0));
+    if (fam == "altair") m->setOption(OPT_VDM1, settings.geti("altairVdm1", 0));
     if (fam == "bbc") m->setOption(OPT_FDC_8271, settings.geti("bbc8271", 0));
     if (fam == "bbc") m->setOption(OPT_MUSIC5000, settings.geti("bbcMusic5000", 0));
     if (fam == "bbc") { m->setOption(OPT_TELETEXT, settings.geti("bbcTeletext", 0)); applyTeletext(); }
@@ -1165,6 +1166,15 @@ void App::openPath(const std::string& path) {
     if (ext == "zip") {
         std::vector<ZipEntry> files;
         if (!readZip(data, files)) { toast(baseName(path) + " isn't a ZIP this can read"); return; }
+        // a Sol-20 tape with the ENT files it names: the computer takes the whole ZIP
+        bool svt = false, ent = false;
+        for (auto& e : files) { std::string x = extOf(baseName(e.name)); if (x == "svt") svt = true; else if (x == "ent") ent = true; }
+        if (svt && ent) {
+            std::string stem = baseName(path); size_t dot = stem.rfind('.'); if (dot != std::string::npos) stem.erase(dot);
+            openData(stem + ".svz", data, path);
+            mediaSet.clear();
+            return;
+        }
         // a NewBrain tape kept as its files and their order (_dir.txt): the computer takes the whole ZIP
         bool nbDir = false, nbFiles = false;
         for (auto& e : files) { std::string n = baseName(e.name); for (auto& ch : n) ch = char(tolower(uint8_t(ch))); if (n == "_dir.txt") nbDir = true; else if (extOf(n) == "bas" || extOf(n) == "dat") nbFiles = true; }
@@ -2095,6 +2105,14 @@ std::vector<MenuNode> App::buildMenus() {
                     toast(!ram ? "Sideways RAM fitted: 64K in banks 4-7 (*SRLOAD with DFS 2.26)" : "Sideways RAM removed");
                 }, 0, ram));
             }
+        }
+        if (std::string(prof->family) == "altair") {
+            bool on = settings.geti("altairVdm1", 0);
+            comp.push_back(N::item("VDM-1 Display (at CC00h)", [this, on] {
+                settings.seti("altairVdm1", !on);
+                m->setOption(OPT_VDM1, !on);
+                toast(!on ? "The VDM-1's screen shows in place of the terminal: its 1K at CC00h" : "The terminal again");
+            }, 0, on));
         }
         if (std::string(prof->family) == "pc") {
             // only the processor speeds up: the timer, sound and screen keep their real speed

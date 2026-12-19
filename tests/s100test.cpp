@@ -78,9 +78,12 @@ static int selftest() {
 int main(int argc, char** argv) {
     if (argc > 1 && !strcmp(argv[1], "-selftest")) return selftest();
     int i = 1, model = S100::ALTAIR;
+    bool vdm = false;
     if (i < argc && !strcmp(argv[i], "-imsai")) { model = S100::IMSAI; i++; }
+    if (i < argc && !strcmp(argv[i], "-vdm")) { vdm = true; i++; }
     auto mp = std::make_unique<S100>(model);
     S100& m = *mp;
+    if (vdm) m.setOption(OPT_VDM1, 1);
     std::string err;
     if (i < argc && argv[i][0] != '-' && !isdigit((unsigned char)argv[i][0]) && strcmp(argv[i], "type") && strcmp(argv[i], "png")) {
         auto d = readFile(argv[i]);

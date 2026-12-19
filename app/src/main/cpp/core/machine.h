@@ -41,6 +41,7 @@ enum MachineOption {
     OPT_SIDEWAYS_RAM = 22,  // BBC Model A, B and B+: 1 = 64K of sideways RAM in banks 4-7, as on Watford's and Solidisk's boards (resets); -1 on the models with their own
     OPT_FDC_8271 = 24,      // BBC Model A and B: 1 = the original Intel 8271 disc interface with Acorn's 8271 DFS (resets); -1 when it can't be
     OPT_MUSIC5000 = 25,     // BBC: 1 = Hybrid's Music 5000 synthesiser on the 1 MHz bus; -1 when it can't be (the Compact)
+    OPT_VDM1 = 26,          // Altair/IMSAI: 1 = Processor Technology's VDM-1 display at CC00h, shown in place of the terminal
     OPT_ROM_SOCKET = 23,    // BBC: the socket (0-15) for the next sideways ROM loaded, -1 = the highest free one; a sideways RAM bank takes the ROM's image
 };
 

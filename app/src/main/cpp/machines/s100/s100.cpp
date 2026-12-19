@@ -52,6 +52,7 @@ void S100::reset() {
     for (auto& d : drv) { d.track = 0; d.sector = 0xFF; d.byte = 0xFF; d.flags = 0; }
     cur = DRIVES;
     dirty = false;
+    dazAddr = 0; dazFmt = 0; vdmCtl = 0;
 }
 
 // ------------------------------------------------------------------ the bus
@@ -88,6 +89,9 @@ uint8_t S100::in(uint8_t port) {
         case 0x10: return uint8_t((rxReady ? 0x01 : 0) | 0x02);
         case 0x11: if (rxReady) { rxReady = false; rxGap = CLOCK / 960; } return rxByte;
         case 0x12: return uint8_t((modemRx ? 0x01 : 0) | 0x02);
+        // the 88-ACR, an 88-SIO: bit 0 low = a byte from the tape, bit 7 low = may record
+        case 0x06: return tapeRx ? 0x00 : 0x01;
+        case 0x07: tapeRx = false; return tapeByte;
         case 0x13: modemRx = false; return modemByte;
         // the 88-DCDD: the flags, active low
         case 0x08: return cur >= DRIVES ? 0xFF : uint8_t(~drv[cur].flags);
@@ -118,6 +122,19 @@ uint8_t S100::in(uint8_t port) {
             }
             return secBuf[d.byte++];
         }
+        case 0x0E: {                                            // the Dazzler: bit 6 low between frames, bit 7 the line's parity
+            const uint32_t perFrame = CLOCK / FPS, perLine = perFrame / 262;
+            uint32_t c = (frameCycle + uint32_t(cpu.t)) % perFrame;
+            uint8_t v = 0xFF;
+            if (c < 8000) v &= ~0xC0;
+            if ((c / perLine) & 1) v &= ~0x80;
+            return v;
+        }
+        // the D+7A: buttons (active low; joystick 1 in bits 0-3), then X and Y, -128 to 127, up and right positive
+        case 0x18: return uint8_t(joy & JOY_FIRE ? 0xF0 : 0xFF);
+        case 0x19: return uint8_t(joy & JOY_RIGHT ? 0x7F : joy & JOY_LEFT ? 0x80 : 0);
+        case 0x1A: return uint8_t(joy & JOY_UP ? 0x7F : joy & JOY_DOWN ? 0x80 : 0);
+        case 0x1B: case 0x1C: return 0;
         case 0xFF: return uint8_t(switches >> 8);               // the sense switches
     }
     return 0xFF;
@@ -127,6 +144,10 @@ void S100::out(uint8_t port, uint8_t v) {
     switch (port) {
         case 0x01: case 0x11: termPut(v & 0x7F); break;
         case 0x13: serial.send(v); break;
+        case 0x10: rxIntA = (v & 0x80) && (v & 3) != 3; break;     // 6850 control: bit 7 receive interrupts; 3 resets
+        case 0x12: rxIntB = (v & 0x80) && (v & 3) != 3; break;
+        case 0x00: sioInt = v & 0x01; break;                        // 88-SIO: bit 0 input interrupts
+        case 0x07: if (tapeOut.size() < (1u << 22)) tapeOut.push_back(v); break;   // recording
         case 0x08: {
             if (dirty) writeBack();
             int n = v & 0x0F;
@@ -173,6 +194,9 @@ void S100::out(uint8_t port, uint8_t v) {
             break;
         }
         case 0xFF: progOut = v; break;                          // the IMSAI's lights
+        case 0x0E: dazAddr = v; break;
+        case 0x0F: dazFmt = v; break;
+        case 0xFE: vdmCtl = v; break;
     }
 }
 
@@ -329,11 +353,18 @@ int S100::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
         while (cpu.t < budget) {
             int c = cpu.step();
             pumpSerial(c);
+            // the tape: 300 baud (11 bits a byte), or as fast as it's read
+            if (tapeOn && tapePos < tape.size()) {
+                tapeWait += c;
+                if (fastLoad ? (!tapeRx && tapeWait >= 400) : tapeWait >= CLOCK / 300 * 11) { tapeWait = 0; tapeByte = tape[tapePos++]; tapeRx = true; }
+            }
+            if (cpu.inte && ((rxIntA && rxReady) || (sioInt && rxReady) || (rxIntB && modemRx))) cpu.interrupt(0xFF);
         }
     } else {
         pumpSerial(budget);
     }
     if (busy > 0) busy--;
+    frameCycle += uint32_t(budget);
     render(pixels);
     int n = std::min(maxSamples, SAMPLE_RATE / FPS);
     if (audio && n > 0) memset(audio, 0, size_t(n) * sizeof(int16_t));
@@ -373,7 +404,63 @@ static int hexDigit(uint8_t c) {
     return -1;
 }
 
+static constexpr int MAX_RECORDS = 4096;
+
+int S100::loadMitsRecords(const uint8_t* d, size_t len, bool commit) {
+    // (a 3Ch whose checksum doesn't add up is the loader's own code, or leader: passed over)
+    int records = 0;
+    for (size_t p = 0; p < len; ) {
+        if (d[p] == 0x3C && p + 4 < len) {
+            int n = d[p + 1] ? d[p + 1] : 256;
+            if (p + 4 + size_t(n) < len) {
+                uint8_t sum = uint8_t(d[p + 2] + d[p + 3]);
+                for (int k = 0; k < n; k++) sum = uint8_t(sum + d[p + 4 + k]);
+                if (sum == d[p + 4 + n]) {
+                    if (commit) { uint16_t a = uint16_t(d[p + 2] | d[p + 3] << 8); for (int k = 0; k < n; k++) write(uint16_t(a + k), d[p + 4 + k]); }
+                    p += 5 + size_t(n);
+                    if (++records > MAX_RECORDS) return -1;
+                    continue;
+                }
+            }
+        } else if (d[p] == 0x78 && records > 0 && p + 2 < len) {
+            return d[p + 1] | d[p + 2] << 8;
+        }
+        p++;
+    }
+    return -1;
+}
+
+bool S100::isMitsTape(const uint8_t* d, size_t len) {
+    int records = 0;
+    for (size_t p = 0; p < len; ) {
+        if (d[p] == 0x3C && p + 4 < len) {
+            int n = d[p + 1] ? d[p + 1] : 256;
+            if (p + 4 + size_t(n) < len) {
+                uint8_t sum = uint8_t(d[p + 2] + d[p + 3]);
+                for (int k = 0; k < n; k++) sum = uint8_t(sum + d[p + 4 + k]);
+                if (sum == d[p + 4 + n]) { p += 5 + size_t(n); records++; continue; }
+            }
+        } else if (d[p] == 0x78 && records > 0 && p + 2 < len) return true;
+        p++;
+    }
+    return false;
+}
+
 bool S100::load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) {
+    if (ext == "tap" || ext == "tape" || ext == "ptp") {
+        // a MITS tape (BASIC and its kind) loads straight in and starts; any tape goes in the 88-ACR
+        tape.assign(data, data + len);
+        tapeOut.clear();
+        tapePos = 0; tapeWait = 0; tapeRx = false;
+        int start = loadMitsRecords(data, len, false);
+        if (autoStart && start >= 0) {
+            running = false; cpu.reset();
+            loadMitsRecords(data, len, true);
+            tapePos = len;
+            examine(uint16_t(start)); running = true;
+        } else if (autoStart) tapeOn = true;
+        return true;
+    }
     if (ext == "dsk") {
         if (!driveLoad(0, data, len, ext, err)) return false;
         if (autoStart) { reset(); examine(BOOT_AT); running = true; }
@@ -413,11 +500,13 @@ bool S100::load(const uint8_t* data, size_t len, const std::string& ext, bool au
         if (autoStart) { running = false; cpu.reset(); examine(0); running = true; }
         return true;
     }
-    err = "The Altair takes disc images (.DSK), Intel HEX files and binaries (.BIN, loaded at 0000h)";
+    err = "The Altair takes disc images (.DSK), tapes (.TAP), Intel HEX files and binaries (.BIN, loaded at 0000h)";
     return false;
 }
 
 void S100::setOption(int id, int value) {
+    if (id == OPT_VDM1) vdm = value != 0;
+    if (id == OPT_FAST_LOAD) fastLoad = value != 0;
     if (id == OPT_MODEL) { int m = value == IMSAI ? IMSAI : ALTAIR; if (m != model) { model = m; reset(); } }
 }
 
@@ -427,6 +516,8 @@ int S100::getOption(int id) const {
         case OPT_DISK_LOADED: return !drv[0].img.empty();
         case OPT_DISK_MODIFIED: return drv[0].modified || drv[1].modified;
         case OPT_DRIVE_BUSY: return busy > 0;
+        case OPT_FAST_LOAD: return fastLoad;
+        case OPT_VDM1: return vdm;
     }
     return 0;
 }
@@ -443,22 +534,28 @@ void S100::io(StateIO& s) {
     s.deque(keyQueue); s.v(rxGap); s.v(rxReady); s.v(rxByte); s.v(modemRx); s.v(modemByte);
     for (auto& d : drv) { s.bytes(d.img, 1 << 24); s.v(d.modified); s.v(d.track); s.v(d.sector); s.v(d.byte); s.v(d.flags); }
     s.v(cur); s.v(sectorTrue); s.arr(secBuf); s.v(dirty); s.v(bootSectors);
+    s.v(rxIntA); s.v(rxIntB); s.v(sioInt);
+    s.bytes(tape, 1 << 22); s.bytes(tapeOut, 1 << 22);
+    uint64_t tp = tapePos; s.v(tp); tapePos = size_t(tp);
+    s.v(tapeWait); s.v(tapeOn); s.v(tapeRx); s.v(tapeByte);
+    s.v(vdmCtl); s.v(dazAddr); s.v(dazFmt); s.v(frameCycle);
 }
 
 std::vector<uint8_t> S100::saveState() {
-    std::vector<uint8_t> out = {'S', '1', '0', '0', 1};
+    std::vector<uint8_t> out = {'S', '1', '0', '0', 2};
     StateIO s(out);
     io(s);
     return out;
 }
 
 bool S100::loadState(const uint8_t* data, size_t len) {
-    if (len < 5 || memcmp(data, "S100", 4) != 0 || data[4] != 1) return false;
+    if (len < 5 || memcmp(data, "S100", 4) != 0 || data[4] != 2) return false;
     StateIO s(data + 5, len - 5);
     io(s);
     if (!s.ok) { reset(); return false; }
     curX = std::clamp(curX, 0, COLS - 1); curY = std::clamp(curY, 0, ROWS - 1);
     if (cur < 0 || cur > DRIVES) cur = DRIVES;
+    if (tapePos > tape.size()) tapePos = tape.size();
     for (auto& d : drv) if (d.byte < 0 || d.byte > 0xFF) d.byte = 0xFF;
     return true;
 }
@@ -638,8 +735,72 @@ void S100::drawTerminal() {
     }
 }
 
+// The VDM-1: 64 x 16 in the terminal's place (15 x 30 a character), inverse where bit 7 is set.
+void S100::drawVdm() {
+    const uint32_t bg = 0xFF0A0D0Bu, ink = 0xFFE4ECE4u;
+    for (int y = PANEL_H; y < H; y++)
+        for (int x = 0; x < W; x++) fb[y * W + x] = y < PANEL_H + 2 ? 0xFF000000u : bg;
+    const int x0 = (W - 64 * 15) / 2, first = vdmCtl & 0x0F;
+    for (int row = 0; row < 16; row++)
+        for (int col = 0; col < 64; col++) {
+            uint8_t c = ram[0xCC00 + ((first + row) & 15) * 64 + col];
+            bool inv = c & 0x80;
+            c &= 0x7F;
+            int px = x0 + col * 15, py = TERM_Y + row * 30;
+            if (inv) for (int y = 0; y < 30; y++) for (int x = 0; x < 15; x++) fb[(py + y) * W + px + x] = ink;
+            if (c < 32 || c > 126) continue;
+            for (int r = 0; r < CH; r++) {
+                uint16_t bits = S100_FONT_BIG[c - 32][r];
+                for (int b = 0; b < CW; b++)
+                    if (bits & (1 << (CW - 1 - b))) fb[(py + 5 + r) * W + px + 1 + b] = inv ? bg : ink;
+            }
+        }
+}
+
+// The Dazzler: 32 x 32 (512 bytes) or 64 x 64 (2K, in four 512-byte quarters), each nibble a
+// pixel (bit 0 red, 1 green, 2 blue, 3 bright; grey levels without colour); in X4, each bit a
+// pixel of the one colour (each byte a 4 x 2 block), so 64 x 64 or 128 x 128.
+void S100::drawDazzler() {
+    for (int y = PANEL_H; y < H; y++)
+        for (int x = 0; x < W; x++) fb[y * W + x] = y < PANEL_H + 2 ? 0xFF000000u : 0xFF000000u;
+    const bool big = dazFmt & 0x20, x4 = dazFmt & 0x40, colour = dazFmt & 0x10;
+    const uint16_t base = uint16_t((dazAddr & 0x7F) << 9);
+    const int quarter = x4 ? 64 : 32, size = big ? quarter * 2 : quarter;
+    auto rgb = [&](int n) -> uint32_t {
+        if (!colour) { int g = n * 17; return 0xFF000000u | uint32_t(g << 16 | g << 8 | g); }
+        int hi = n & 8 ? 255 : 160;
+        return 0xFF000000u | uint32_t((n & 1 ? hi : 0) << 16 | (n & 2 ? hi : 0) << 8 | (n & 4 ? hi : 0));
+    };
+    std::vector<uint8_t> pix(size_t(size) * size);
+    for (int q = 0; q < (big ? 4 : 1); q++) {
+        int qx = (q & 1) * quarter, qy = (q >> 1) * quarter;
+        for (int i = 0; i < 512; i++) {
+            uint8_t b = read(uint16_t(base + q * 512 + i));
+            if (!x4) {
+                int x = (i % 16) * 2, y = i / 16;
+                pix[size_t(qy + y) * size + qx + x] = b & 15;
+                pix[size_t(qy + y) * size + qx + x + 1] = b >> 4;
+            } else {
+                int x = (i % 16) * 4, y = (i / 16) * 2;
+                static const int BX[8] = {0, 1, 0, 1, 2, 3, 2, 3}, BY[8] = {0, 0, 1, 1, 0, 0, 1, 1};
+                for (int k = 0; k < 8; k++)
+                    pix[size_t(qy + y + BY[k]) * size + qx + x + BX[k]] = (b >> k) & 1 ? uint8_t(dazFmt & 15) : 0;
+            }
+        }
+    }
+    const int area = H - TERM_Y - 8, scale = area / size, px0 = (W - size * scale) / 2, py0 = TERM_Y + (area - size * scale) / 2;
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++) {
+            uint32_t c = rgb(pix[size_t(y) * size + x]);
+            for (int dy = 0; dy < scale; dy++)
+                for (int dx = 0; dx < scale; dx++) fb[(py0 + y * scale + dy) * W + px0 + x * scale + dx] = c;
+        }
+}
+
 void S100::render(uint32_t* pixels) {
     drawPanel();
-    drawTerminal();
+    if (dazAddr & 0x80) drawDazzler();
+    else if (vdm) drawVdm();
+    else drawTerminal();
     memcpy(pixels, fb, sizeof fb);
 }

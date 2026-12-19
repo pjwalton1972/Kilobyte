@@ -55,10 +55,13 @@ public:
     bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
     void tapePlay(bool play) override { tapeOn = play; }
     bool tapePlaying() const override { return tapeOn; }
-    bool tapeLoaded() const override { return !tape.empty(); }
+    bool tapeLoaded() const override { return !tape.empty() || !saved.empty(); }
     void tapeRewind() override { tapePos = 0; tapeWait = 0; }
-    void tapeEject() override { tape.clear(); tapeGaps.clear(); tapePos = 0; tapeOn = false; }
+    void tapeEject() override { tape.clear(); tapeGaps.clear(); saved.clear(); tapePos = 0; tapeOn = false; }
     bool hasSerialPort() const override { return true; }
+    // What SOLOS has SAVEd (the tape UART's bytes while a motor runs), as a Solace tape
+    std::vector<uint8_t> tapeImage() override;
+    std::string tapeImageExt() const override { return "svt"; }
 
     std::vector<uint8_t> saveState() override;
     bool loadState(const uint8_t* data, size_t len) override;
@@ -97,7 +100,11 @@ private:
     int tapeWait = 0;
     bool tapeOn = false, tapeDav = false, fastLoad = true;
     uint8_t tapeByte = 0;
-    bool loadSvt(const uint8_t* d, size_t len, std::string& err);
+    std::vector<uint8_t> saved;        // bytes SOLOS sent to the tape
+    // an .SVT; its F lines name ENT files, found among `files` (a ZIP's) when given
+    bool loadSvt(const uint8_t* d, size_t len, std::string& err, const std::vector<std::pair<std::string, std::vector<uint8_t>>>* files = nullptr);
+    // an ENT file's bytes, where they load and where they start (-1: not an ENT file)
+    static int parseEnt(const uint8_t* d, size_t len, std::vector<uint8_t>& bytes, int& exec);
 
     // the serial port: the WiFi modem
     bool serDav = false;

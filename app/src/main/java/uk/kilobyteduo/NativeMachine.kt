@@ -78,6 +78,7 @@ object NativeMachine {
     const val OPT_TELETEXT = 21          // BBC: Acorn's Teletext Adapter fitted (resets); -1 when it can't be
     const val OPT_SIDEWAYS_RAM = 22      // BBC Model A, B, B+: 64K of sideways RAM in banks 4-7 (resets); -1 on models with their own
     const val OPT_FDC_8271 = 24          // BBC Model A, B: the original 8271 disc interface with Acorn's 8271 DFS (resets); -1 when it can't be
+    const val OPT_VDM1 = 26              // Altair/IMSAI: Processor Technology's VDM-1 display at CC00h, shown in place of the terminal
     const val OPT_MUSIC5000 = 25         // BBC: Hybrid's Music 5000 on the 1 MHz bus; -1 when it can't be
     const val OPT_ROM_SOCKET = 23        // BBC: the socket for the next sideways ROM loaded, -1 = the highest free
     const val OPT_SECOND_DRIVE = 18      // Amiga: an external DF1: drive (seen from the next reset)

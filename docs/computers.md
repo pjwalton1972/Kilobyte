@@ -91,9 +91,12 @@ Hardware details follow MAME's BSD-licensed camplynx driver and its tape and dis
 | Terminal | An 80 x 24 terminal on the 88-2SIO's first port (10h-11h) and the 88-SIO's (00h-01h): the ADM-3A's control codes, VT52's and the common VT100 ones. The 2SIO's second port (12h-13h) is the WiFi modem |
 | Discs | The 88-DCDD controller (08h-0Ah) with four drives (two in the menus): SIMH-style .DSK images of 8-inch discs (77 tracks of 32 sectors of 137 bytes) and minidisks (35 of 16), read and written. A disc boot loader of our own at FF00h does what MITS's did; opening a disc starts it |
 | Programs | Intel HEX (.hex, .ihx) loaded where it says and started; binaries (.bin) loaded at 0000h and started |
-| Tested | Burcon CP/M 2.2 (DIR, STAT, PIP copying a file, MBASIC), CP/M 3, Altair Disk Extended BASIC, Altair minidisk BASIC; a program toggled in on the IMSAI's switches |
+| Tapes | MITS tapes (.TAP: the 4K and 8K BASIC tapes and their kind) load straight in, past the bootstrap and checksum loader, and start; any tape also sits in the 88-ACR cassette interface (ports 06h-07h) for programs that read it, and what's written there is saved as a tape |
+| Interrupts | The 2SIO's receive interrupts (and the 88-SIO's) as RST 7 |
+| Display cards | Processor Technology's VDM-1 (an option in the settings: 64 x 16 from CC00h, inverse in bit 7, the first row from port FEh) and Cromemco's Dazzler (ports 0Eh-0Fh: 32 x 32 or 64 x 64 in colour or grey, X4's 64 x 64 and 128 x 128; its frame status), each shown in place of the terminal; Kaleidoscope runs |
+| Tested | Burcon CP/M 2.2 (DIR, STAT, PIP copying a file, MBASIC), CP/M 3, Altair Disk Extended BASIC, Altair minidisk BASIC, 4K BASIC 3.2 from its tape; Cromemco's Kaleidoscope on the Dazzler; a program toggled in on the IMSAI's switches |
 
-The 88-DCDD's behaviour follows SIMH's AltairZ80 (MIT-style licence), read for reference; the code is new. The terminal and panel fonts are drawn from Bedstead (CC0). No ROMs are needed. Not yet: the Altair's cassette interface and its paper tape loader, interrupts, Cromemco's Dazzler and the VDM-1.
+The 88-DCDD's behaviour follows SIMH's AltairZ80 (MIT-style licence), read for reference; the code is new. The terminal and panel fonts are drawn from Bedstead (CC0). No ROMs are needed. The Dazzler's D+7A joystick board (ports 18h-1Ch) takes the first joystick when the joystick is set to "Analogue joystick". Not yet: the teletype's paper tape reader (paper tapes load straight in instead).
 
 ## Processor Technology Sol-20
 
@@ -102,13 +105,13 @@ The 88-DCDD's behaviour follows SIMH's AltairZ80 (MIT-style licence), read for r
 | Hardware | The 8080 at 2.045 MHz, 48K of RAM, the 2K personality module at C000h (SOLOS, or DPMON as the second model; also seen at 0000h until the first jump into it), 1K of system RAM |
 | Video | 64 x 16 characters from CC00h through the 6574 character ROM, 7 x 9 in a 9 x 13 cell (descenders dropped as on the real board), the blinking cursor in bit 7, the scroll register (port FEh) |
 | Keyboard | ASCII and the Sol's own keys (MODE SELECT, CLEAR, HOME CURSOR, the cursor keys), UPPER CASE lock; the d-pad sends 8, 2, 4 and 6 for the games |
-| Tapes | Solace's .SVT tapes (the C, H and D lines) turned into the bytes the tape UART receives; fast loading by default. Opening a tape types XE, so the first program loads and runs |
+| Tapes | Solace's .SVT tapes (the C, H and D lines, and F lines naming ENT files when the tape comes in a ZIP with them) turned into the bytes the tape UART receives; fast loading by default. Opening a tape types XE, so the first program loads and runs. What SOLOS SAVEs is kept and saved as an .SVT |
 | Programs | ENT files (EN or ENTER, then the bytes; started at their EX address, else where they load) and Intel HEX, both started with SOLOS's EX |
 | Serial | The serial port (F8h-F9h) is the WiFi modem |
 | Sound | The speaker on the 8080's interrupt enable line, as the Sol's music software uses it |
-| Tested | SOLOS (DU), and the games Trap, Shooting Stars (Galaxy) and Chase from ENT files; Trap from a tape with XE |
+| Tested | SOLOS (DU), and the games Trap, Shooting Stars (Galaxy) and Chase from ENT files; Trap from a tape with XE; a ZIP of a Proteus tape and its ENT files (Asteroid first); a program SAVEd and loaded back |
 
-Hardware details follow MAME's BSD-licensed ptcsol driver and its sol_cas tape format, read for reference; the code is new. ROM: `sol20.rom` = SOLOS, DPMON, the 6574 and the 6575 (2K each); Processor Technology no longer trades, so it is in personal builds only. Not yet: saving to tape, SVT files that refer to other files (F lines), the parallel port, disc drives.
+Hardware details follow MAME's BSD-licensed ptcsol driver and its sol_cas tape format, read for reference; the code is new. ROM: `sol20.rom` = SOLOS, DPMON, the 6574 and the 6575 (2K each); Processor Technology no longer trades, so it is in personal builds only. Not yet: the parallel port (Kilobyte has no printers yet), disc drives (Helios or North Star).
 
 ## Grundy NewBrain
 

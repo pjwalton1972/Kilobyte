@@ -186,6 +186,9 @@ class Prefs(context: Context) {
     var bbc8271: Boolean
         get() = sp.getBoolean("bbc8271", false)
         set(v) = sp.edit().putBoolean("bbc8271", v).apply()
+    var altairVdm1: Boolean
+        get() = sp.getBoolean("altairVdm1", false)
+        set(v) = sp.edit().putBoolean("altairVdm1", v).apply()
     var bbcSidewaysRam: Boolean
         get() = sp.getBoolean("bbcSidewaysRam", false)
         set(v) = sp.edit().putBoolean("bbcSidewaysRam", v).apply()

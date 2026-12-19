@@ -14,6 +14,11 @@
 //  - a MITS 88-DCDD controller (ports 08h-0Ah) with up to four 8-inch drives:
 //    77 tracks of 32 hard sectors, 137 bytes each, as SIMH's .DSK images
 //    (the 5.25-inch minidisk's 35 tracks of 16 too).
+//  - Processor Technology's VDM-1 (an option): 64 x 16 characters from the 1K at
+//    CC00h, bit 7 inverse, the first row from port FEh; shown in place of the terminal.
+//  - Cromemco's Dazzler: colour graphics from memory by DMA (port 0Eh: on and
+//    the address; 0Fh: the format: 512 bytes or 2K, colour or grey, normal or
+//    X4); shown in place of the terminal while it's on.
 //  - a disc boot loader at FF00h, as the Altair's boot PROM: our own, loading
 //    the disc's first 23K from track 0 and starting it at 0000h, the way
 //    MITS's did, so CP/M discs made for the Altair start (set the switches to
@@ -58,13 +63,20 @@ public:
         SW_CLEAR_ALL,                       // all the address switches down
     };
     void setKey(int key, bool down) override;
-    void setJoystick(uint8_t) override {}
+    // The Dazzler's D+7A joystick board (ports 18h-1Ch): the first joystick and its buttons
+    void setJoystick(uint8_t bits) override { joy = bits; }
     bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
-    void tapePlay(bool) override {}
-    bool tapePlaying() const override { return false; }
-    bool tapeLoaded() const override { return false; }
-    void tapeRewind() override {}
-    void tapeEject() override {}
+    // The 88-ACR cassette interface (ports 06h-07h, as an 88-SIO): a tape is its bytes.
+    void tapePlay(bool play) override { tapeOn = play; }
+    bool tapePlaying() const override { return tapeOn; }
+    bool tapeLoaded() const override { return !tape.empty() || !tapeOut.empty(); }
+    void tapeRewind() override { tapePos = 0; tapeWait = 0; }
+    void tapeEject() override { tape.clear(); tapeOut.clear(); tapePos = 0; tapeOn = false; }
+    std::vector<uint8_t> tapeImage() override { return tapeOut.empty() ? tape : tapeOut; }
+    // MITS's tape format: records of 3Ch, a count, the address, the bytes and a checksum,
+    // to a 78h record with the start address. Loads them; returns the start or -1.
+    int loadMitsRecords(const uint8_t* d, size_t len, bool commit);
+    static bool isMitsTape(const uint8_t* d, size_t len);
 
     static constexpr int DRIVES = 4;
     int floppyDrives() const override { return 2; }
@@ -126,6 +138,25 @@ private:
     // the 88-2SIO's second port: the WiFi modem
     bool modemRx = false;
     uint8_t modemByte = 0;
+    // interrupts: the 2SIO's receive interrupts (control bit 7) and the 88-SIO's (bit 0),
+    // as RST 7 (no vectored interrupt card: the bus reads FFh)
+    bool rxIntA = false, rxIntB = false, sioInt = false;
+
+    // display cards
+    bool vdm = false;
+    uint8_t vdmCtl = 0;
+    uint8_t dazAddr = 0, dazFmt = 0;   // port 0Eh (bit 7 on, bits 6-0 the address's A15-A9), 0Fh
+    uint32_t frameCycle = 0;           // where the Dazzler's frame is, for its status port
+    uint8_t joy = 0;
+    void drawVdm();
+    void drawDazzler();
+
+    // the 88-ACR's tape
+    std::vector<uint8_t> tape, tapeOut;
+    size_t tapePos = 0;
+    int tapeWait = 0;
+    bool tapeOn = false, tapeRx = false, fastLoad = true;
+    uint8_t tapeByte = 0;
 
     // the 88-DCDD
     struct Drive {

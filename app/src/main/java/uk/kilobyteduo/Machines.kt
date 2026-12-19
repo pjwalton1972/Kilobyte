@@ -270,7 +270,7 @@ object AltairProfile : MachineProfile() {
         ModelInfo(1, "Altair 8800", "8080, 64K, front panel; terminal on an 88-2SIO, 8-inch drives on an 88-DCDD: CP/M and Altair BASIC from .DSK"),
         ModelInfo(2, "IMSAI 8080", "8080, 64K, front panel with programmed output lights; the same terminal and Altair disc cards"))
     // .DSK disc images (8-inch or minidisk), Intel HEX, and binaries loaded at 0000h.
-    override val fileTypes = setOf("dsk", "hex", "ihx", "bin")
+    override val fileTypes = setOf("dsk", "tap", "hex", "ihx", "bin")
     override fun layoutFor(model: Int) = if (model == 2) AltairLayout.imsaiTerminal else AltairLayout.altairTerminal
     // "Classic": the front panel's switches
     override fun classicLayoutFor(model: Int) = if (model == 2) AltairLayout.imsaiPanel else AltairLayout.altairPanel
@@ -308,13 +308,37 @@ object AltairProfile : MachineProfile() {
         PadButton.Y -> "key:${AltairLayout.CTRL_C}"
         else -> commonDefault(b)
     }
-    override val joystickTypes = listOf(JoystickType.BBC_CURSOR)
-    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+    // the cursor keys, or the Dazzler's D+7A joystick (the machine's own: no keys)
+    override val joystickTypes = listOf(JoystickType.BBC_CURSOR, JoystickType.BBC_ANALOGUE)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = if (type != JoystickType.BBC_CURSOR) emptyList() else buildList {
         if (bits and NativeMachine.JOY_UP != 0) add(AltairLayout.UP)
         if (bits and NativeMachine.JOY_DOWN != 0) add(AltairLayout.DOWN)
         if (bits and NativeMachine.JOY_LEFT != 0) add(AltairLayout.LEFT)
         if (bits and NativeMachine.JOY_RIGHT != 0) add(AltairLayout.RIGHT)
         if (bits and NativeMachine.JOY_FIRE != 0) add(AltairLayout.RETURN)
+    }
+
+    /**
+     * A MITS tape (Altair BASIC and its kind): records of 3Ch, a count, the address, the bytes and a
+     * checksum that adds up, ending in a 78h record. (A 3Ch whose checksum doesn't add up is the
+     * loader's own code: passed over.)
+     */
+    fun isMitsTape(d: ByteArray): Boolean {
+        var p = 0
+        var records = 0
+        while (p < d.size) {
+            val b = d[p].toInt() and 0xFF
+            if (b == 0x3C && p + 4 < d.size) {
+                val n = (d[p + 1].toInt() and 0xFF).let { if (it == 0) 256 else it }
+                if (p + 4 + n < d.size) {
+                    var sum = (d[p + 2].toInt() and 0xFF) + (d[p + 3].toInt() and 0xFF)
+                    for (k in 0 until n) sum += d[p + 4 + k].toInt() and 0xFF
+                    if ((sum and 0xFF) == (d[p + 4 + n].toInt() and 0xFF)) { p += 5 + n; records++; continue }
+                }
+            } else if (b == 0x78 && records > 0 && p + 2 < d.size) return true
+            p++
+        }
+        return false
     }
 
     /** An Altair disc image: 77 tracks of 32 sectors of 137 bytes, or the minidisk's 35 of 16 (give or take 4K). */
@@ -330,7 +354,8 @@ object Sol20Profile : MachineProfile() {
     override val models = listOf(
         ModelInfo(1, "Sol-20 (SOLOS)", "8080, 48K, 64 x 16 screen, SOLOS: games and BASIC from tape (.SVT) or ENT files"),
         ModelInfo(2, "Sol-20 (DPMON)", "The same Sol with the DPMON monitor"))
-    override val fileTypes = setOf("svt", "ent", "hex")
+    // (.svz: a ZIP of a tape and the ENT files its F lines name, as the app passes it on)
+    override val fileTypes = setOf("svt", "svz", "ent", "hex")
     override fun layoutFor(model: Int) = Sol20Layout.layout
     override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(Sol20Layout.RETURN)
@@ -2579,6 +2604,7 @@ object Machines {
             "tap" -> when {
                 hint === AtomProfile -> AtomProfile
                 hint === LynxProfile || LynxProfile.isLynxTap(data) -> LynxProfile
+                hint === AltairProfile || AltairProfile.isMitsTape(data) -> AltairProfile
                 // Oric tapes start with sync bytes (0x16); Spectrum ones with a block length.
                 data.isNotEmpty() && data[0] == 0x16.toByte() &&
                     !(data.size >= 12 && String(data, 0, 12, Charsets.ISO_8859_1) == "C64-TAPE-RAW") -> OricProfile

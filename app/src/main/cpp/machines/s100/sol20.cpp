@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "sol20.h"
+#include "../../core/zip.h"
 #include <algorithm>
 #include <cstring>
 
@@ -48,6 +49,7 @@ uint8_t Sol20::in(uint8_t port) {
 void Sol20::out(uint8_t port, uint8_t v) {
     switch (port) {
         case 0xF9: serial.send(v); break;
+        case 0xFB: if ((fa & 0xC0) && saved.size() < (1u << 22)) saved.push_back(v); break;   // recording
         case 0xFA: fa = uint8_t((fa & 1) | (v & 0xF0)); break;           // bits 7, 6: the cassette motors
         case 0xFE: fe = v; break;
     }
@@ -106,7 +108,46 @@ static uint8_t solSum(uint8_t sum, uint8_t d) {
 
 // Solace's virtual tape: "SVT" then lines: C n (carrier, tenths of a second), H name type length load exec
 // (a header), D hex bytes (the data, with its checksum after every 256 bytes but the last block's).
-bool Sol20::loadSvt(const uint8_t* d, size_t len, std::string& err) {
+int Sol20::parseEnt(const uint8_t* data, size_t len, std::vector<uint8_t>& bytes, int& exec) {
+    auto hexDigit = [](uint8_t c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    std::string t(reinterpret_cast<const char*>(data), len);
+    for (auto& ch : t) ch = char(toupper(uint8_t(ch)));
+    size_t p = t.find("EN");
+    if (p == std::string::npos) return -1;
+    p += 2;
+    while (p < t.size() && t[p] >= 'A' && t[p] <= 'Z' && hexDigit(uint8_t(t[p])) < 0) p++;   // (EN or ENTER)
+    auto skipSpace = [&]() { while (p < t.size() && (t[p] == ' ' || t[p] == '\t' || t[p] == '\r' || t[p] == '\n')) p++; };
+    auto readHex = [&](int& v) { int n = 0; v = 0; while (p < t.size() && hexDigit(uint8_t(t[p])) >= 0) { v = v * 16 + hexDigit(uint8_t(t[p++])); n++; } return n; };
+    skipSpace();
+    int start = 0;
+    if (!readHex(start)) return -1;
+    int addr = start;
+    bytes.clear();
+    while (p < t.size()) {
+        skipSpace();
+        if (p >= t.size() || t[p] == '/') break;
+        int v, n = readHex(v);
+        if (!n) { p++; continue; }
+        if (p < t.size() && t[p] == ':') { addr = v; p++; continue; }
+        size_t off = size_t(addr++ - start);
+        if (off > 0xFFFF) break;
+        if (bytes.size() <= off) bytes.resize(off + 1, 0);
+        bytes[off] = uint8_t(v);
+    }
+    if (bytes.empty()) return -1;
+    exec = start;
+    size_t x = t.find("EX", p);
+    if (x != std::string::npos) {
+        p = x + 2;
+        while (p < t.size() && t[p] >= 'A' && t[p] <= 'Z' && hexDigit(uint8_t(t[p])) < 0) p++;
+        skipSpace();
+        int v;
+        if (readHex(v)) exec = v;
+    }
+    return start;
+}
+
+bool Sol20::loadSvt(const uint8_t* d, size_t len, std::string& err, const std::vector<std::pair<std::string, std::vector<uint8_t>>>* files) {
     if (len < 3 || d[0] != 'S' || d[1] != 'V' || d[2] != 'T') { err = "Not a Solace virtual tape (.SVT)"; return false; }
     std::vector<uint8_t> out;
     std::vector<uint32_t> gaps;
@@ -120,6 +161,7 @@ bool Sol20::loadSvt(const uint8_t* d, size_t len, std::string& err) {
     uint8_t sum = 0;
     int length = 0, cc = 0;
     bool inData = false;
+    std::string missing;
     auto hexv = [](char ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1; };
     auto finish = [&]() { if (cc) { put(sum); cc = 0; } };
     while (i < len) {
@@ -156,6 +198,41 @@ bool Sol20::loadSvt(const uint8_t* d, size_t len, std::string& err) {
             put(hs);
             sum = 0; cc = 0;
             inData = length > 0;
+        } else if (l[0] == 'F') {
+            // a file to put on the tape: an ENT file beside it (in the ZIP), as a program with its header
+            finish();
+            size_t p = 1;
+            while (p < l.size() && l[p] == ' ') p++;
+            std::string want = l.substr(p);
+            while (!want.empty() && (want.back() == ' ' || want.back() == '\t')) want.pop_back();
+            auto low = [](std::string s) { for (auto& ch : s) ch = char(tolower(uint8_t(ch))); size_t k = s.find_last_of('/'); return k == std::string::npos ? s : s.substr(k + 1); };
+            const std::vector<uint8_t>* ent = nullptr;
+            if (files) for (auto& f : *files) if (low(f.first) == low(want)) ent = &f.second;
+            if (!ent) { missing = want; continue; }
+            std::vector<uint8_t> bytes;
+            int exec = 0, load = parseEnt(ent->data(), ent->size(), bytes, exec);
+            if (load < 0) { missing = want; continue; }
+            std::string stem = want.substr(0, want.find('.'));
+            uint8_t hdr[16] = {' ', ' ', ' ', ' ', ' ', 0};
+            for (size_t k = 0; k < 5 && k < stem.size(); k++) hdr[k] = uint8_t(toupper(uint8_t(stem[k])));
+            length = int(bytes.size());
+            hdr[7] = uint8_t(length); hdr[8] = uint8_t(length >> 8);
+            hdr[9] = uint8_t(load); hdr[10] = uint8_t(load >> 8);
+            hdr[11] = uint8_t(exec); hdr[12] = uint8_t(exec >> 8);
+            uint8_t hs = 0;
+            for (uint8_t b : hdr) hs = solSum(hs, b);
+            pendingGap += uint32_t(CLOCK / 2);
+            for (int k = 0; k < 100; k++) put(0);
+            put(1);
+            for (uint8_t b : hdr) put(b);
+            put(hs);
+            uint8_t s = 0;
+            for (size_t k = 0; k < bytes.size(); k++) {
+                put(bytes[k]);
+                s = solSum(s, bytes[k]);
+                if (k % 256 == 255 || k + 1 == bytes.size()) { put(s); s = 0; }
+            }
+            inData = false;
         } else if (l[0] == 'D' && inData) {
             for (size_t p = 1; p + 1 < l.size() && inData; ) {
                 if (hexv(l[p]) < 0 || hexv(l[p + 1]) < 0) { p++; continue; }
@@ -170,7 +247,11 @@ bool Sol20::loadSvt(const uint8_t* d, size_t len, std::string& err) {
         }
     }
     finish();
-    if (out.empty()) { err = "The tape has nothing on it"; return false; }
+    if (out.empty()) {
+        err = missing.empty() ? "The tape has nothing on it"
+                              : "This tape lists its programs as files (" + missing + "): open the ZIP that has them with it";
+        return false;
+    }
     tape = std::move(out);
     tapeGaps = std::move(gaps);
     tapePos = 0; tapeWait = 0;
@@ -186,8 +267,25 @@ static int hexDigit(uint8_t c) {
 
 bool Sol20::load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) {
     char cmd[32];
-    if (ext == "svt") {
-        if (!loadSvt(data, len, err)) return false;
+    if (ext == "svt" || ext == "svz" || ext == "zip") {
+        bool ok;
+        if (ext == "svt") ok = loadSvt(data, len, err);
+        else {
+            // a ZIP of a tape and the ENT files its F lines name
+            std::vector<zip::Entry> all;
+            if (!zip::read(data, len, all)) { err = "Can't read this archive"; return false; }
+            std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
+            const zip::Entry* svt = nullptr;
+            for (auto& e : all) {
+                files.push_back({e.name, e.data});
+                std::string n = e.name;
+                for (auto& ch : n) ch = char(tolower(uint8_t(ch)));
+                if (!svt && n.size() > 4 && n.compare(n.size() - 4, 4, ".svt") == 0) svt = &e;
+            }
+            if (!svt) { err = "No tape (.SVT) in this archive"; return false; }
+            ok = loadSvt(svt->data.data(), svt->data.size(), err, &files);
+        }
+        if (!ok) return false;
         if (autoStart) {
             // XE: load the next program from the tape and run it
             tapeOn = true;
@@ -218,38 +316,14 @@ bool Sol20::load(const uint8_t* data, size_t len, const std::string& ext, bool a
         return true;
     }
     if (ext == "ent") {
-        // ENT: "EN addr", then "addr:" and hex bytes, to "/"; an "EX addr" after it starts it
-        std::string t(reinterpret_cast<const char*>(data), len);
-        for (auto& ch : t) ch = char(toupper(uint8_t(ch)));
-        size_t p = t.find("EN");
-        if (p == std::string::npos) { err = "Not an ENT file"; return false; }
-        p += 2;
-        while (p < t.size() && t[p] >= 'A' && t[p] <= 'Z' && hexDigit(uint8_t(t[p])) < 0) p++;   // (EN or ENTER)
-        auto skipSpace = [&]() { while (p < t.size() && (t[p] == ' ' || t[p] == '\t' || t[p] == '\r' || t[p] == '\n')) p++; };
-        auto readHex = [&](int& v) { int n = 0; v = 0; while (p < t.size() && hexDigit(uint8_t(t[p])) >= 0) { v = v * 16 + hexDigit(uint8_t(t[p++])); n++; } return n; };
-        skipSpace();
-        int addr = 0;
-        if (!readHex(addr)) { err = "Not an ENT file"; return false; }
-        const int first = addr;
-        bool any = false;
-        while (p < t.size()) {
-            skipSpace();
-            if (p >= t.size() || t[p] == '/') break;
-            int v, n = readHex(v);
-            if (!n) { p++; continue; }
-            if (p < t.size() && t[p] == ':') { addr = v; p++; continue; }
-            write(uint16_t(addr++), uint8_t(v));
-            any = true;
-        }
-        if (!any) { err = "The ENT file holds nothing to load"; return false; }
-        // started at its EX address if it gives one, else where it loads
-        size_t x = t.find("EX", p);
-        int ex = first;
-        if (x != std::string::npos) { p = x + 2; while (p < t.size() && t[p] >= 'A' && t[p] <= 'Z' && hexDigit(uint8_t(t[p])) < 0) p++; skipSpace(); int v; if (readHex(v)) ex = v; }
-        if (autoStart) { snprintf(cmd, sizeof cmd, "EX %X\r", unsigned(ex)); for (const char* q = cmd; *q; q++) keyQueue.push_back(uint8_t(*q)); }
+        std::vector<uint8_t> bytes;
+        int exec = 0, start = parseEnt(data, len, bytes, exec);
+        if (start < 0) { err = "Not an ENT file"; return false; }
+        for (size_t k = 0; k < bytes.size(); k++) write(uint16_t(start + int(k)), bytes[k]);
+        if (autoStart) { snprintf(cmd, sizeof cmd, "EX %X\r", unsigned(exec)); for (const char* q = cmd; *q; q++) keyQueue.push_back(uint8_t(*q)); }
         return true;
     }
-    err = "The Sol-20 takes tapes (.SVT) and programs (.HEX, .ENT)";
+    err = "The Sol-20 takes tapes (.SVT, or a ZIP of one with its files) and programs (.HEX, .ENT)";
     return false;
 }
 
@@ -261,7 +335,36 @@ void Sol20::setOption(int id, int value) {
 int Sol20::getOption(int id) const {
     if (id == OPT_MODEL) return model;
     if (id == OPT_FAST_LOAD) return fastLoad;
+    if (id == OPT_TAPE_MODIFIED) return !saved.empty();
     return 0;
+}
+
+// What was saved, as Solace's text: each file's header (H) and its bytes (D, the tape's checksums kept)
+std::vector<uint8_t> Sol20::tapeImage() {
+    std::string s = "SVT1: Saved by Kilobyte\r\n";
+    size_t i = 0;
+    char line[96];
+    while (i < saved.size()) {
+        while (i < saved.size() && saved[i] == 0) i++;             // the leader
+        if (i >= saved.size() || saved[i] != 1 || i + 18 > saved.size()) break;
+        const uint8_t* h = &saved[i + 1];
+        std::string name;
+        for (int k = 0; k < 5 && h[k] && h[k] != ' '; k++) name += char(h[k]);
+        int length = h[7] | h[8] << 8;
+        snprintf(line, sizeof line, "C 50\r\nH %-5s %02X %04X %04X %04X\r\n", name.c_str(), h[6], length, h[9] | h[10] << 8, h[11] | h[12] << 8);
+        s += line;
+        i += 18;
+        // the data: a checksum after each 256 bytes and after the last
+        size_t n = size_t(length) + (size_t(length) + 255) / 256;
+        size_t end = std::min(saved.size(), i + n);
+        for (size_t k = i; k < end; k += 16) {
+            s += "D";
+            for (size_t j = k; j < std::min(end, k + 16); j++) { snprintf(line, sizeof line, " %02X", saved[j]); s += line; }
+            s += "\r\n";
+        }
+        i = end;
+    }
+    return std::vector<uint8_t>(s.begin(), s.end());
 }
 
 // ------------------------------------------------------------------ running
@@ -362,17 +465,18 @@ void Sol20::io(StateIO& s) {
     if (!s.saving) { tapeGaps.resize(g.size() / 4); memcpy(tapeGaps.data(), g.data(), tapeGaps.size() * 4); }
     uint64_t pos = tapePos; s.v(pos); tapePos = size_t(pos);
     s.v(tapeWait); s.v(tapeOn); s.v(tapeDav); s.v(tapeByte); s.v(serDav); s.v(serByte);
+    s.bytes(saved, 1 << 22);
 }
 
 std::vector<uint8_t> Sol20::saveState() {
-    std::vector<uint8_t> out = {'S', 'O', 'L', '2', 1};
+    std::vector<uint8_t> out = {'S', 'O', 'L', '2', 2};
     StateIO s(out);
     io(s);
     return out;
 }
 
 bool Sol20::loadState(const uint8_t* data, size_t len) {
-    if (len < 5 || memcmp(data, "SOL2", 4) != 0 || data[4] != 1) return false;
+    if (len < 5 || memcmp(data, "SOL2", 4) != 0 || data[4] != 2) return false;
     StateIO s(data + 5, len - 5);
     io(s);
     if (!s.ok || tape.size() != tapeGaps.size()) { tapeEject(); reset(); return false; }

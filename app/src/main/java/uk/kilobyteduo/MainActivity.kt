@@ -1184,6 +1184,12 @@ class MainActivity : Activity() {
                 emu.setOptionValue(NativeMachine.OPT_FDC_8271, if (prefs.bbc8271) 1 else 0)
                 toast(if (prefs.bbc8271) "The original 8271 disc interface, with Acorn's DFS for it (reset)" else "The 1770 disc interface, with DFS 2.26 (reset)")
             }
+        if (profile === AltairProfile)
+            items += MenuItem("VDM-1 display: " + if (prefs.altairVdm1) "on, at CC00h" else "off (the terminal)") {
+                prefs.altairVdm1 = !prefs.altairVdm1
+                emu.setOptionValue(NativeMachine.OPT_VDM1, if (prefs.altairVdm1) 1 else 0)
+                toast(if (prefs.altairVdm1) "The VDM-1's screen shows in place of the terminal: its 1K at CC00h" else "The terminal again")
+            }
         if (profile === BbcProfile && emu.getOption(NativeMachine.OPT_SIDEWAYS_RAM) >= 0)
             items += MenuItem("Sideways RAM: " + if (prefs.bbcSidewaysRam) "64K, banks 4-7" else "none") {
                 prefs.bbcSidewaysRam = !prefs.bbcSidewaysRam
@@ -2564,6 +2570,7 @@ class MainActivity : Activity() {
         emu.setOptionValue(NativeMachine.OPT_JOY_PORT, prefs.joyPort)
         emu.setOption(NativeMachine.OPT_TRUE_DRIVE, prefs.trueDrive)
         if (profile === AmigaProfile) emu.setOption(NativeMachine.OPT_SECOND_DRIVE, prefs.amigaDf1)
+        if (profile === AltairProfile) emu.setOptionValue(NativeMachine.OPT_VDM1, if (prefs.altairVdm1) 1 else 0)
         if (profile === BbcProfile) emu.setOptionValue(NativeMachine.OPT_SECOND_PROCESSOR, prefs.bbcCopro)
         if (profile === BbcProfile) {
             emu.setOptionValue(NativeMachine.OPT_SIDEWAYS_RAM, if (prefs.bbcSidewaysRam) 1 else 0)
@@ -2971,6 +2978,12 @@ class MainActivity : Activity() {
                 loadBytes(name.substringBeforeLast('.'), bytes)
                 return
             }
+            if (name.substringAfterLast('.', "").lowercase() == "zip" && isSolTapeZip(bytes)) {
+                // A Sol-20 tape that lists its programs as ENT files beside it: the computer takes the whole ZIP.
+                mediaSet = emptyList()
+                loadBytes(name.substringBeforeLast('.') + ".svz", bytes)
+                return
+            }
             if (name.substringAfterLast('.', "").lowercase() == "zip" && isNewBrainTapeZip(bytes)) {
                 // A NewBrain tape kept as its files and their order (_dir.txt): the computer takes the whole ZIP.
                 mediaSet = emptyList()
@@ -3006,6 +3019,21 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             error(e.message ?: e.toString())
         }
+    }
+
+    /** A ZIP holding a Sol-20 tape (.SVT) and the ENT files it may name. */
+    private fun isSolTapeZip(zip: ByteArray): Boolean {
+        var svt = false; var ent = false
+        try {
+            ZipInputStream(ByteArrayInputStream(zip)).use { z ->
+                while (true) {
+                    val e = z.nextEntry ?: break
+                    val n = e.name.substringAfterLast('/').lowercase()
+                    if (n.endsWith(".svt")) svt = true else if (n.endsWith(".ent")) ent = true
+                }
+            }
+        } catch (_: Exception) { return false }
+        return svt && ent
     }
 
     /** A ZIP holding a NewBrain tape: a _dir.txt and the tape files it lists. */

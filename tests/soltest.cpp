@@ -24,6 +24,8 @@ int main(int argc, char** argv) {
     for (; i < argc; i++) {
         std::string a = argv[i];
         if (a == "type" && i + 2 < argc) { m->typeForTest(argv[i + 1]); run(atoi(argv[i + 2])); i += 2; }
+        else if (a == "svt" && i + 1 < argc) { auto t = m->tapeImage(); FILE* f = fopen(argv[++i], "wb"); fwrite(t.data(), 1, t.size(), f); fclose(f); }
+        else if (a == "play") m->tapePlay(true);
         else if (a == "png" && i + 1 < argc) {
             FILE* f = fopen(argv[++i], "wb");
             fprintf(f, "P6\n%d %d\n255\n", Sol20::W, Sol20::H);

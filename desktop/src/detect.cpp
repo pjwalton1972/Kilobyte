@@ -9,6 +9,7 @@
 #include <cstring>
 #include <set>
 #include <zlib.h>
+#include "../../app/src/main/cpp/machines/s100/s100.h"
 
 namespace {
 
@@ -221,6 +222,7 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "hex") return is("sol20") ? "sol20" : "altair";
     if ((ext == "bas" || ext == "dat") && (is("newbrain") || isNewBrainTape(d))) return "newbrain";
     if (ext == "tap" && (is("lynx") || isLynxTap(d))) return "lynx";
+    if (ext == "tap" && (is("altair") || S100::isMitsTape(d.data(), d.size()))) return "altair";
     if (ext == "tap") {
         if (is("atom")) return "atom";
         bool c64raw = starts(d, "C64-TAPE-RAW");
