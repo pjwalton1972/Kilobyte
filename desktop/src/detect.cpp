@@ -186,6 +186,9 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "jv1" || ext == "jv3") return "trs80";
     if (ext == "dsk") {
         if (is("msx") || is("atom") || is("apricot") || is("ti99") || is("dragon") || is("coco") || is("trs80") || is("oric") || is("newbrain")) return h();
+        // an Altair disc: 77 tracks of 32 sectors of 137 bytes, or the minidisk's 35 of 16 (give or take 4K)
+        auto near = [&](size_t n) { return d.size() + 4096 >= n && d.size() <= n + 4096; };
+        if (is("altair") || near(337568) || near(76720)) return "altair";
         if (isOricDisk(d)) return "oric";
         if (isTiDisk(d)) return "ti99";
         if (starts(d, "ACT Apricot disk image")) return "apricot";
@@ -305,6 +308,6 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
         switch (uefTarget(d)) { case 1: return "electron"; case 4: return "atom"; default: return "bbc"; }
     }
     if (ext == "crt") return d.size() >= 16 && starts(d, "C64 CARTRIDGE") ? "c64" : "vic20";
-    if (ext == "bin") return is("ti99") ? "ti99" : byType(ext);
+    if (ext == "bin") return is("ti99") || is("altair") ? hint.c_str() : byType(ext);
     return byType(ext);
 }

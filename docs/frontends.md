@@ -53,6 +53,7 @@ own browser (ZIPs, multi-disk sets, auto-start and disk write-back included).
 | Amstrad PCW | `pcw` | 8256, 8512 |
 | Camputers Lynx | `lynx` | 48, 96, 128 |
 | Grundy NewBrain | `newbrain` | 1 |
+| Altair 8800 and IMSAI 8080 | `altair` | 1 Altair, 2 IMSAI |
 | Acorn Archimedes A3000 | `archimedes` | 3000 |
 | Apple IIGS | `apple2gs` | 3 |
 | Apple Lisa | `lisa` | 2 |

@@ -17,7 +17,6 @@ cd "$src"
 list=$(mktemp)
 git ls-files | while IFS= read -r f; do
   case "$f" in
-    retrofax/*|tools/retrobeeb/retrofax.yml) continue ;;    # (RetroFax: private for now)
     app/src/personal/*|keystore/*|.github/*|site/*|docs/*|tests/*|tools/public/*|tools/retrobeeb-public/*|tools/export-*|README.md) continue ;;
   esac
   [ -f "$f" ] || continue

@@ -147,6 +147,7 @@ class MainActivity : Activity() {
             "pcw", "pcw8256", "pcw8512", "8256", "8512", "amstradpcw" -> PcwProfile
             "lynx", "camputers", "camputerslynx", "lynx48", "lynx96", "lynx128" -> LynxProfile
             "newbrain", "grundy", "grundynewbrain" -> NewBrainProfile
+            "altair", "altair8800", "imsai", "imsai8080", "s100", "mits" -> AltairProfile
             "atarist", "st", "atari_st", "atari-st", "ataristf", "atari520st", "atari1040st", "tos" -> AtariStProfile
             "mac", "macintosh", "macplus", "mac512", "mac512k", "mac512ke", "macos", "classicmac" -> MacProfile
             "amiga", "amiga500", "a500", "amiga500plus", "a500plus", "a500+", "amigaocs" -> AmigaProfile
@@ -2405,6 +2406,7 @@ class MainActivity : Activity() {
                     "• Amstrad CPC 464 and 6128, PC1512 and PC1640, and PCW8256 and PCW8512\n" +
                     "• Camputers Lynx 48K, 96K and 128K\n" +
                     "• Grundy NewBrain\n" +
+                    "• MITS Altair 8800 and IMSAI 8080, with their front panels\n" +
                     "• Commodore 64 (with 1541 drive) and VIC-20\n" +
                     "• Acorn BBC Micro Model B and BBC Master 128\n" +
                     "• Apple ][, ][ plus, //e, enhanced //e and //c\n" +

@@ -180,6 +180,12 @@ in the public domain; glyphs from the Arev fonts are (c) Tavmjong Bah. The
 full licence is in DejaVu-LICENSE.txt beside the font in the desktop app.
 
 ============================================================
+Bedstead
+The Altair 8800's and IMSAI 8080's terminal and front panel letters are drawn
+from Ben Harris's Bedstead font (bjh21.me.uk/bedstead), which is in the public
+domain (CC0 1.0).
+
+============================================================
 xDMS
 DMS disk unpacking uses xDMS 1.3 by Andre Rodrigues de la Rocha (public domain),
 whose Deep mode routines come from LZHUF by Haruyasu Yoshizaki.

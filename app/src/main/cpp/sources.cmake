@@ -5,6 +5,7 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/core/netservices.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/media.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/z80.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/i8080.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/tape.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/ay8912.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/fdc765.cpp
@@ -58,6 +59,7 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/machines/pcw/pcw.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/lynx/lynx.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/newbrain/newbrain.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/s100/s100.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/mcs51.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/apricot/apricot.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/plexus/plexus.cpp

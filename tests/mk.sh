@@ -8,4 +8,6 @@ g++ -O2 -std=c++17 -DHAVE_KAYPRO -DHAVE_OSBEXEC -o cpmtest cpmtest.cpp $C/machin
 g++ -O2 -std=c++17 -o pctest pctest.cpp $C/machines/pc/pc.cpp $C/machines/pc/pcdisk.cpp $C/machines/pc486/vga.cpp $C/core/i8088.cpp
 g++ -O2 -std=c++17 -o pcwtest pcwtest.cpp $C/machines/pcw/pcw.cpp $C/machines/rainbow/sectordisk.cpp $C/core/fdc765.cpp $C/core/z80.cpp
 g++ -O2 -std=c++17 -o lynxtest lynxtest.cpp $C/machines/lynx/lynx.cpp $C/core/z80.cpp
+g++ -O2 -std=c++17 -o s100test s100test.cpp $C/machines/s100/s100.cpp $C/core/i8080.cpp
+g++ -O2 -std=c++17 -o i8080test i8080test.cpp $C/core/i8080.cpp
 g++ -O2 -std=c++17 -o nbtest nbtest.cpp $C/machines/newbrain/newbrain.cpp $C/core/z80.cpp $C/core/fdc765.cpp $C/machines/rainbow/sectordisk.cpp -lz

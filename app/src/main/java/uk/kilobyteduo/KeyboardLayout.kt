@@ -395,6 +395,34 @@ object Themes {
         brand = "CAMPUTERS ", brandColor = 0xFFEDEDED.toInt(), brandAccent = "Lynx 48K",
         brandAccentColor = 0xFFE04848.toInt(),
     )
+    // The Altair's terminal: a 1970s video terminal's grey case, off-white keys, dark control keys.
+    val ALTAIR_TERMINAL = KeyTheme(
+        case = 0xFFB8B4AA.toInt(), key = 0xFFECE8DD.toInt(), label = 0xFF24221E.toInt(),
+        special = 0xFF5B5852.toInt(), specialLabel = 0xFFF4F1EA.toInt(),
+        function = 0xFF2F5E95.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF5A554E.toInt(), symbol = 0xFF5A554E.toInt(),
+        brand = "ALTAIR ", brandColor = 0xFF24221E.toInt(), brandAccent = "8800",
+        brandAccentColor = 0xFF2F5E95.toInt(),
+    )
+    val IMSAI_TERMINAL = ALTAIR_TERMINAL.copy(function = 0xFFB8322C.toInt(), brand = "IMSAI ", brandAccent = "8080",
+        brandAccentColor = 0xFFB8322C.toInt())
+    // The front panels: the Altair's dark face and silver switches, the IMSAI's blue face and red and blue paddles.
+    val ALTAIR_PANEL = KeyTheme(
+        case = 0xFF1E2229.toInt(), key = 0xFFC8CCD2.toInt(), label = 0xFF1E2229.toInt(),
+        special = 0xFF2C5D96.toInt(), specialLabel = 0xFFFFFFFF.toInt(),
+        function = 0xFF6E747C.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFFB0B8C8.toInt(), symbol = 0xFFB0B8C8.toInt(),
+        brand = "ALTAIR ", brandColor = 0xFFF2F2F2.toInt(), brandAccent = "8800 front panel",
+        brandAccentColor = 0xFF6FA6E0.toInt(),
+    )
+    val IMSAI_PANEL = KeyTheme(
+        case = 0xFF1C2E6A.toInt(), key = 0xFF2E5FC8.toInt(), label = 0xFFFFFFFF.toInt(),
+        special = 0xFFC8302C.toInt(), specialLabel = 0xFFFFFFFF.toInt(),
+        function = 0xFF8A93B5.toInt(), functionLabel = 0xFF101830.toInt(),
+        keyword = 0xFFB0B8C8.toInt(), symbol = 0xFFB0B8C8.toInt(),
+        brand = "IMSAI ", brandColor = 0xFFF2F2F2.toInt(), brandAccent = "8080 front panel",
+        brandAccentColor = 0xFFFF7060.toInt(),
+    )
     // Grundy NewBrain: charcoal case, black keys with cream legends.
     val GRUNDY_NEWBRAIN = KeyTheme(
         case = 0xFF1E1E20.toInt(), key = 0xFF101012.toInt(), label = 0xFFEAE5D8.toInt(),
@@ -2161,6 +2189,77 @@ object PlexusLayout {
         ),
         theme = Themes.PLEXUS,
     )
+}
+
+/**
+ * Altair 8800 and IMSAI 8080: the terminal's keyboard (ASCII; letters as
+ * capitals, the machine applies SHIFT, CTRL and CAPS LOCK) and the front
+ * panel's switches. Codes as S100 in machines/s100/s100.h.
+ */
+object AltairLayout {
+    const val SHIFT = 0x100
+    const val CTRL = 0x101
+    const val CAPS = 0x102
+    const val UP = 0x110
+    const val DOWN = 0x111
+    const val RIGHT = 0x112
+    const val LEFT = 0x113
+    const val SW_ADDR = 0x200
+    const val SW_RUN = 0x210
+    const val SW_STOP = 0x211
+    const val SW_STEP = 0x212
+    const val SW_EXAMINE = 0x213
+    const val SW_EXAMINE_NEXT = 0x214
+    const val SW_DEPOSIT = 0x215
+    const val SW_DEPOSIT_NEXT = 0x216
+    const val SW_RESET = 0x217
+    const val SW_CLEAR_ALL = 0x218
+    const val ESC = 27
+    const val TAB = 9
+    const val RETURN = 13
+    const val LINEFEED = 10
+    const val BACKSPACE = 8
+    const val DELETE = 127
+    const val SPACE = 32
+    const val CTRL_C = 3
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun n(label: String, sym: String = "") = KeyDef(label, label[0].code, symbol = sym)
+
+    private fun terminal(name: String, theme: KeyTheme) = KeyboardLayout(
+        name,
+        listOf(
+            listOf(s("ESC", ESC, 1.25f), n("1", "!"), n("2", "@"), n("3", "#"), n("4", "$"), n("5", "%"), n("6", "^"), n("7", "&"),
+                n("8", "*"), n("9", "("), n("0", ")"), n("-", "_"), n("=", "+"), n("`", "~"), s("BACK SPACE", BACKSPACE, 1.75f)),
+            listOf(s("TAB", TAB, 1.5f), n("Q"), n("W"), n("E"), n("R"), n("T"), n("Y"), n("U"), n("I"), n("O"), n("P"),
+                n("[", "{"), n("]", "}"), s("LINE FEED", LINEFEED, 1.25f), s("RUB OUT", DELETE, 1.25f)),
+            listOf(s("CTRL", CTRL, 1.75f, true), n("A"), n("S"), n("D"), n("F"), n("G"), n("H"), n("J"), n("K"), n("L"),
+                n(";", ":"), n("'", "\""), s("RETURN", RETURN, 2.25f)),
+            listOf(s("SHIFT", SHIFT, 2.25f, true), n("Z"), n("X"), n("C"), n("V"), n("B"), n("N"), n("M"),
+                n(",", "<"), n(".", ">"), n("/", "?"), n("\\", "|"), s("SHIFT", SHIFT, 1.75f, true)),
+            listOf(s("CAPS LOCK", CAPS, 2f), KeyDef("", SPACE, weight = 9f), s("←", LEFT), s("↑", UP), s("↓", DOWN), s("→", RIGHT)),
+        ),
+        theme = theme,
+    )
+    val altairTerminal = terminal("Altair 8800 terminal", Themes.ALTAIR_TERMINAL)
+    val imsaiTerminal = terminal("IMSAI 8080 terminal", Themes.IMSAI_TERMINAL)
+
+    // The front panel: the address switches (A15-A8 are the sense switches), then the controls.
+    private fun sw(bit: Int) = KeyDef("$bit", SW_ADDR + bit, keyword = if (bit >= 8) "SENSE" else "", style = KeyDef.NORMAL)
+    private fun c(label: String, code: Int, w: Float = 1.5f) = KeyDef(label, code, weight = w, style = KeyDef.SPECIAL)
+    private fun panel(name: String, theme: KeyTheme) = KeyboardLayout(
+        name,
+        listOf(
+            (15 downTo 8).map { sw(it) },
+            (7 downTo 0).map { sw(it) },
+            listOf(c("STOP", SW_STOP), c("RUN", SW_RUN), c("SINGLE STEP", SW_STEP), c("RESET", SW_RESET), KeyDef("ALL DOWN", SW_CLEAR_ALL, weight = 1.5f, style = KeyDef.FUNCTION)),
+            listOf(c("EXAMINE", SW_EXAMINE, 2f), c("EXAMINE NEXT", SW_EXAMINE_NEXT, 2f), c("DEPOSIT", SW_DEPOSIT, 2f), c("DEPOSIT NEXT", SW_DEPOSIT_NEXT, 2f)),
+        ),
+        theme = theme,
+    )
+    val altairPanel = panel("Altair 8800 front panel", Themes.ALTAIR_PANEL)
+    val imsaiPanel = panel("IMSAI 8080 front panel", Themes.IMSAI_PANEL)
 }
 
 /**

@@ -82,6 +82,19 @@ Hardware details follow MAME's BSD-licensed pcw driver, John Elliott's PCW hardw
 
 Hardware details follow MAME's BSD-licensed camplynx driver and its tape and disc formats, read for reference; the code is new. ROM: `lynx.rom` = the 48K pair (lynx48-1, lynx48-2), the 96K's three (9646, 9645, 9644 padded), the 128K's three, and the disc ROM; Camputers no longer trades, so it is in personal builds only. Not yet: the printer, joysticks, writing tapes.
 
+## MITS Altair 8800 and IMSAI 8080
+
+| Feature | Status |
+|---|---|
+| Hardware | An 8080 at 2 MHz (core/i8080.cpp: every opcode, undocumented ones included, passing TST8080, 8080PRE, CPUTEST and the full 8080 exerciser) with 64K of RAM |
+| Front panel | Drawn above the terminal with its lights (address, data, status; the IMSAI's programmed output lights at port FFh) and switches: the 16 address switches (the top 8 are the sense switches, port FFh), RUN, STOP, SINGLE STEP, EXAMINE (NEXT), DEPOSIT (NEXT) and RESET. On the keyboard, "Classic" is the front panel's switches and "Large" the terminal's keys |
+| Terminal | An 80 x 24 terminal on the 88-2SIO's first port (10h-11h) and the 88-SIO's (00h-01h): the ADM-3A's control codes, VT52's and the common VT100 ones. The 2SIO's second port (12h-13h) is the WiFi modem |
+| Discs | The 88-DCDD controller (08h-0Ah) with four drives (two in the menus): SIMH-style .DSK images of 8-inch discs (77 tracks of 32 sectors of 137 bytes) and minidisks (35 of 16), read and written. A disc boot loader of our own at FF00h does what MITS's did; opening a disc starts it |
+| Programs | Intel HEX (.hex, .ihx) loaded where it says and started; binaries (.bin) loaded at 0000h and started |
+| Tested | Burcon CP/M 2.2 (DIR, STAT, PIP copying a file, MBASIC), CP/M 3, Altair Disk Extended BASIC, Altair minidisk BASIC; a program toggled in on the IMSAI's switches |
+
+The 88-DCDD's behaviour follows SIMH's AltairZ80 (MIT-style licence), read for reference; the code is new. The terminal and panel fonts are drawn from Bedstead (CC0). No ROMs are needed. Not yet: the Altair's cassette interface and its paper tape loader, interrupts, Cromemco's Dazzler and the VDM-1.
+
 ## Grundy NewBrain
 
 | Feature | Status |
