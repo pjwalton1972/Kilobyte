@@ -192,6 +192,7 @@ NOTICES.txt has the exact links. The licences screen shows the full GNU GPL v2, 
 | ZX Spectrum 48K, 128K, +2 and +3; Interface 1 (edition 2); ZX81 (edition 3); QL JS ROM and IPC firmware | © Sinclair Research, now Amstrad | Amstrad allows them to be distributed for use with emulators, provided the copyright messages are not changed |
 | Amstrad CPC 464 and 6128, AMSDOS, the RS232C interface ROM (v1.01) | © Amstrad (CPC BASIC © Locomotive Software) | The same permission from Amstrad |
 | Amstrad PC1512 BIOS (40044/40043, V1) and character ROM (40045) | © Amstrad | The same permission from Amstrad |
+| Amstrad PCW8256/8512 printer controller program (40026, the 8041) | © Amstrad | The same permission from Amstrad |
 | Amstrad PC1640 BIOS (40044/40043, 88xx) and IGA EGA BIOS (40100) | © Amstrad (the EGA BIOS © Paradise Systems and Amstrad) | The same permission from Amstrad |
 | Open ROMs, EmuTOS, Minerva, SeaBIOS, FreeDOS | Free software | See *Programs shipped beside the app* |
 
