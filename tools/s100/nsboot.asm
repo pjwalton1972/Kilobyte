@@ -55,5 +55,6 @@ RD:     LDA 0EB40h
         CALL PATCH
         POP H
         MVI L,0Ah
+        LXI D,0EB40h     ; (as North Star's PROM leaves it: loaders find the card from D)
         PCHL
 #CON

@@ -69,3 +69,4 @@ tests/plextest
 tests/script
 tests/trace
 tests/vic20test
+__pycache__/

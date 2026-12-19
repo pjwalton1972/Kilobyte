@@ -127,5 +127,9 @@ private:
     uint32_t fb[W * H];
     void render(uint32_t* pixels);
     NorthStar ns{true};
+    // the Horizon-style port's terminal (see termPut)
+    bool termOn = false;
+    int tRow = 0, tCol = 0, tEsc = 0;
+    void termPut(uint8_t c);
     void io(StateIO& s);
 };

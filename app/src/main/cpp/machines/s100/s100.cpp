@@ -47,6 +47,7 @@ void S100::reset() {
     curX = curY = 0;
     escState = 0;
     keyQueue.clear();
+    horizon = false;
     rxReady = false; rxGap = 0;
     modemRx = false;
     for (auto& d : drv) { d.track = 0; d.sector = 0xFF; d.byte = 0xFF; d.flags = 0; }
@@ -88,6 +89,11 @@ uint8_t S100::in(uint8_t port) {
         case 0x01: if (rxReady) { rxReady = false; rxGap = CLOCK / 960; } return rxByte;
         // the 88-2SIO: 6850s, bit 0 = received, bit 1 = may send
         case 0x10: return uint8_t((rxReady ? 0x01 : 0) | 0x02);
+        // a North Star Horizon's first serial port (an 8251: bit 0 may send, bit 1 received,
+        // bit 2 sent, bit 7 DSR), on the terminal too, for CP/M discs set up for the Horizon
+        case 0x02: if (rxReady) { rxReady = false; rxGap = CLOCK / 960; } return rxByte;
+        case 0x03: return uint8_t(0x85 | (rxReady ? 0x02 : 0));
+        case 0x05: return 0x85;                                 // (its second port: nothing comes)
         case 0x11: if (rxReady) { rxReady = false; rxGap = CLOCK / 960; } return rxByte;
         case 0x12: return uint8_t((modemRx ? 0x01 : 0) | 0x02);
         // the 88-ACR, an 88-SIO: bit 0 low = a byte from the tape, bit 7 low = may record
@@ -144,10 +150,14 @@ uint8_t S100::in(uint8_t port) {
 void S100::out(uint8_t port, uint8_t v) {
     switch (port) {
         case 0x01: case 0x11: termPut(v & 0x7F); break;
+        // the Horizon-style port: its software also writes to 00h, which on a Horizon
+        // isn't the 88-SIO, so that no longer turns on the SIO's interrupts
+        case 0x02: termPut(v & 0x7F); horizon = true; sioInt = false; break;
+        case 0x03: horizon = true; sioInt = false; break;
         case 0x13: serial.send(v); break;
         case 0x10: rxIntA = (v & 0x80) && (v & 3) != 3; break;     // 6850 control: bit 7 receive interrupts; 3 resets
         case 0x12: rxIntB = (v & 0x80) && (v & 3) != 3; break;
-        case 0x00: sioInt = v & 0x01; break;                        // 88-SIO: bit 0 input interrupts
+        case 0x00: sioInt = !horizon && (v & 0x01); break;                        // 88-SIO: bit 0 input interrupts
         case 0x07: if (tapeOut.size() < (1u << 22)) tapeOut.push_back(v); break;   // recording
         case 0x08: {
             if (dirty) writeBack();
@@ -542,7 +552,7 @@ void S100::io(StateIO& s) {
     s.deque(keyQueue); s.v(rxGap); s.v(rxReady); s.v(rxByte); s.v(modemRx); s.v(modemByte);
     for (auto& d : drv) { s.bytes(d.img, 1 << 24); s.v(d.modified); s.v(d.track); s.v(d.sector); s.v(d.byte); s.v(d.flags); }
     s.v(cur); s.v(sectorTrue); s.arr(secBuf); s.v(dirty); s.v(bootSectors);
-    s.v(rxIntA); s.v(rxIntB); s.v(sioInt);
+    s.v(rxIntA); s.v(rxIntB); s.v(sioInt); s.v(horizon);
     s.bytes(tape, 1 << 22); s.bytes(tapeOut, 1 << 22);
     uint64_t tp = tapePos; s.v(tp); tapePos = size_t(tp);
     s.v(tapeWait); s.v(tapeOn); s.v(tapeRx); s.v(tapeByte);

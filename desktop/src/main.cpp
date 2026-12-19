@@ -3450,7 +3450,9 @@ void App::drawScreen(float top) {
             last = dst;
         }
     }
-    bool smooth = settings.geti("smooth", 0) || curve;
+    // (shrunk, as a big picture with the keyboard up in a small window is, sharp
+    // scaling drops whole columns, the thin strokes of a letter among them)
+    bool smooth = settings.geti("smooth", 0) || curve || dst.w < src.w - 0.5f || dst.h < src.h - 0.5f;
     (void)sharp;
     SDL_SetTextureScaleMode(tex, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
 

@@ -142,6 +142,7 @@ private:
     // interrupts: the 2SIO's receive interrupts (control bit 7) and the 88-SIO's (bit 0),
     // as RST 7 (no vectored interrupt card: the bus reads FFh)
     bool rxIntA = false, rxIntB = false, sioInt = false;
+    bool horizon = false;               // Horizon software has used its port at 02h-03h
 
     // display cards
     bool vdm = false;

@@ -14,6 +14,7 @@ void Sol20::reset() {
     cpu.reset();
     shadow = true;
     fa = 1; fc = 0; fe = 0;
+    termOn = false; tRow = tCol = tEsc = 0;
     keyQueue.clear(); keyGap = 0;
     tapeDav = false; tapeWait = 0;
     serDav = false;
@@ -44,8 +45,54 @@ uint8_t Sol20::in(uint8_t port) {
         case 0xFC: fa |= 1; keyGap = CLOCK / 60; return fc;
         case 0xFD: return 0;
         case 0xFF: return 0xFF;                                         // the sense switches, all off
+        // a North Star Horizon's first serial port (an 8251), for CP/M discs set up for the
+        // Horizon: the keyboard in, the screen out (bit 0 may send, bit 1 received, bit 7 DSR)
+        case 0x02: if (!(fa & 1)) { fa |= 1; keyGap = CLOCK / 60; return fc; } return 0;
+        case 0x03: return uint8_t(0x85 | (fa & 1 ? 0 : 0x02));
+        case 0x05: return 0x85;                                         // (its second port: nothing comes)
     }
     return 0xFF;
+}
+
+// The Horizon-style port's output: a terminal (the ADM-3A's codes) drawn straight into
+// the screen memory, scrolling with the scroll register as SOLOS does
+void Sol20::termPut(uint8_t c) {
+    auto at = [&](int r, int col) -> uint8_t& { return ram[0xCC00 + (((fe << 6) + r * COLS + col) & 0x3FF)]; };
+    if (!termOn) {
+        // take over from SOLOS: its cursor is the character with bit 7 set
+        termOn = true; tRow = ROWS - 1; tCol = 0;
+        for (int r = 0; r < ROWS; r++)
+            for (int col = 0; col < COLS; col++)
+                if (at(r, col) & 0x80) { tRow = r; tCol = col; at(r, col) &= 0x7F; }
+    }
+    auto lineFeed = [&] {
+        if (tRow < ROWS - 1) { tRow++; return; }
+        fe = uint8_t((fe + 1) & 15);
+        for (int col = 0; col < COLS; col++) at(ROWS - 1, col) = ' ';
+    };
+    at(tRow, std::min(tCol, COLS - 1)) &= 0x7F;
+    c &= 0x7F;
+    if (tEsc == 1) tEsc = c == '=' ? 2 : 0;
+    else if (tEsc == 2) { tRow = std::clamp(c - 32, 0, ROWS - 1); tEsc = 3; }
+    else if (tEsc == 3) { tCol = std::clamp(c - 32, 0, COLS - 1); tEsc = 0; }
+    else switch (c) {
+        case 0x0D: tCol = 0; break;
+        case 0x0A: lineFeed(); break;
+        case 0x08: if (tCol > 0) tCol = std::min(tCol, COLS) - 1; break;
+        case 0x0B: if (tRow > 0) tRow--; break;
+        case 0x0C: if (tCol < COLS - 1) tCol++; break;
+        case 0x1E: tRow = 0; tCol = 0; break;
+        case 0x1A:
+            for (int r = 0; r < ROWS; r++) for (int col = 0; col < COLS; col++) at(r, col) = ' ';
+            tRow = 0; tCol = 0;
+            break;
+        case 0x1B: tEsc = 1; break;
+        default:
+            if (c < 0x20 || c == 0x7F) break;
+            if (tCol >= COLS) { tCol = 0; lineFeed(); }              // (wrapping only when there's more)
+            at(tRow, tCol++) = c;
+    }
+    at(tRow, std::min(tCol, COLS - 1)) |= 0x80;                      // the cursor
 }
 
 void Sol20::out(uint8_t port, uint8_t v) {
@@ -54,6 +101,7 @@ void Sol20::out(uint8_t port, uint8_t v) {
         case 0xFB: if ((fa & 0xC0) && saved.size() < (1u << 22)) saved.push_back(v); break;   // recording
         case 0xFA: fa = uint8_t((fa & 1) | (v & 0xF0)); break;           // bits 7, 6: the cassette motors
         case 0xFE: fe = v; break;
+        case 0x02: termPut(v); break;
     }
 }
 
@@ -478,6 +526,8 @@ void Sol20::io(StateIO& s) {
     s.v(tapeWait); s.v(tapeOn); s.v(tapeDav); s.v(tapeByte); s.v(serDav); s.v(serByte);
     s.bytes(saved, 1 << 22);
     ns.io(s);
+    s.v(termOn); s.v(tRow); s.v(tCol); s.v(tEsc);
+    tRow = std::clamp(tRow, 0, ROWS - 1); tCol = std::clamp(tCol, 0, COLS);
 }
 
 std::vector<uint8_t> Sol20::saveState() {
