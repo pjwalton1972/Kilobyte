@@ -254,11 +254,13 @@ bool Pcw::listTrap() {
 
 // ------------------------------------------------------------------ the printer
 
-static const uint8_t HALF_STEP[4] = {0x01, 0x02, 0x04, 0x08}, FULL_STEP[4] = {0x03, 0x06, 0x0C, 0x09};
+// the motors' coil patterns in half steps: one coil, two, the next one...
+static const uint8_t PHASES[8] = {0x01, 0x03, 0x02, 0x06, 0x04, 0x0C, 0x08, 0x09};
 constexpr double PRN_MCU_PER_T = 11000000.0 / 15 / Pcw::CLOCK;      // 8041 cycles a Z80 T-state
-// points: a head step is 1/60 inch (CP/M's draft text is 6 steps a character, 10 to the inch), a
-// paper step 1/432 inch (72 to a 1/6 inch line); the needles are 1/72 inch apart
-constexpr double HEAD_STEP = 72.0 / 60, FEED_STEP = 72.0 / 432, PIN_PITCH = 72.0 / 72;
+// points: a head half step is 1/120 inch (CP/M's draft text is 6 full steps a character, 10 to
+// the inch; LocoScript's high quality text puts dots between them), a paper half step 1/864 inch
+// (72 full steps to a 1/6 inch line); the needles are 1/72 inch apart
+constexpr double HEAD_STEP = 72.0 / 120, FEED_STEP = 72.0 / 864, PIN_PITCH = 72.0 / 72;
 
 void Pcw::prnRun(int zt) {
     prnAcc += zt * PRN_MCU_PER_T;
@@ -286,15 +288,14 @@ void Pcw::prnStep(bool head) {
     uint8_t ph = head ? (prnShiftOut >> 4) & 15 : prnShiftOut & 15;
     int& st = head ? headPhase : feedPhase;
     int d = 0;
-    for (int k = 0; k < 4; k++) {
-        if (ph == FULL_STEP[k] || ph == HALF_STEP[k]) {
-            int diff = (k - st) & 3;
-            d = diff == 1 ? 1 : diff == 3 ? -1 : 0;
-            st = k;
-            break;
-        }
+    for (int k = 0; k < 8; k++) {
+        if (ph != PHASES[k]) continue;
+        int diff = (k - st) & 7;                  // the rotor turns the nearest way round
+        d = diff < 4 ? diff : diff > 4 ? diff - 8 : 0;
+        st = k;
+        break;
     }
-    if (head) headPos = std::clamp(headPos + d, 0, 4000);
+    if (head) headPos = std::clamp(headPos + d, 0, 8000);
     else if (d) { feedPos -= d; printer.paperFeed(); }          // the paper motor turns backwards to feed
 }
 

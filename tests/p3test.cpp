@@ -18,6 +18,7 @@ int main(int argc, char** argv) {
         if (cmd == "model") m.setOption(OPT_MODEL, atoi(argv[++i]));
         else if (cmd == "file") { auto d = rd(argv[++i]); std::string err, p(argv[i]); std::string ext = p.substr(p.rfind('.') + 1); if (!m.load(d.data(), d.size(), ext, true, err)) printf("load error: %s\n", err.c_str()); }
         else if (cmd == "run") runN(atoi(argv[++i]));
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (cmd == "ckey") { int k = atoi(argv[++i]); m.setKey(0, true); m.setKey(k, true); runN(4); m.setKey(k, false); m.setKey(0, false); runN(4); }
         else if (cmd == "key") { int k = atoi(argv[++i]); m.setKey(k, true); runN(atoi(argv[++i])); m.setKey(k, false); runN(3); }
         else if (cmd == "type") {

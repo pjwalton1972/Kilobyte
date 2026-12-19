@@ -3778,6 +3778,10 @@ static void pushKey(char c, bool down) {
     else if (l >= 'a' && l <= 'z') { e.key.key = SDL_Keycode(l); e.key.scancode = SDL_Scancode(SDL_SCANCODE_A + (l - 'a')); }
     else if (c >= '1' && c <= '9') { e.key.key = SDL_Keycode(c); e.key.scancode = SDL_Scancode(SDL_SCANCODE_1 + (c - '1')); }
     else if (c == '0') { e.key.key = SDLK_0; e.key.scancode = SDL_SCANCODE_0; }
+    else if (c == '.') { e.key.key = SDLK_PERIOD; e.key.scancode = SDL_SCANCODE_PERIOD; }
+    else if (c == '!') { e.key.key = SDLK_F1; e.key.scancode = SDL_SCANCODE_F1; }        // tests: F1
+    else if (c == '^') { e.key.key = SDLK_F9; e.key.scancode = SDL_SCANCODE_F9; }        // tests: F9
+    else if (c == '~') { e.key.key = SDLK_ESCAPE; e.key.scancode = SDL_SCANCODE_ESCAPE; } // tests: Escape
     else return;
     SDL_PushEvent(&e);
 }
@@ -3788,6 +3792,10 @@ void App::run() {
         if (test.at >= 0) {
             test.frame++;
             int t0 = test.at, per = 6;
+            if (const char* fk = SDL_getenv("KILOBYTE_F1")) {          // tests: F1 pressed at that frame (the QL's start-up screen)
+                int f = atoi(fk);
+                if (test.frame == f || test.frame == f + 8) pushKey('!', test.frame == f);
+            }
             if (const char* click = SDL_getenv("KILOBYTE_CLICK")) {     // "x,y[,frame]": a click there (at frame 100 unless given)
                 float cx = float(atof(click)), cy = float(atof(strchr(click, ',') + 1));
                 const char* third = strchr(strchr(click, ',') + 1, ',');

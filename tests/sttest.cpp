@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// sttest: model N | file F | run N | key K | mouse DX DY B | shot F | peek A | regs
+// sttest: model N | file F | run N | key K | mouse DX DY B | shot F | peek A | regs | prn [F.pdf] | chord A B
 #include "../app/src/main/cpp/machines/atarist/atarist.h"
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +20,8 @@ int main(int argc, char** argv) {
         else if (cmd == "hd") { if (m.attachHardDiskFile(argv[++i]) != 0) printf("hd attach failed\n"); }
         else if (cmd == "hdout") { int mod = m.getOption(OPT_HD_MODIFIED); printf("hd modified %d flush %d\n", mod, m.flushHardDiskFile(argv[++i])); }
         else if (cmd == "run") runN(atoi(argv[++i]));
+        else if (cmd == "prn") { printf("printed: used %d [%s]\n", int(m.printer.used()), m.printer.text().c_str()); if (i + 1 < argc && strstr(argv[i + 1], ".pdf")) { auto p = m.printer.pdf(); FILE* o = fopen(argv[++i], "wb"); fwrite(p.data(), 1, p.size(), o); fclose(o); } }
+        else if (cmd == "chord") { int a = strtol(argv[++i], 0, 0), b = strtol(argv[++i], 0, 0); m.setKey(a, true); runN(3); m.setKey(b, true); runN(5); m.setKey(b, false); runN(3); m.setKey(a, false); runN(3); }
         else if (cmd == "key") { int k = strtol(argv[++i], 0, 0); m.setKey(k, true); runN(3); m.setKey(k, false); runN(3); }
         else if (cmd == "mouse") { int dx = atoi(argv[++i]), dy = atoi(argv[++i]), b = atoi(argv[++i]); m.setMouse(dx, dy, b); runN(2); }
         else if (cmd == "peek") { int a = strtol(argv[++i], 0, 0); for (int q = 0; q < 16; q++) printf("%02X ", m.peek(a + q)); printf("\n"); }

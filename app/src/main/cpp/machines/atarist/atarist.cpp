@@ -63,7 +63,7 @@ void AtariST::reset() { powerOn(); }
 void AtariST::resetDevices() {
     // The RESET instruction: the peripherals start again, memory is kept.
     mfp = Mfp{};
-    mfp.inputs = 0xFF;
+    mfp.inputs = 0xFE;                 // as at power on: the printer not busy (GPIP0 low)
     aciaCr = 0; aciaSr = 0x02;
     ym.reset();
     updateIpl();

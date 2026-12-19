@@ -27,6 +27,7 @@ int main(int argc, char** argv) {
         else if (cmd == "hd") { auto d = rd(argv[++i]); std::string err; if (!m.attachHardDisk(d.data(), d.size(), err)) printf("hd error: %s\n", err.c_str()); m.reset(); }
         else if (cmd == "cpu") m.setOption(OPT_CPU_KHZ, atoi(argv[++i]));
         else if (cmd == "run") runN(atoi(argv[++i]));
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         // nvrset ADDR VAL: change one NVR byte as a saved copy would, fixing the checksum
         else if (cmd == "nvrset") {
             auto n = m.nonVolatile(); int a = strtol(argv[i + 1], 0, 0), v = strtol(argv[i + 2], 0, 0); i += 2;

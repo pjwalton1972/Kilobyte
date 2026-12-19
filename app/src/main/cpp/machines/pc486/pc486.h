@@ -39,6 +39,7 @@ public:
     bool hasSerialPort() const override { return true; }
     bool hasPrinter() const override { return true; }
     uint8_t lptData = 0, lptCtrl = 0;        // LPT1 (378h)
+    bool lptAck = false;
     bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
     void tapePlay(bool) override {}
     bool tapePlaying() const override { return false; }
