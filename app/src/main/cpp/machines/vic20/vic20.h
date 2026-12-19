@@ -3,6 +3,7 @@
 // Commodore VIC-20 (PAL): 6502, VIC 6561 video and sound, two 6522 VIAs,
 // RAM expansions, cartridges, tape, and the 1541 disk drive on the serial bus.
 #pragma once
+#include "../../core/cbmprinter.h"
 #include "../../core/machine.h"
 #include "../../core/m6502.h"
 #include "../../core/taperecorder.h"
@@ -18,6 +19,7 @@ public:
     // The user port's RS-232 (a VIC-1011A): the KERNAL bit-bangs it on VIA 1,
     // TxD on CB2, RxD on PB0 and CB1. OPEN 2,2,0,CHR$(8) is 1200 baud.
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: BASIC (8K), KERNAL (8K), CHARACTERS (4K), optionally the 1541 DOS ROM
     // (16K), then optionally the NTSC KERNAL (8K)
     Vic20(const uint8_t* roms, size_t romLen);
@@ -82,6 +84,7 @@ public:
 
 private:
     M6502 cpu;
+    CbmPrinter prn;                      // the printer as device 4 (see cbmprinter.h)
     Via6522 via1, via2;
     uint8_t ram[0x8000];                 // $0000-$7FFF (which parts exist depends on memConfig)
     uint8_t colorRam[0x400];

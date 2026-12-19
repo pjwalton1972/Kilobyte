@@ -20,6 +20,9 @@ class Printer {
 public:
     Printer() { reset(); }
     void put(uint8_t b);
+    // A raster printer's row of dots (the ZX Printer's 256): n dots across the
+    // given width in points, each a square; the paper then moves up one dot.
+    void rasterRow(const uint8_t* dots, int n, double width);
     // Something has been printed since the last clear().
     bool used() const { return !pages.empty() || pageStarted() || !plain.empty(); }
     int pageCount() const { return int(pages.size()) + (pageStarted() ? 1 : 0); }
@@ -40,6 +43,7 @@ private:
     struct Page {
         std::vector<Run> runs;
         std::vector<uint8_t> dots;          // graphics, 240 x 216 dpi, one bit a dot (empty if none)
+        bool fed = false;                   // a raster printer has printed on it (blank or not)
     };
     static constexpr int DOT_W = 1985, DOT_H = 2526;            // A4 at 240 x 216 dpi
 
@@ -63,7 +67,7 @@ private:
     std::vector<uint8_t> gfxCol;
     bool untilNul = false;
 
-    bool pageStarted() const { return !cur.runs.empty() || !cur.dots.empty(); }
+    bool pageStarted() const { return !cur.runs.empty() || !cur.dots.empty() || cur.fed; }
     double charW() const;
     double formLen() const { return pageLen > 0 ? pageLen : PAGE_H - TOP; }
     void printChar(uint8_t c);
@@ -72,6 +76,6 @@ private:
     void carriageReturn() { x = leftMargin; }
     void doEscape();
     int escapeLength(const std::vector<uint8_t>& e) const;
-    void dot(double px, double py, double w);
+    void dot(double px, double py, double w, double h = 1.0);
     void plainNewline();
 };

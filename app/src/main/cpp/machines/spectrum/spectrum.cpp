@@ -14,6 +14,7 @@ static const uint32_t PALETTE[16] = {
 };
 
 Spectrum::Spectrum(const uint8_t* roms, size_t romLen, Model m) : model(m), cpu(this) {
+    zxPrinter.paper = &printer;
     memset(rom48, 0xFF, sizeof rom48);
     memset(rom128, 0xFF, sizeof rom128);
     memset(romP3, 0xFF, sizeof romP3);
@@ -237,6 +238,7 @@ uint8_t Spectrum::in(uint16_t port) {
         if (ay.selected() == 14 && (serial.enabled || model != MODEL_PENTAGON)) { rsIf1 = false; return uint8_t((ay.read() & 0x3F) | (rsRxLine() ? 0x80 : 0)); }
         return ay.read();
     }
+    if ((port & 0xFF) == 0xFB) return zxPrinter.in();          // the ZX Printer
     if ((port & 0xFF) == 0x1F) return kempston;
     if ((port & 0xFF) == 0xDF) {
         // Kempston mouse: FADF buttons (active low: bit 0 right, bit 1 left), FBDF X, FFDF Y.
@@ -278,6 +280,7 @@ void Spectrum::out(uint16_t port, uint8_t v) {
         if ((port & 0x83) == 0x03) { beta.out((port >> 5) & 3, v); return; }
         if ((port & 0x83) == 0x83) { beta.out(4, v); return; }
     }
+    if ((port & 0xFF) == 0xFB) zxPrinter.out(v);              // the ZX Printer
     if (if1Present && (port & 1) && (port & 0x18) != 0x18) {
         int which = (port >> 3) & 3;
         if (which == 2) {                     // &F7: bit 0 is RS232 data out (inverted) with COMMS DATA set

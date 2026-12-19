@@ -6,6 +6,7 @@
 // disk interface (TR-DOS, .TRD/.SCL). Tapes: TAP, TZX, PZX, CSW; snapshots:
 // SNA, Z80, SZX; RZX input recordings play back.
 #pragma once
+#include "../../core/zxprinter.h"
 #include "../../core/machine.h"
 #include "../../core/z80.h"
 #include "../../core/tape.h"
@@ -32,8 +33,9 @@ public:
     void setKey(int key, bool down) override;
     // The 128K models' RS232 port (AY port A) goes to the WiFi modem.
     bool hasSerialPort() const override { return is128() && model != MODEL_PENTAGON; }
-    // the 128's RS232 port (with the modem off) and the +2A and +3's printer port
-    bool hasPrinter() const override { return is128() && model != MODEL_PENTAGON; }
+    // the ZX Printer, the 128's RS232 port (with the modem off) and the +2A and +3's printer port
+    bool hasPrinter() const override { return true; }
+    ZxPrinter zxPrinter;
     uint8_t lptData = 0, lptStrobe = 0;
     void setJoystick(uint8_t bits) override { kempston = bits & 0x1F; }
     // Kempston mouse.

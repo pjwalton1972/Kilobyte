@@ -20,6 +20,7 @@ Plus4::Plus4(const uint8_t* roms, size_t len) : cpu(this) {
     memset(tpoLo, 0xFF, sizeof tpoLo); memset(tpoHi, 0xFF, sizeof tpoHi);
     uint8_t* dst[4] = {basic, kernal, tpoLo, tpoHi};
     for (int i = 0; i < 4; i++) if (len >= size_t(i + 1) * 0x4000) memcpy(dst[i], roms + i * 0x4000, 0x4000);
+    prn.setup(kernal, sizeof kernal);
     for (int c = 0; c < 128; c++) {
         int hue = c & 15, lum = (c >> 4) & 7;
         if (hue == 0) { palette[c] = 0xFF000000; continue; }
@@ -343,6 +344,8 @@ int Plus4::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
         while (lineCycle < lineBudget) {
             if (cpu.PC == 0xF04A && romOn && (romBank & 0x0C) == 0 && trapLoad()) { lineCycle += 20; continue; }
             if (cpu.PC == 0xFFD8 && romOn && trapSave()) { lineCycle += 20; continue; }
+            if (prn.at(cpu.PC) && romOn && (romBank & 0x0C) == 0 &&
+                prn.trap(cpu, [this](uint16_t a) { return read(a); }, [this](uint16_t a, uint8_t v) { write(a, v); }, printer)) { lineCycle += 20; continue; }
             int c = cpu.step();
             lineCycle += c;
             if (serial.enabled) {

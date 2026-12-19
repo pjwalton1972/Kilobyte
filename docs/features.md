@@ -27,7 +27,8 @@ The computers with a printer port have an Epson-compatible dot matrix printer on
 The printer is on:
 - the parallel ports of the BBC Micro and Master, the Atom, the Nimbus, the Amstrad CPC, the Spectrum +2A and +3, the IBM PC, Tandy 1000, PC1512, PC1640 and 486 PC (LPT1), the MSX, the TRS-80 Model I and III, the Dragon (`PRINT #-2`), the Oric, the Atari ST, the Amiga, the Kaypro and the Sol-20 (`SET O=2` in SOLOS);
 - the Apple II's slot 1, on a printer card of Kilobyte's own (`PR#1`; what's printed shows on the screen too);
-- the Commodore 64's serial bus as device 4 (`OPEN 4,4` and `PRINT#4` or `CMD 4`), with the Commodore KERNAL (not the free Open ROMs); secondary address 7 prints in lower case;
+- the serial bus of the Commodore 64, 128, VIC-20, 16 and Plus/4 as device 4 (`OPEN 4,4` and `PRINT#4` or `CMD 4`), with the Commodore KERNAL (not the free Open ROMs); secondary address 7 prints in lower case;
+- the ZX Printer on the Spectrum 16K, 48K, 128 and +2 and on the ZX81 (`LPRINT`, `LLIST` and `COPY`): its 32-column silver paper comes out as pictures of the lines, 256 dots wide, as the real printer made them;
 - the serial printer ports of the Spectrum 128 and +2 (while the WiFi modem is off: `LPRINT`), the QL (SER2, and SER1 while the modem is off), the Rainbow and the Osborne Executive.
 
 ## Saving to disk

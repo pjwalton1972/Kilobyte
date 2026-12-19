@@ -7,6 +7,7 @@
 // (.PRG, .T64) are put straight into memory; .D64 disks load through a
 // KERNAL LOAD trap (a "virtual" drive 8).
 #pragma once
+#include "../../core/cbmprinter.h"
 #include "../../core/machine.h"
 #include "../../core/m6502.h"
 #include <string>
@@ -18,6 +19,7 @@ class Plus4 : public Machine, public Bus6502 {
 public:
     // The Plus/4's built-in 6551 (at $FD00) goes to the WiFi modem; the C16 has none.
     bool hasSerialPort() const override { return model == MODEL_PLUS4; }
+    bool hasPrinter() const override { return true; }
     enum { MODEL_C16 = 16, MODEL_PLUS4 = 4 };
     // roms: BASIC (16K), KERNAL (16K), 3-plus-1 low (16K), 3-plus-1 high (16K)
     Plus4(const uint8_t* roms, size_t romLen);
@@ -64,6 +66,7 @@ public:
 
 private:
     M6502 cpu;
+    CbmPrinter prn;                       // the printer as device 4 (see cbmprinter.h)
     int model = MODEL_PLUS4;
     uint8_t basic[0x4000], kernal[0x4000], tpoLo[0x4000], tpoHi[0x4000];
     uint8_t ram[0x10000];

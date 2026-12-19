@@ -6,6 +6,7 @@
 
 C128::C128(const uint8_t* roms, size_t len) {
     core = std::make_unique<C64>(roms, len, true);
+    core->prnOut = &printer;
 }
 
 void C128::setKey(int key, bool down) {

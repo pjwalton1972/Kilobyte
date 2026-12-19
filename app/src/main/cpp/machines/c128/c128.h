@@ -12,6 +12,7 @@
 class C128 : public Machine {
 public:
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }
     // roms: C64 BASIC (8K), C64 KERNAL (8K), CHARGEN (8K), C128 BASIC low/high (32K), C128 KERNAL (16K)
     C128(const uint8_t* roms, size_t romLen);
 

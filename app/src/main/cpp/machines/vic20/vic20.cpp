@@ -25,6 +25,7 @@ Vic20::Vic20(const uint8_t* roms, size_t len) : cpu(this) {
         drive->c64 = &iec;
     }
     memcpy(kernalPal, kernal, sizeof kernal);
+    prn.setup(kernal, sizeof kernal);
     if (len >= 0x5000 + 0x4000 + 0x2000) { memcpy(kernalNtsc, roms + 0x9000, 0x2000); haveNtscKernal = true; }
     memset(fb, 0, sizeof fb);
     reset();
@@ -63,6 +64,7 @@ void Vic20::setVideoStandard(bool n) {
     Y0 = n ? 6 : 32;
     tPerSample = double(CLOCK) / SAMPLE_RATE;
     memcpy(kernal, n ? kernalNtsc : kernalPal, sizeof kernal);
+    prn.setup(kernal, sizeof kernal);
     memset(fb, 0xFF, sizeof fb);
 }
 
@@ -384,6 +386,7 @@ int Vic20::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     while (!frameDone) {
         if (cpu.PC == 0xFFD5 && !driveActive() && trapLoad()) continue;
         if (cpu.PC == 0xFFD8 && !driveActive() && trapSave()) continue;
+        if (prn.at(cpu.PC) && prn.trap(cpu, [this](uint16_t a) { return read(a); }, [this](uint16_t a, uint8_t v) { write(a, v); }, printer)) continue;
         cpu.step();
     }
     frameCount++;

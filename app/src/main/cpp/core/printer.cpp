@@ -45,10 +45,10 @@ void Printer::lineFeed(double by) {
     }
 }
 
-void Printer::dot(double px, double py, double w) {
+void Printer::dot(double px, double py, double w, double h) {
     if (cur.dots.empty()) cur.dots.assign(size_t(DOT_W + 7) / 8 * DOT_H, 0);
     int x0 = int((LEFT + px) * 240 / 72), x1 = int((LEFT + px + w) * 240 / 72 + 0.5);
-    int y0 = int((TOP + py) * 3 + 0.5), y1 = y0 + 3;           // a pin is 1/72 inch: 3 rows at 216 dpi
+    int y0 = int((TOP + py) * 3 + 0.5), y1 = std::max(y0 + 1, int((TOP + py + h) * 3 + 0.5));   // (216 dpi: 3 rows a point)
     const size_t stride = size_t(DOT_W + 7) / 8;
     for (int yy = std::max(y0, 0); yy < std::min(y1, DOT_H); yy++)
         for (int xx = std::max(x0, 0); xx < std::min(std::max(x1, x0 + 2), DOT_W); xx++)
@@ -75,6 +75,14 @@ void Printer::printChar(uint8_t c) {
     else cur.runs.push_back({x, y, w, size, font, raise, under, std::string(1, char(ch))});
     plain += ch == 0xA3 ? std::string("\xC2\xA3") : std::string(1, char(ch));
     x += w;
+}
+
+void Printer::rasterRow(const uint8_t* dots, int n, double width) {
+    double w = width / n;
+    cur.fed = true;
+    for (int i = 0; i < n; i++) if (dots[i]) dot(i * w, y, w, w);
+    y += w;
+    if (y >= formLen() - 0.01) newPage();
 }
 
 // how many bytes (after ESC) a sequence takes, once its first few are known; 0 = not yet known

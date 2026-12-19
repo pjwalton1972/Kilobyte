@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Pete Walton
 // Commodore 64 (PAL).
 #pragma once
+#include "../../core/cbmprinter.h"
 #include "../../core/machine.h"
 #include "../../core/m6502.h"
 #include "../../core/cia6526.h"
@@ -18,6 +19,7 @@
 
 class C64 : public Machine, public Bus6502 {
 public:
+    Printer* prnOut = &printer;          // the C128 points this at its own printer
     bool hasSerialPort() const override { return true; }
     bool hasPrinter() const override { return true; }
     // roms: BASIC (8K), KERNAL (8K), CHARGEN (4K), optionally the 1541 DOS ROM (16K).
@@ -213,9 +215,7 @@ private:
     std::vector<uint8_t> d64;
     std::vector<VFile> vfiles;       // from .T64 / .PRG (device 1 and 8)
     bool trapLoad();
-    bool printerTrap();
-    bool prnListening = false;
-    int prnSecondary = 0;
+    CbmPrinter prn64, prn128;            // the printer as device 4 (see cbmprinter.h)
     bool trapSave();
     bool d64Dirty = false, d64Writable = false;    // SAVEd to; loaded as a .D64 (so it can go back)
     bool findFile(int device, const std::vector<uint8_t>& pattern, std::vector<uint8_t>& out);

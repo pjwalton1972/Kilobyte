@@ -8,6 +8,7 @@
 #include "../../core/machine.h"
 #include "../../core/z80.h"
 #include "../../core/state.h"
+#include "../../core/zxprinter.h"
 #include <string>
 #include <vector>
 
@@ -24,6 +25,8 @@ public:
     int width() const override { return W; }
     int height() const override { return H; }
     double frameRate() const override { return double(CLOCK) / (LINE_T * LINES); }
+    bool hasPrinter() const override { return true; }
+    ZxPrinter zxPrinter;                  // on port FBh
     void displayArea(int* r) const override { r[0] = 32; r[1] = 24; r[2] = 256; r[3] = 192; }
     void reset() override;
     int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;

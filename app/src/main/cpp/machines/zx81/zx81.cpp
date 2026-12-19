@@ -10,6 +10,7 @@ static constexpr uint32_t WHITE = 0xFFF0F0F0, BLACK = 0xFF101010;
 static constexpr int XOFF = 84, YOFF = 33;
 
 Zx81::Zx81(const uint8_t* r, size_t len) : cpu(this) {
+    zxPrinter.paper = &printer;
     memset(rom, 0xFF, sizeof rom);
     memcpy(rom, r, std::min(len, sizeof rom));
     std::fill(fb, fb + W * H, WHITE);
@@ -85,6 +86,7 @@ uint8_t Zx81::fetchOpcode(uint16_t a) {
 }
 
 uint8_t Zx81::in(uint16_t port) {
+    if ((port & 0xFF) == 0xFB) return zxPrinter.in();          // the ZX Printer
     if (port & 1) return 0xFF;
     // Reading the keyboard also starts the vertical sync (when the NMI
     // generator is off), resetting the character line counter.
@@ -94,7 +96,8 @@ uint8_t Zx81::in(uint16_t port) {
     return v | 0x40 | 0x80;                     // 50 Hz, no tape signal
 }
 
-void Zx81::out(uint16_t port, uint8_t) {
+void Zx81::out(uint16_t port, uint8_t v) {
+    if ((port & 0xFF) == 0xFB) zxPrinter.out(v);              // the ZX Printer
     if (vsync) {
         // Vertical sync ends: a new picture starts. Short sync pulses come from
         // keyboard reads in between (FAST mode); only a full frame is shown.
