@@ -34,7 +34,7 @@ public:
     void reset() override;
     int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;
     // Keys: the Osborne 1's codes (row * 8 + bit), KEY_ALPHA_LOCK toggles.
-    enum : int { KEY_SHIFT = 4, KEY_ALPHA_LOCK = 59 };
+    enum : int { KEY_CTRL = 2, KEY_SHIFT = 4, KEY_ALPHA_LOCK = 59 };
     void setKey(int key, bool down) override;
     void setJoystick(uint8_t) override {}
     bool load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) override;
@@ -101,6 +101,6 @@ private:
     uint8_t rows[8];
     bool lock = true;
     std::string typeQueue;
-    int typeWait = 0, typeHeld = -1, typeShift = 0;
+    int typeWait = 0, typeHeld = -1, typeShift = 0;   // typeShift: the modifier held (SHIFT or CTRL), 0 none
     void typeStep();
 };

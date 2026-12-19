@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pete Walton
 // Osborne 1, Osborne Executive and Kaypro II test harness.
 //   cpmtest osborne1|osbexec|kaypro ROMFILE [commands...]
-// Commands: disk FILE, disk2 FILE, run FRAMES, type TEXT, key CODE, screen, png FILE, info, save FILE
+// Commands: disk FILE, disk2 FILE, run FRAMES, type TEXT, key CODE, prn, screen, png FILE, info, save FILE
 #include "../app/src/main/cpp/machines/cpm/osborne1.h"
 #ifdef HAVE_OSBEXEC
 #include "../app/src/main/cpp/machines/cpm/osbexec.h"
@@ -107,6 +107,8 @@ int main(int argc, char** argv) {
             for (int f = 0; f < 3; f++) m->runFrame(px.data(), audio, 4000);
             m->setKey(k, false);
             i++;
+        } else if (c == "prn") {
+            printf("printed: [%s]\n", m->printer.text().c_str());
         } else if (c == "screen") {
             printf("----\n%s----\n", text(*m).c_str());
         } else if (c == "png") {

@@ -34,6 +34,7 @@ Amiga::Amiga(const uint8_t* roms, size_t len) : cpu(this) {
     if (len >= 0x40000 + 0x80000) kick204.assign(roms + 0x40000, roms + 0xC0000);
     if (len >= 0xC0000 + 0x80000) kick31.assign(roms + 0xC0000, roms + 0x140000);
     chip.assign(0x200000, 0);
+    printer.autoLineFeed = false;      // printer.device ends lines with LF CR itself
     slow.assign(0x80000, 0);
     for (auto& p : fb) p = 0xFF000000;
     powerOn();
@@ -549,6 +550,9 @@ void Amiga::lineFetchSetup() {
     // DDFSTOP is finished.
     int block = 8 * fetchMult;
     int blocks = (stop - start) / block + 1;
+    // Hires at 1x runs half a block further: (stop - start) / 4 + 2 words, in whole
+    // blocks (DDFSTRT 3C, DDFSTOP D0 is Workbench's 640 pixels: 40 words, not 38)
+    if (fetchRes == 1 && fetchMult == 1) blocks = ((stop - start) / 4 + 3) / 2;
     fetchStart = start;
     fetchWords = blocks * (block / fetchUnit);                  // units, each fetchMult words a plane
 }

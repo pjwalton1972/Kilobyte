@@ -212,23 +212,26 @@ void OsborneExec::typeStep() {
     if (typeWait > 0) { typeWait--; return; }
     if (typeHeld >= 0) {
         setKey(typeHeld, false);
-        if (typeShift) setKey(KEY_SHIFT, false);
+        if (typeShift) setKey(typeShift, false);
         typeHeld = -1; typeShift = 0;
-        typeWait = 1;
+        typeWait = 3;                       // CP/M misses keys that come faster
         return;
     }
     while (!typeQueue.empty()) {
         char c = typeQueue[0];
         typeQueue.erase(0, 1);
         int row, bit; bool shift;
+        int mod = 0;
+        if (c >= 1 && c <= 26 && c != '\r' && c != '\t' && c != '\n') { c = char('A' + c - 1); mod = KEY_CTRL; }   // CTRL and a letter
         if (!osbkeys::find(c, row, bit, shift)) continue;
         bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
         if (letter) shift = lock ? false : (c >= 'A' && c <= 'Z');
+        if (!mod && shift) mod = KEY_SHIFT;
         typeHeld = row * 8 + bit;
-        typeShift = shift;
-        if (shift) setKey(KEY_SHIFT, true);
+        typeShift = mod;
+        if (mod) setKey(mod, true);
         setKey(typeHeld, true);
-        typeWait = 1;
+        typeWait = 3;
         return;
     }
 }

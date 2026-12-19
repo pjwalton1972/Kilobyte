@@ -189,7 +189,14 @@ struct Z80Sio {
         if (!k.txFull) v |= 0x04;
         if (k.dcd) v |= 0x08;
         if (k.cts) v |= 0x20;
+        if (c == 0 && current() >= 0) v |= 0x02;    // channel A: an interrupt is pending
         return v;
+    }
+    // The source a handler is (or is about to be) dealing with: in service, else pending.
+    int current() const {
+        for (int i = 0; i < 6; i++) if (csrc(i)->service) return i;
+        for (int i = 0; i < 6; i++) if (csrc(i)->pend) return i;
+        return -1;
     }
     uint8_t read(int c, bool ctrl) {
         Ch& k = ch[c & 1];
@@ -203,7 +210,7 @@ struct Z80Sio {
         switch (r) {
             case 0: return rr0(c & 1);
             case 1: return uint8_t((k.shifting || k.txFull ? 0 : 0x01) | (k.overrun ? 0x20 : 0));
-            case 2: return (c & 1) ? vectorFor(-1) : ch[1].wr[2];
+            case 2: return (c & 1) ? vectorFor(current()) : ch[1].wr[2];
             default: return 0;
         }
     }
@@ -262,6 +269,10 @@ struct Z80Sio {
     }
 
     // daisy chain, highest first: A receive, A transmit, A external, then B's
+    const Z80IntSource* csrc(int i) const {
+        const Ch& k = ch[i / 3];
+        return i % 3 == 0 ? &k.rxIrq : i % 3 == 1 ? &k.txIrq : &k.extIrq;
+    }
     Z80IntSource* src(int i) {
         Ch& k = ch[i / 3];
         return i % 3 == 0 ? &k.rxIrq : i % 3 == 1 ? &k.txIrq : &k.extIrq;

@@ -299,6 +299,9 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
         while (p < d.size() && d[p] != 0x1A) p++;
         p++;
         bool acorn = p + 5 <= d.size() && d[p + 4] == 1 && (d[p + 3] == 10 || d[p + 3] == 16);
+        // the Rainbow's RX50: 80 tracks of 10 sectors of 512 bytes (the Kaypro's have 40)
+        bool rx50 = p + 5 <= d.size() && d[p + 4] == 2 && d[p + 3] == 10 && d.size() > 300000;
+        if (rx50 && !is("bbc") && !is("max80")) return "rainbow";
         return is("bbc") || acorn ? "bbc" : "max80";
     }
     if (ext == "dmk") return "max80";
