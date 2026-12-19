@@ -318,7 +318,7 @@ void Pcw::dwCommand(uint16_t c) {
     if (top == 0) {
         int sub = (c >> 8) & 15, prm = c & 0xFF;
         switch (sub) {
-            case 0x2: reply(0x51); break;                         // the PAR port: not busy, selected, ack high, bit 0
+            case 0x2: reply(0x11); break;                         // the PAR port: bit 6 low, not busy (LocoScript 4 and CP/M's PAR wait for it)
             case 0x4: printer.put(uint8_t(prm)); break;           // a byte out of the PAR port
             case 0x6: case 0xA: case 0xB: reply(0); break;
             case 0x7: dwIntOn = true; break;
