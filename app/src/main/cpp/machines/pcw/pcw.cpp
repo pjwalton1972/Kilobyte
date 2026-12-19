@@ -34,6 +34,7 @@ Pcw::Pcw(const uint8_t* rom, size_t romLen) : cpu(this), ram(0x80000) {
 
 void Pcw::reset() {
     biosBase = 0;
+    dwHi = dwReply = 0; dwHasReply = dwIntOn = dwIrq = false; dwX = dwY = 0;
     if (prn) {
         prn->reset();
         prnAcc = 0; prnP2 = prnP2Prev = 0xFF; prnShift = prnShiftOut = 0; prnPins = 0x1FF;
@@ -144,12 +145,18 @@ uint8_t Pcw::in(uint16_t port) {
             if (p == 0xF4) intCounter = 0;
             return v;
         }
-        // the 8256/8512's printer controller: no errors, idle, no printer;
-        // the 9512's parallel port: no printer busy
+        // the 8256/8512's printer controller (its own program, or: no errors,
+        // idle, no printer); the 9512's daisywheel controller
         case 0xFC: case 0xFD:
-            if (prn && model != 9512) return prn->hostRead(p & 1);
-            if (p == 0xFC) return model == 9512 ? 0x00 : 0xF8;
-            return model == 9512 ? 0xDF : 0x40;
+            if (model == 9512) {
+                if (p == 0xFD)       // can take commands, idle, interrupt, reply waiting
+                    return uint8_t(0x80 | 0x20 | 0x10 | (dwIrq ? 4 : 0) | (dwHasReply ? 1 : 0));
+                if (port & 0x100) return 0x3C;    // ribbon, paper, cover down, bail bar in
+                dwHasReply = false;
+                return dwReply;
+            }
+            if (prn) return prn->hostRead(p & 1);
+            return p == 0xFC ? 0xF8 : 0x40;
         case 0x9F: {                      // a Kempston joystick
             uint8_t v = 0;
             if (joy & JOY_RIGHT) v |= 1;
@@ -168,6 +175,10 @@ uint8_t Pcw::in(uint16_t port) {
 void Pcw::out(uint16_t port, uint8_t v) {
     uint8_t p = port & 0xFF;
     if (p < 0x80) { if (p & 1) fdc.writeData(v); return; }
+    if (p == 0xFC && model == 9512) {
+        if (port & 0x100) dwHi = v; else dwCommand(uint16_t((dwHi << 8) | v));
+        return;
+    }
     if ((p == 0xFC || p == 0xFD) && prn && model != 9512) { prn->hostWrite(p & 1, v); return; }
     switch (p) {
         case 0xF0: case 0xF1: case 0xF2: case 0xF3: bankReg[p & 3] = v; mapBlock(p & 3); break;
@@ -292,6 +303,39 @@ void Pcw::prnFire() {
         if (!(prnPins & (1 << n))) printer.needle(headPos * HEAD_STEP, feedPos * FEED_STEP + n * PIN_PITCH, PIN_PITCH, PIN_PITCH);
 }
 
+// ------------------------------------------------------------------ the 9512's daisywheel
+
+void Pcw::dwCommand(uint16_t c) {
+    int top = c >> 12, n = c & 0xFFF;
+    auto reply = [this](uint8_t r) { dwReply = r; dwHasReply = true; };
+    if (top == 0) {
+        int sub = (c >> 8) & 15, prm = c & 0xFF;
+        switch (sub) {
+            case 0x2: reply(0x51); break;                         // the PAR port: not busy, selected, ack high, bit 0
+            case 0x4: printer.put(uint8_t(prm)); break;           // a byte out of the PAR port
+            case 0x6: case 0xA: case 0xB: reply(0); break;
+            case 0x7: dwIntOn = true; break;
+            case 0x8: dwIntOn = false; dwIrq = false; break;
+            case 0x9: dwIrq = false; break;
+            default: break;
+        }
+        if (sub == 0x09 || sub == 0x07 || sub == 0x08) return;
+    } else if (c >> 8 == 0x12) { reply(0); }                       // initialise: all well
+    else switch (top) {
+        case 0x5: case 0x6: case 0x7: case 0x4:                    // strike a petal
+            // TODO: which character is on which petal isn't known yet (it needs a
+            // 9512 start-up disc to read from its BIOS), so the petal's number stands in
+            printer.strike(dwX * 72.0 / 120, dwY * 72.0 / 192, uint8_t(c & 0xFF));
+            break;
+        case 0x9: dwX = std::max(0, dwX - n); break;
+        case 0xB: dwX += n; break;
+        case 0xC: dwY += n; printer.paperFeed(); break;
+        case 0xE: dwY = std::max(0, dwY - n); break;
+        default: break;
+    }
+    if (dwIntOn) dwIrq = true;
+}
+
 int Pcw::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     typeStep();
     while (cpu.t < FRAME_T) {
@@ -299,10 +343,10 @@ int Pcw::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
         bool fi = fdc.irq();
         if (fi && !lastFdcIrq && fdcRoute == 0) nmiHeld = true;
         lastFdcIrq = fi;
-        bool intLine = pulseT > 0 || (fdcRoute == 1 && fi);
+        bool intLine = pulseT > 0 || (fdcRoute == 1 && fi) || dwIrq;
         if (nmiHeld && fdcRoute == 0) { nmiHeld = false; cpu.nmi(); }
         else if (intLine && cpu.iff1 && !cpu.eiDelay) { pulseT = 0; cpu.interrupt(0xFF); }
-        else if (!((!prn || model == 9512) && cpu.PC >= 0xC000 && listTrap())) cpu.step();
+        else if (!(!prn && model != 9512 && cpu.PC >= 0xC000 && listTrap())) cpu.step();
         int dt = cpu.t - t0;
         fdc.tick(dt);
         if (prn && model != 9512) prnRun(dt);

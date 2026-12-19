@@ -96,6 +96,16 @@ private:
     void prnP2Write(uint8_t v);
     void prnFire();
     void prnStep(bool head);
+
+    // The 9512's daisywheel printer, at the level of the commands its
+    // controller takes (John Elliott's PCW hardware notes): 16-bit commands
+    // (high byte out 01FCh, low byte out 00FCh), status in 00FDh, printer
+    // status in 01FCh, replies in 00FCh. The characters struck are placed on
+    // the paper where the carriage (1/120 inch steps) and paper (1/192) put them.
+    uint8_t dwHi = 0, dwReply = 0;
+    bool dwHasReply = false, dwIntOn = false, dwIrq = false;
+    int dwX = 0, dwY = 0;                  // the carriage and paper, in 1/120 and 1/192 inch
+    void dwCommand(uint16_t c);
 public:
     void typeForTest(const std::string& s) { typeQueue += s; }
     uint8_t peekBank(int bank, int off) const { return ram[(size_t(bank % banksFitted()) << 14) | (off & 0x3FFF)]; }

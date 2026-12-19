@@ -85,6 +85,24 @@ void Printer::needle(double px, double py, double w, double h) {
     dot(px, py - needleTop, w, h);
 }
 
+void Printer::strike(double px, double py, uint8_t c) {
+    while (py - needleTop >= formLen()) { cur.fed = true; newPage(); needleTop += formLen(); }
+    cur.fed = true;
+    double ly = py - needleTop;
+    // the plain text: a new line when the paper has moved on, spaces for gaps
+    if (!plain.empty() && ly > strikeY + 1) { plain += '\n'; strikeX = 0; }
+    else if (ly < strikeY - 1 && !plain.empty()) { plain += '\n'; strikeX = 0; }
+    const double w = 7.2;                                          // 10 to the inch
+    while (strikeX + w * 0.5 < px) { plain += ' '; strikeX += w; }
+    if (std::fabs(px - (strikeX - w)) > 0.5 || std::fabs(ly - strikeY) > 0.5 || plain.empty() || c != uint8_t(plain.back())) {
+        plain += char(c);
+        strikeX = px + w;
+    }
+    strikeY = ly;
+    needleY = py;
+    cur.runs.push_back({px, ly, w, 12.0, 0, 0, false, std::string(1, char(c))});
+}
+
 void Printer::rasterRow(const uint8_t* dots, int n, double width) {
     double w = width / n;
     cur.fed = true;
