@@ -91,6 +91,7 @@ private:
     uint8_t prnP2 = 0xFF, prnP2Prev = 0xFF, prnShift = 0, prnShiftOut = 0;
     uint16_t prnPins = 0x1FF;
     int headPos = 0, headPhase = 0, feedPhase = 0;
+    uint8_t cenLatch = 0;
     int64_t feedPos = 0;
     void prnRun(int zt);
     void prnP2Write(uint8_t v);

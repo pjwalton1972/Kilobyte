@@ -26,6 +26,7 @@ int main(int argc, char** argv) {
         }
         else if (cmd == "mark") fprintf(stderr, "== %s\n", argv[++i]);
         else if (cmd == "eject") m.driveEject(0);
+        else if (cmd == "chord") { int a = atoi(argv[++i]), b = atoi(argv[++i]); m.setKey(a, true); runN(3); m.setKey(b, true); runN(4); m.setKey(b, false); runN(3); m.setKey(a, false); runN(4); }
         else if (cmd == "swapa") { auto d = rd(argv[++i]); std::string err; if (!m.driveLoad(0, d.data(), d.size(), "dsk", err)) printf("disk error: %s\n", err.c_str()); }
         else if (cmd == "run") runN(atoi(argv[++i]));
         else if (cmd == "type") { std::string s = argv[++i]; for (auto& c : s) if (c == '|') c = '\r'; m.typeForTest(s); runN(int(s.size()) * 6 + 20); }

@@ -169,7 +169,7 @@ uint8_t Pcw::in(uint16_t port) {
             return v;
         }
         case 0xE1: case 0xE3: return 0x7F;
-        case 0x85: return 0xFE;
+        case 0x84: case 0x85: return 0xFE;   // the Centronics add-on (CPS8256 / Amstrad parallel): bit 0 low = not busy
     }
     return 0xFF;
 }
@@ -183,6 +183,8 @@ void Pcw::out(uint16_t port, uint8_t v) {
     }
     if ((p == 0xFC || p == 0xFD) && prn && model != 9512) { prn->hostWrite(p & 1, v); return; }
     switch (p) {
+        case 0x87: cenLatch = v; break;                                   // the Centronics add-on: the byte...
+        case 0x85: printer.put(cenLatch); break;                          // ...and its STROBE
         case 0xF0: case 0xF1: case 0xF2: case 0xF3: bankReg[p & 3] = v; mapBlock(p & 3); break;
         case 0xF4: bankForce = v; for (int b = 0; b < 4; b++) mapBlock(b); break;
         case 0xF5: rollerReg = v; break;
@@ -321,7 +323,9 @@ void Pcw::dwCommand(uint16_t c) {
         switch (sub) {
             case 0x2: reply(0x11); break;                         // the PAR port: bit 6 low, not busy (LocoScript 4 and CP/M's PAR wait for it)
             case 0x4: printer.put(uint8_t(prm)); break;           // a byte out of the PAR port
-            case 0x6: case 0xA: case 0xB: reply(0); break;
+            case 0x6: reply(0xD8); break;                         // as JOYCE answers them
+            case 0xA: reply(0); break;
+            case 0xB: reply(0xE0); break;
             case 0x7: dwIntOn = true; break;
             case 0x8: dwIntOn = false; dwIrq = false; break;
             case 0x9: dwIrq = false; break;
