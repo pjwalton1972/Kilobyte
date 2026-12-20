@@ -83,6 +83,7 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
     if (len >= m + 0x4000) tube.setArmRom(std::vector<uint8_t>(roms + m, roms + m + 0x4000));   // the ARM Evaluation System
     fdc8271.image = &disc;
     fdc8271.sector = [this](int drive, int t, int h, int s) {
+        if (live) discAdfs = live->mfm();
         if (drive || disc.empty() || discAdfs || t >= 80 || s >= 10 || (h && !discDouble)) return -1;
         if (live && !live->hasSector(t, h, s)) return -1;
         return sectorOffset(t, h, s);
@@ -112,7 +113,7 @@ bool Bbc::liveDiscConnect(const std::string& port, int bus, int unit, bool drive
     if (!l->connect(c, &disc, err)) return false;
     discFromImd = false;
     discAdfs = l->mfm();
-    discDouble = l->sides() == 2;
+    discDouble = true;
     discModified = false;
     live = std::move(l);
     return true;
@@ -1181,6 +1182,7 @@ void Bbc::tapeRecord(uint8_t b) {
 // ---------------------------------------------------------------- 1770 disc controller
 
 int Bbc::sectorOffset(int track, int side, int sector) const {
+    if (live) return live->offset(track, side, sector);     // a real disc: its own layout
     int spt = discAdfs ? 16 : 10;
     if (discAdfs) return ((track * (discDouble ? 2 : 1) + side) * spt + sector) * 256;
     if (discDouble) return ((track * 2 + side) * 10 + sector) * 256;
@@ -1276,6 +1278,7 @@ void Bbc::fdcCommand(uint8_t v) {
 void Bbc::fdcTick() {
     if (motorOn && fdcPhase == 0 && --motorTimer <= 0) motorOn = false;
     if (fdcTimer <= 0 || --fdcTimer > 0) return;
+    if (live) discAdfs = live->mfm();                 // a real disc: another kind may have gone in
     int side = (fdcCtrl >> 2) & 1;
     bool fm = fdcCtrl & 0x08;
     bool drive0 = (fdcCtrl & 3) == 1;
@@ -1295,11 +1298,11 @@ void Bbc::fdcTick() {
 #ifdef FDC_TRACE
                 fprintf(stderr, "read t%d(reg %d) s%d sec%d fm%d drive%d ok%d\n", headTrack, fdcTrack, side, fdcSector, fm, fdcCtrl & 3, sectorOk());
 #endif
+                // a real disc: wait for the track (and to know what kind of disc it is) first
+                if (live && drive0 && !live->ready(headTrack, side)) { fdcTimer = 2000; break; }
+                if (live) discAdfs = live->mfm();
                 if (!sectorOk()) { fdcDone(0x10); break; }
-                if (live) {
-                    if (!live->ready(headTrack, side)) { fdcTimer = 2000; break; }     // still reading the real disc
-                    if (!live->hasSector(headTrack, side, fdcSector)) { fdcDone(0x10); break; }
-                }
+                if (live && !live->hasSector(headTrack, side, fdcSector)) { fdcDone(0x10); break; }
                 int off = sectorOffset(headTrack, side, fdcSector);
                 for (int i = 0; i < 256; i++) fdcBuf[i] = (off + i < (int)disc.size()) ? disc[off + i] : 0;
                 fdcPos = 0;
@@ -1317,11 +1320,10 @@ void Bbc::fdcTick() {
             break;
         case 3:                                        // write sector
             if (fdcPos < 0) {
+                if (live && drive0 && !live->ready(headTrack, side)) { fdcTimer = 2000; break; }
+                if (live) discAdfs = live->mfm();
                 if (!sectorOk()) { fdcDone(0x10); break; }
-                if (live) {
-                    if (!live->ready(headTrack, side)) { fdcTimer = 2000; break; }
-                    if (!live->canWrite(headTrack, side)) { fdcDone(0x40); break; }  // write protected
-                }
+                if (live && !live->canWrite(headTrack, side)) { fdcDone(0x40); break; }  // write protected
                 fdcPos = 0;
                 fdcDrq = true;
                 fdcTimer = 256;
@@ -1342,8 +1344,9 @@ void Bbc::fdcTick() {
             break;
         case 4:                                        // read address
             if (fdcPos < 0) {
+                if (live && drive0 && !live->ready(headTrack, side)) { fdcTimer = 2000; break; }
+                if (live) discAdfs = live->mfm();
                 if (disc.empty() || !drive0 || fm == discAdfs || headTrack >= 80) { fdcDone(0x10); break; }
-                if (live && !live->ready(headTrack, side)) { fdcTimer = 2000; break; }
                 static int next = 0;
                 next = (next + 1) % (discAdfs ? 16 : 10);
                 fdcBuf[0] = headTrack; fdcBuf[1] = 0; fdcBuf[2] = (uint8_t)next; fdcBuf[3] = 1;

@@ -12,6 +12,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <climits>
 #include <vector>
 
 static int fd;
@@ -89,9 +90,16 @@ int main(int argc, char** argv) {
                 int revs = p[4] - 1;
                 {   // another disc put in (the file changed)?
                     struct stat st{};
-                    if (stat(path.c_str(), &st) == 0 && st.st_mtime != seen) {
-                        if (seen) { img.clear(); FILE* g = fopen(path.c_str(), "rb"); int ch; while ((ch = fgetc(g)) != EOF) img.push_back(uint8_t(ch)); fclose(g); fprintf(stderr, "fakegw: disc changed\n"); }
-                        seen = st.st_mtime;
+                    static std::string lastReal;
+                    char rp[4096]; std::string real = realpath(path.c_str(), rp) ? rp : path;
+                    if (stat(path.c_str(), &st) == 0 && (st.st_mtime != seen || real != lastReal)) {
+                        if (seen) {
+                            img.clear(); FILE* g = fopen(path.c_str(), "rb"); int ch; while ((ch = fgetc(g)) != EOF) img.push_back(uint8_t(ch)); fclose(g);
+                            std::string e = real.substr(real.rfind('.') + 1);
+                            mfm = e == "adf" || e == "adl"; two = e == "dsd" || e == "adl"; spt = mfm ? 16 : 10;
+                            fprintf(stderr, "fakegw: disc changed to %s\n", real.c_str());
+                        }
+                        seen = st.st_mtime; lastReal = real;
                     }
                 }
                 auto fl = flux::encode(track(cyl, head), FREQ, mfm);

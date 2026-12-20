@@ -35,7 +35,7 @@ public:
     bool connected() const { return thread.joinable(); }
     void reread();                 // forget what's been read (another disc in the drive)
 
-    bool mfm() const { return isMfm; }
+    bool mfm() const { return isMfm; }             // can change when another disc goes in
     int sides() const { return nSides; }
     int tracks() const { return nTracks; }
     int sectorsPerTrack() const { return spt; }
@@ -48,7 +48,9 @@ public:
     bool canWrite(int track, int side);                // after ready()
     void wrote(int track, int side);
 
-    int offset(int track, int side, int sector) const { return ((track * nSides + side) * spt + sector) * 256; }
+    // Where a sector is in the image: room for 16 sectors a track, both sides, whatever the disc.
+    int offset(int track, int side, int sector) const { return ((track * 2 + side) * 16 + sector) * 256; }
+    static constexpr size_t IMAGE_SIZE = size_t(84) * 2 * 16 * 256;
 
 private:
     enum : uint8_t { UNREAD, WANTED, READ };
@@ -59,6 +61,7 @@ private:
         std::atomic<uint32_t> gen{0};                  // counts the emulator's writes
         uint32_t savedGen = 0;
         std::atomic<long long> lastWrite{0};
+        std::atomic<long long> readAt{0};              // when an incomplete read finished (0 = it was complete)
         bool standard = false;                         // all its sectors, 256 bytes each: safe to write back whole
         std::vector<flux::Sector> ids;                 // each sector's ID and mark, as read
     };
@@ -66,8 +69,9 @@ private:
     Greaseweazle gw;
     Config cfg;
     std::vector<uint8_t>* image = nullptr;
-    bool isMfm = false, doubleStep = false, wprot = false;
-    int nSides = 1, nTracks = 80, spt = 10;
+    std::atomic<bool> isMfm{false}, doubleStep{false}, redetect{false};
+    bool wprot = false;
+    std::atomic<int> nSides{2}, nTracks{80}, spt{10};
     double rpm = 300;
     Track trk[MAXT];
     std::thread thread;
@@ -82,6 +86,7 @@ private:
     int curCyl = -1;
 
     void run();
+    bool detect(std::string& err);      // what kind of disc is in (from track 0)
     bool readCylinder(int t, std::string& err);
     bool readTrack(int t, int side, int tries, std::vector<flux::Sector>& out, bool mfmEnc, std::string& err);
     bool writeTrack(int t, int side, std::string& err);
