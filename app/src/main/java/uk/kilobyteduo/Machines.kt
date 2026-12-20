@@ -2606,10 +2606,12 @@ object Machines {
             "atm", "40t", "atd" -> AtomProfile
             "ssd", "dsd" -> if (hint === ElectronProfile) ElectronProfile else BbcProfile
             "t42" -> BbcProfile
-            "adf" -> if (hint === ElectronProfile) ElectronProfile
+            // ADFS discs: the BBC's when a BBC is running (as it always is in RetroBeeb, bar the Electron)
+            "adf", "adl" -> if (hint === ElectronProfile) ElectronProfile
+                else if (hint === BbcProfile) BbcProfile
+                else if (ext == "adl") ArchimedesProfile
                 else if (hint === ArchimedesProfile || (hint !== AmigaProfile && ArchimedesProfile.isArchimedesDisk(data.size))) ArchimedesProfile
                 else AmigaProfile
-            "adl" -> if (hint === ElectronProfile) ElectronProfile else ArchimedesProfile
             "ldf" -> LynxProfile
             "nbt" -> NewBrainProfile
             "hex" -> if (hint === Sol20Profile) Sol20Profile else AltairProfile

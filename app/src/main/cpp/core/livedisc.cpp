@@ -386,7 +386,8 @@ bool LiveDisc::writeTrack(int t, int side, std::string& err) {
         log("  read back: %d of %zu right, %d different, %d missing", good, secs.size(), badData, missing);
         if (good == int(secs.size())) { k.savedGen = g; formatMfm[t * 2 + side] = -1; setActivity(""); return true; }
         err = "track " + std::to_string(t) + " didn't verify (" + std::to_string(good) + " of " + std::to_string(secs.size()) +
-              " sectors right, " + std::to_string(badData) + " different, " + std::to_string(missing) + " missing)";
+              " sectors right, " + std::to_string(badData) + " different, " + std::to_string(missing) + " missing)" +
+              (good == 0 && missing == 0 ? ": the old data is still there, so nothing was written; is the Greaseweazle's WRT.ENA jumper fitted?" : "");
     }
     return false;
 }

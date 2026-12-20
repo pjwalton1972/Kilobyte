@@ -216,12 +216,17 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "atm" || ext == "40t" || ext == "atd") return "atom";
     if (ext == "ssd" || ext == "dsd") return is("electron") ? "electron" : "bbc";
     if (ext == "t42") return "bbc";
+#ifdef KB_RETROBEEB
+    // RetroBeeb has only the BBC family: ADFS discs are the BBC's (or the Electron's)
+    if (ext == "adf" || ext == "adl") return is("electron") ? "electron" : "bbc";
+#endif
     if (ext == "adf") {
         if (is("electron")) return "electron";
+        if (is("bbc")) return "bbc";
         if (is("archimedes") || (!is("amiga") && isArchimedesDisk(d.size()))) return "archimedes";
         return "amiga";
     }
-    if (ext == "adl") return is("electron") ? "electron" : "archimedes";
+    if (ext == "adl") return is("electron") ? "electron" : is("bbc") ? "bbc" : "archimedes";
     if (ext == "ldf") return "lynx";
     if (ext == "nbt") return "newbrain";
     if (ext == "hex") return is("sol20") ? "sol20" : "altair";

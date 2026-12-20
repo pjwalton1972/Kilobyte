@@ -24,7 +24,7 @@ static int spt, tracks;
 static time_t seen = 0;
 static int fmt[200];          // per track: 0 as the image says, 1 formatted FM, 2 formatted MFM, -1 blank
 static std::vector<uint8_t> trkData[200];
-static bool blankDisc = false, noWrite = false;
+static bool blankDisc = false, noWrite = false, slowRead = false;
 static const uint32_t FREQ = 72000000;
 
 static uint8_t rd() {
@@ -71,7 +71,7 @@ static std::vector<flux::Sector> track(int cyl, int head) {
 
 int main(int argc, char** argv) {
     path = argv[1];
-    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "40")) forty = true; if (!strcmp(argv[i], "wp")) wp = true; if (!strcmp(argv[i], "nowrite")) noWrite = true; }
+    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "40")) forty = true; if (!strcmp(argv[i], "wp")) wp = true; if (!strcmp(argv[i], "nowrite")) noWrite = true; if (!strcmp(argv[i], "slow")) slowRead = true; }
     std::string ext = path.substr(path.rfind('.') + 1);
     FILE* f = fopen(path.c_str(), "rb");
     if (f) { int c; while ((c = fgetc(f)) != EOF) img.push_back(uint8_t(c)); fclose(f); }
@@ -110,12 +110,13 @@ int main(int argc, char** argv) {
                 wr(r);
                 break;
             }
-            case 2: cyl = int8_t(p[0]); wr({2, 0}); break;
+            case 2: if (slowRead) usleep(30000 * (abs(int8_t(p[0]) - cyl) + 1)); cyl = int8_t(p[0]); wr({2, 0}); break;
             case 3: head = p[0]; wr({3, 0}); break;
             case 20: wr({20, 0, uint8_t(wp ? 0 : 1)}); break;
             case 5: { std::vector<uint8_t> r = {5, 0}; for (int k = 0; k < p[1]; k++) r.push_back(0); wr(r); break; }
             case 7: {
                 int revs = p[4] - 1;
+                if (slowRead) usleep(200000 * (revs + 1));         // as long as a real drive takes
                 {   // another disc put in (the file changed)?
                     struct stat st{};
                     static std::string lastReal;
