@@ -54,6 +54,9 @@ public:
     // The BBC formatted a track: its sectors (IDs and data, in order) to go on the disc.
     // False if the disc is write protected.
     bool formatTrack(int track, int side, const std::vector<flux::Sector>& secs, bool mfm);
+    // Whether what the BBC wrote to that track is on the disc now (or couldn't be put there):
+    // the controller waits for this after formatting a track, as a real one would.
+    bool settled(int track, int side);
 
     // Where a sector is in the image: room for 16 sectors a track, both sides, whatever the disc.
     int offset(int track, int side, int sector) const { return ((track * 2 + side) * 16 + sector) * 256; }
@@ -66,9 +69,10 @@ private:
         std::atomic<uint8_t> state{UNREAD};
         std::atomic<uint32_t> present{0};              // a bit for each sector read well
         std::atomic<uint32_t> gen{0};                  // counts the emulator's writes
-        uint32_t savedGen = 0;
+        std::atomic<uint32_t> savedGen{0};
         std::atomic<long long> lastWrite{0};
         std::atomic<long long> readAt{0};              // when an incomplete read finished (0 = it was complete)
+        std::atomic<bool> urgent{false};               // write it back at once (formatted: the BBC is waiting)
         bool standard = false;                         // all its sectors, 256 bytes each: safe to write back whole
         std::vector<flux::Sector> ids;                 // each sector's ID and mark, as read
     };
@@ -97,7 +101,7 @@ private:
     void run();
     bool detect(std::string& err);      // what kind of disc is in (from track 0)
     bool readCylinder(int t, std::string& err);
-    bool readTrack(int t, int side, int tries, std::vector<flux::Sector>& out, bool mfmEnc, std::string& err);
+    bool readTrack(int t, int side, int tries, std::vector<flux::Sector>& out, bool mfmEnc, std::string& err, int revs = 2);
     bool writeTrack(int t, int side, std::string& err);
     bool spinUp(std::string& err);
     bool seekTo(int t, int side, std::string& err);

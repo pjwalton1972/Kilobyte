@@ -101,19 +101,19 @@ bool LiveDisc::seekTo(int t, int side, std::string& err) {
 }
 
 // Up to tries reads (two revolutions each) until every sector has turned up good.
-bool LiveDisc::readTrack(int t, int side, int tries, std::vector<flux::Sector>& out, bool mfmEnc, std::string& err) {
+bool LiveDisc::readTrack(int t, int side, int tries, std::vector<flux::Sector>& out, bool mfmEnc, std::string& err, int revs) {
     out.clear();
     if (!seekTo(t, side, err)) return false;
     for (int a = 0; a < tries; a++) {
         std::vector<uint32_t> fl, idx;
-        if (!gw.readFlux(2, fl, idx, err)) {
+        if (!gw.readFlux(revs, fl, idx, err)) {
             log("read t%d s%d failed: %s (trying again)", t, side, err.c_str());
             // a disc just put in may still be getting up to speed, or the head lost its place:
             // wait, find track 0 again, and have another go
             std::this_thread::sleep_for(std::chrono::milliseconds(1200));
             curCyl = -1;
             std::string e2;
-            if (!gw.seek(0, e2) || !seekTo(t, side, err) || !gw.readFlux(2, fl, idx, err)) return false;
+            if (!gw.seek(0, e2) || !seekTo(t, side, err) || !gw.readFlux(revs, fl, idx, err)) return false;
             err.clear();
         }
         if (idx.size() >= 2) {
@@ -308,8 +308,15 @@ bool LiveDisc::formatTrack(int t, int side, const std::vector<flux::Sector>& sec
     k.present.store(present, std::memory_order_release);
     k.readAt.store(0);
     k.state.store(READ, std::memory_order_release);
+    k.urgent = true;
     wrote(t, side);
     return true;
+}
+
+bool LiveDisc::settled(int t, int side) {
+    if (t < 0 || t >= 84 || side < 0 || side > 1) return true;
+    Track& k = trk[t * 2 + side];
+    return k.gen.load() == k.savedGen;
 }
 
 // Both sides of a cylinder in one go (one seek).
@@ -355,7 +362,7 @@ bool LiveDisc::writeTrack(int t, int side, std::string& err) {
     std::vector<flux::Sector> secs;
     {
         std::lock_guard<std::mutex> l(m);
-        if (!k.standard || wprot) { k.savedGen = k.gen; return true; }
+        if (!k.standard || wprot) { k.savedGen = k.gen.load(); return true; }
         secs = k.ids;
     }
     setActivity("writing track " + std::to_string(t) + (side ? " side 1" : " side 0"));
@@ -375,7 +382,7 @@ bool LiveDisc::writeTrack(int t, int side, std::string& err) {
         if (!gw.writeFlux(fl, err)) { log("  write failed: %s", err.c_str()); return false; }
         // read it back to be sure
         std::vector<flux::Sector> back;
-        if (!readTrack(t, side, 2, back, enc, err)) { log("  read back failed: %s", err.c_str()); return false; }
+        if (!readTrack(t, side, 2, back, enc, err, 1)) { log("  read back failed: %s", err.c_str()); return false; }
         int good = 0, badData = 0, missing = 0;
         for (auto& s : secs) {
             bool found = false, same = false;
@@ -419,11 +426,12 @@ void LiveDisc::run() {
         for (int i = 0; i < MAXT && !did; i++) {
             Track& k = trk[i];
             if (k.gen.load() == k.savedGen) continue;
-            if (!stop && !flushAll && now - k.lastWrite.load() < 400) continue;
+            if (!stop && !flushAll && !k.urgent.load() && now - k.lastWrite.load() < 400) continue;
+            k.urgent = false;
             if (!writeTrack(i / 2, i % 2, err)) {
                 std::lock_guard<std::mutex> g(m);
                 lastError = "Write failed: " + err;
-                k.savedGen = k.gen;                    // don't keep hammering it
+                k.savedGen = k.gen.load();                    // don't keep hammering it
                 // and what the BBC sees is what's really on the disc
                 k.present.store(0); k.readAt.store(0); k.state.store(UNREAD);
                 log("write t%d s%d given up: %s", i / 2, i % 2, err.c_str());

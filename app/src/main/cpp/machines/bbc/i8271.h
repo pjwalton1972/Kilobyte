@@ -29,6 +29,7 @@ public:
     // Formatting a real disc: the IDs (4 bytes a sector) and the sector size; returns -1
     // to leave it to the image, 0 when done, 1 when the disc is write protected.
     std::function<int(int drive, int t, int h, const uint8_t* ids, int count, int size)> formatTrack;
+    std::function<bool(int drive, int t, int h)> settled;   // the formatted track is on the real disc
 
     void reset() {
         status = result = data = 0;
@@ -191,7 +192,11 @@ private:
 
     void step() {
         switch (phase) {
-            case FINISH: finish(0); break;
+            case FINISH:
+                if (settling && settled && !settled(drive(), physical(track), side())) { timer = 2000; break; }
+                settling = false;
+                finish(0);
+                break;
             case READING:
                 if (status & 0x04) { timer = 16; break; }       // the BBC hasn't taken the last byte
                 if (pos == 0 && waiting()) break;
@@ -244,7 +249,7 @@ private:
                 if (formatTrack) {
                     int r = formatTrack(drive(), physical(track), side(), ids, count, size);
                     if (r == 1) { finish(0x12); break; }                 // write protected
-                    if (r == 0) { phase = FINISH; timer = 2000; break; }
+                    if (r == 0) { settling = true; phase = FINISH; timer = 2000; break; }
                 }
                 for (int i = 0; i < count; i++) {
                     int off = sector(drive(), physical(track), side(), ids[i * 4 + 2]);
@@ -286,5 +291,6 @@ public:
     int track = 0, sec = 0, count = 0, size = 128, pos = 0;
     uint8_t ids[128] = {};
     uint8_t endState = 0;
+    bool settling = false;                            // a formatted track still going onto a real disc (not saved)
     uint8_t buf[2048] = {};
 };

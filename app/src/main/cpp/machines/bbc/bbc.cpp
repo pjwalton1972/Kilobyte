@@ -105,6 +105,7 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
         }
         return live->formatTrack(t, h, secs, false) ? 0 : 1;
     };
+    fdc8271.settled = [this](int drive, int t, int h) { return !live || drive || live->settled(t, h); };
     scsi.disc = &hd;
     // The Compact's settings as MOS 5.10 sets them after "Options reset" (the rest erased).
     static const uint8_t EEPROM_DEFAULT[19] = {0x00, 0xFE, 0x00, 0xEB, 0x00, 0xED, 0xFF, 0xFF, 0x00, 0x00, 0xF7, 0xE3, 0x20, 0x08, 0x0A, 0x2C, 0x80, 0x00, 0x03};
@@ -1386,6 +1387,10 @@ void Bbc::fdcTick() {
             if ((int)fdcTrackData.size() < (fm ? 3125 : 6250)) { fdcDrq = true; fdcTimer = fm ? 128 : 64; break; }
             fdcFormatted(side, fm);
             break;
+        case 7:                                        // a formatted track still going onto the real disc
+            if (live && !live->settled(headTrack, side)) { fdcTimer = 2000; break; }
+            fdcDone(0);
+            break;
         default:
             fdcDone(0);
             break;
@@ -1424,7 +1429,9 @@ void Bbc::fdcFormatted(int side, bool fm) {
         }
     }
     if (live) {
-        fdcDone(live->formatTrack(headTrack, side, secs, !fm) ? 0 : 0x40);
+        if (!live->formatTrack(headTrack, side, secs, !fm)) { fdcDone(0x40); return; }
+        // as on a real drive, the command ends once the track is really on the disc
+        fdcPhase = 7; fdcTimer = 2000;
         return;
     }
     // an image: the sectors that fit its layout
