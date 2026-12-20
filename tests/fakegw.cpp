@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <climits>
+#include <ctime>
 #include <vector>
 
 static int fd;
@@ -71,6 +72,16 @@ int main(int argc, char** argv) {
     int cyl = 0, head = 0;
     for (;;) {
         uint8_t c = rd(), len = rd();
+        // the real one's watchdog: left alone 3 seconds, it lets go of the drive
+        static long long lastCmd = 0; static bool selected = false;
+        { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); long long now = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+          if (lastCmd && now - lastCmd > 3000) selected = false; lastCmd = now; }
+        if (c == 12) selected = true;
+        if (c == 13 || c == 16) selected = false;
+        if ((c == 2 || c == 3 || c == 6 || c == 7 || c == 8) && !selected) {
+            std::vector<uint8_t> p0; for (int i = 2; i < len; i++) p0.push_back(rd());
+            wr({c, 7}); fprintf(stderr, "fakegw: no drive selected\n"); continue;
+        }
         std::vector<uint8_t> p;
         for (int i = 2; i < len; i++) p.push_back(rd());
         switch (c) {

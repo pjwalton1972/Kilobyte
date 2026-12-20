@@ -29,6 +29,11 @@ std::string LiveDisc::status() const {
 
 bool LiveDisc::spinUp(std::string& err) {
     if (!motorOn) {
+        // The Greaseweazle lets go of the drive when it's been left alone a while (its
+        // watchdog): take hold of it again, as when connecting, before using it.
+        if (!gw.selectDrive(cfg.bus, cfg.unit, err)) return false;
+        if (!gw.setStepRate(cfg.drive80 ? 6000 : 12000, 25, err)) return false;
+        curCyl = -1;                                   // and find track 0 again
         if (!gw.motor(true)) { err = "The drive's motor didn't start"; return false; }
         motorOn = true;
         wprot = gw.writeProtected();                   // another disc may be in now
