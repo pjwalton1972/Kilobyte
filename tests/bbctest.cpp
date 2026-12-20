@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
         }
         else if (cmd == "run") runN(atoi(argv[++i]));
         else if (cmd == "gw") { std::string port = argv[++i], err; bool ok = m.liveDiscConnect(port, 1, 0, true, err); printf("gw connect %d %s | %s\n", ok, err.c_str(), m.liveDiscStatus().c_str()); }
+        else if (cmd == "shell") { if (system(argv[++i])) {} }
         else if (cmd == "gwstat") printf("gw: %s\n", m.liveDiscStatus().c_str());
         else if (cmd == "gwoff") { m.liveDiscDisconnect(); printf("gw disconnected\n"); }
         else if (cmd == "teletext") m.setOption(OPT_TELETEXT, atoi(argv[++i]));

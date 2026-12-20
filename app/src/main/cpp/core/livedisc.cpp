@@ -31,6 +31,7 @@ bool LiveDisc::spinUp(std::string& err) {
     if (!motorOn) {
         if (!gw.motor(true)) { err = "The drive's motor didn't start"; return false; }
         motorOn = true;
+        wprot = gw.writeProtected();                   // another disc may be in now
     }
     lastAccess = nowMs();
     return true;
@@ -159,6 +160,7 @@ void LiveDisc::reread() {
 
 bool LiveDisc::ready(int t, int side) {
     if (t < 0 || t >= nTracks || side >= nSides) return true;          // nothing there: the controller finds no sector
+    lastAsked.store(nowMs(), std::memory_order_relaxed);
     Track& k = trk[t * 2 + side];
     uint8_t s = k.state.load(std::memory_order_acquire);
     if (s == READ) return true;
@@ -282,7 +284,18 @@ void LiveDisc::run() {
             did = true;
         }
         if (!did && stop) break;
-        if (!did && motorOn && nowMs() - lastAccess > 2500) { gw.motor(false); motorOn = false; }
+        if (!did && motorOn && nowMs() - lastAccess > 2500) { gw.motor(false); motorOn = false; cached = true; }
+        // Once the drive has stopped and the BBC has left the disc alone a moment, what was
+        // read can't be trusted (the disc may have been changed, as on a real drive): the
+        // tracks are read again when next wanted. Tracks still to be written are kept.
+        if (!did && cached && !motorOn && nowMs() - lastAsked.load() > 2500) {
+            bool pending = false;
+            for (auto& t : trk) if (t.gen.load() != t.savedGen) pending = true;
+            if (!pending) {
+                for (auto& t : trk) { uint8_t r = READ; t.state.compare_exchange_strong(r, UNREAD); }
+                cached = false;
+            }
+        }
         l.lock();
         if (!did) cv.wait_for(l, std::chrono::milliseconds(50));
     }

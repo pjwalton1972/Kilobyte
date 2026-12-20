@@ -76,6 +76,8 @@ private:
     std::condition_variable cv;
     std::string lastError, activity;
     long long lastAccess = 0;
+    std::atomic<long long> lastAsked{0};              // when the emulator last wanted a track
+    bool cached = false;                               // tracks are held from before the motor stopped
     bool motorOn = false;
     int curCyl = -1;
 

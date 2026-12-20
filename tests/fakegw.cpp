@@ -11,6 +11,7 @@
 #include <string>
 #include <termios.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <vector>
 
 static int fd;
@@ -18,6 +19,7 @@ static std::vector<uint8_t> img;
 static std::string path;
 static bool mfm, two, forty, wp;
 static int spt, tracks;
+static time_t seen = 0;
 static const uint32_t FREQ = 72000000;
 
 static uint8_t rd() {
@@ -85,6 +87,13 @@ int main(int argc, char** argv) {
             case 5: { std::vector<uint8_t> r = {5, 0}; for (int k = 0; k < p[1]; k++) r.push_back(0); wr(r); break; }
             case 7: {
                 int revs = p[4] - 1;
+                {   // another disc put in (the file changed)?
+                    struct stat st{};
+                    if (stat(path.c_str(), &st) == 0 && st.st_mtime != seen) {
+                        if (seen) { img.clear(); FILE* g = fopen(path.c_str(), "rb"); int ch; while ((ch = fgetc(g)) != EOF) img.push_back(uint8_t(ch)); fclose(g); fprintf(stderr, "fakegw: disc changed\n"); }
+                        seen = st.st_mtime;
+                    }
+                }
                 auto fl = flux::encode(track(cyl, head), FREQ, mfm);
                 // one revolution exactly: 200ms
                 std::vector<uint32_t> rev;
@@ -133,6 +142,7 @@ int main(int argc, char** argv) {
                 }
                 fprintf(stderr, "fakegw: wrote cyl %d head %d: %d sectors\n", cyl, head, n);
                 FILE* o = fopen(path.c_str(), "wb"); fwrite(img.data(), 1, img.size(), o); fclose(o);
+                { struct stat st{}; if (stat(path.c_str(), &st) == 0) seen = st.st_mtime; }
                 break;
             }
             default: wr({c, 0}); break;          // reset, bus, select, motor, status...
