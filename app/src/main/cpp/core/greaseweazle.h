@@ -27,6 +27,8 @@ public:
     // The drive: bus 1 = IBM/PC (units 0 = A, 1 = B), 2 = Shugart (units 0-3).
     bool selectDrive(int bus, int unit, std::string& err);
     bool motor(bool on);
+    // The head's step rate (us a track) and settling time (ms) after a seek.
+    bool setStepRate(int stepUs, int settleMs, std::string& err);
     void deselect();
     bool seek(int cyl, std::string& err);
     bool head(int h, std::string& err);
@@ -50,7 +52,7 @@ private:
     bool setBaud(int baud);
     bool writeAll(const uint8_t* d, size_t n);
     bool readAll(uint8_t* d, size_t n, int timeoutMs = 3000);
-    bool cmd(const std::vector<uint8_t>& c, std::string& err);
+    bool cmd(const std::vector<uint8_t>& c, std::string& err, int timeoutMs = 3000);
     bool getInfo(std::string& err);
     bool resetComms();
     static std::string ackText(int code);

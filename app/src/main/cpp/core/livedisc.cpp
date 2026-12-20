@@ -4,6 +4,7 @@
 #include "livedisc.h"
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <cstring>
 
 long long LiveDisc::nowMs() {
@@ -39,7 +40,12 @@ bool LiveDisc::seekTo(int t, int side, std::string& err) {
     if (!spinUp(err)) return false;
     int cyl = doubleStep ? t * 2 : t;
     if (cyl != curCyl) {
-        if (!gw.seek(cyl, err)) { curCyl = -1; return false; }
+        if (!gw.seek(cyl, err)) {
+            // once more, slower (a head that didn't move, or lost its place)
+            std::string e2;
+            gw.setStepRate(20000, 30, e2);
+            if (!gw.seek(cyl, err)) { curCyl = -1; return false; }
+        }
         curCyl = cyl;
     }
     return gw.head(side, err);
@@ -77,14 +83,22 @@ bool LiveDisc::connect(const Config& c, std::vector<uint8_t>* img, std::string& 
     if (!gw.open(c.port, err)) return false;
     auto fail = [&](const std::string& e) { err = e; gw.deselect(); gw.close(); motorOn = false; return false; };
     if (!gw.selectDrive(c.bus, c.unit, err)) return fail(err);
+    // 40-track drives step slowly (6ms a track at best); 80-track ones can go faster
+    if (!gw.setStepRate(c.drive80 ? 6000 : 12000, 25, err)) return fail(err);
     motorOn = false; curCyl = -1; doubleStep = false;
     // track 0: FM (DFS) or MFM (ADFS)?
     std::vector<flux::Sector> fm, mf;
+    size_t flux0 = 0;
     spt = 16;
     if (!seekTo(0, 0, err)) return fail(err);
     {
         std::vector<uint32_t> fl, idx;
-        if (!gw.readFlux(2, fl, idx, err)) return fail(err);
+        if (!gw.readFlux(2, fl, idx, err)) {
+            // no index yet: the drive may still be getting up to speed
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+            if (!gw.readFlux(2, fl, idx, err)) return fail(err);
+        }
+        flux0 = fl.size();
         fm = flux::decode(fl, gw.sampleFreq(), false);
         mf = flux::decode(fl, gw.sampleFreq(), true);
     }
@@ -92,7 +106,16 @@ bool LiveDisc::connect(const Config& c, std::vector<uint8_t>* img, std::string& 
     auto& t0 = isMfm ? mf : fm;
     int maxR = -1;
     for (auto& s : t0) if (s.n == 1) maxR = std::max(maxR, int(s.r));
-    if (t0.size() < 5 || maxR < 0) return fail("Couldn't read track 0: is it a BBC DFS or ADFS disc? (Drive " + std::string(c.bus == 1 ? (c.unit ? "B" : "A") : std::to_string(c.unit)) + ")");
+    if (t0.size() < 5 || maxR < 0) {
+        // say what was there, to help find out why
+        auto describe = [](const std::vector<flux::Sector>& v) {
+            int good = 0, n = -1;
+            for (auto& x : v) { if (x.ok) good++; n = x.n; }
+            return std::to_string(v.size()) + (n >= 0 ? " of " + std::to_string(128 << (n & 3)) + " bytes" : "") + " (" + std::to_string(good) + " good)";
+        };
+        return fail("Track 0 isn't a BBC disc: FM sectors " + describe(fm) + ", MFM sectors " + describe(mf) + ", " + std::to_string(flux0) + " flux changes");
+    }
+    if (false) return fail("Couldn't read track 0: is it a BBC DFS or ADFS disc? (Drive " + std::string(c.bus == 1 ? (c.unit ? "B" : "A") : std::to_string(c.unit)) + ")");
     spt = isMfm ? 16 : 10;
     // two sides?
     std::vector<flux::Sector> s1;

@@ -22,12 +22,12 @@
 #endif
 
 namespace {
-enum Cmd { GetInfo = 0, Seek = 2, Head = 3, Motor = 6, ReadFlux = 7, WriteFlux = 8, GetFluxStatus = 9,
+enum Cmd { GetInfo = 0, Seek = 2, Head = 3, SetParams = 4, GetParams = 5, Motor = 6, ReadFlux = 7, WriteFlux = 8, GetFluxStatus = 9,
            Select = 12, Deselect = 13, SetBusType = 14, Reset = 16, GetPin = 20 };
 }
 
 std::string Greaseweazle::ackText(int code) {
-    static const char* t[] = {"Okay", "Bad command", "No index pulse (is a disc in the drive?)", "Track 0 not found",
+    static const char* t[] = {"Okay", "Bad command", "No index pulse (is a disc in the drive?)", "Track 0 not found (the head didn't reach track 0: check the drive setting, the cable and the step rate)",
                               "Flux overflow", "Flux underflow", "The disc is write protected", "No drive selected",
                               "No bus type set", "Invalid drive unit", "Invalid pin", "Invalid cylinder",
                               "Out of SRAM", "Out of Flash"};
@@ -138,11 +138,15 @@ bool Greaseweazle::resetComms() { return false; }
 
 #endif
 
-bool Greaseweazle::cmd(const std::vector<uint8_t>& c, std::string& err) {
+bool Greaseweazle::cmd(const std::vector<uint8_t>& c, std::string& err, int timeoutMs) {
     if (!writeAll(c.data(), c.size())) { err = "Couldn't write to the Greaseweazle"; return false; }
     uint8_t r[2];
-    if (!readAll(r, 2)) { err = "The Greaseweazle didn't answer"; return false; }
-    if (r[0] != c[0]) { err = "The Greaseweazle answered out of step"; return false; }
+    if (!readAll(r, 2, timeoutMs)) {
+        err = "The Greaseweazle didn't answer";
+        resetComms();                                    // so a late answer can't confuse the next command
+        return false;
+    }
+    if (r[0] != c[0]) { err = "The Greaseweazle answered out of step"; resetComms(); return false; }
     if (r[1]) { err = ackText(r[1]); return false; }
     return true;
 }
@@ -184,6 +188,30 @@ bool Greaseweazle::selectDrive(int bus, int unit, std::string& err) {
     return true;
 }
 
+// The delays (select, step, seek settle, motor, watchdog, ...: little-endian
+// 16-bit words) are read, the two changed, and written back; firmwares keep
+// from 10 to 16 bytes of them.
+bool Greaseweazle::setStepRate(int stepUs, int settleMs, std::string& err) {
+    for (int size = 16; size >= 10; size -= 2) {
+        std::string e;
+        if (!cmd({GetParams, 4, 0, uint8_t(size)}, e)) {
+            if (e == ackText(1)) continue;                  // fewer delays in this firmware
+            err = e; return false;
+        }
+        std::vector<uint8_t> d(size_t(size), 0);
+        if (!readAll(d.data(), d.size())) { err = "No delays from the Greaseweazle"; return false; }
+        d[2] = uint8_t(stepUs); d[3] = uint8_t(stepUs >> 8);
+        d[4] = uint8_t(settleMs); d[5] = uint8_t(settleMs >> 8);
+        int motorMs = d[6] | d[7] << 8;                     // old drives spin up slowly: give them a second
+        if (motorMs < 1000) { d[6] = uint8_t(1000 & 255); d[7] = uint8_t(1000 >> 8); }
+        std::vector<uint8_t> c = {SetParams, uint8_t(3 + size), 0};
+        c.insert(c.end(), d.begin(), d.end());
+        return cmd(c, err);
+    }
+    err = "Couldn't set the step rate";
+    return false;
+}
+
 bool Greaseweazle::motor(bool on) {
     std::string e;
     return cmd({Motor, 4, uint8_t(curUnit), uint8_t(on ? 1 : 0)}, e);
@@ -196,7 +224,7 @@ void Greaseweazle::deselect() {
 }
 
 bool Greaseweazle::seek(int cyl, std::string& err) {
-    return cmd({Seek, 3, uint8_t(int8_t(cyl))}, err);
+    return cmd({Seek, 3, uint8_t(int8_t(cyl))}, err, 30000);     // finding track 0 slowly can take a while
 }
 
 bool Greaseweazle::head(int h, std::string& err) {

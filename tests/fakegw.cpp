@@ -82,6 +82,7 @@ int main(int argc, char** argv) {
             case 2: cyl = int8_t(p[0]); wr({2, 0}); break;
             case 3: head = p[0]; wr({3, 0}); break;
             case 20: wr({20, 0, uint8_t(wp ? 0 : 1)}); break;
+            case 5: { std::vector<uint8_t> r = {5, 0}; for (int k = 0; k < p[1]; k++) r.push_back(0); wr(r); break; }
             case 7: {
                 int revs = p[4] - 1;
                 auto fl = flux::encode(track(cyl, head), FREQ, mfm);

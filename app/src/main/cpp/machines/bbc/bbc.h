@@ -30,7 +30,7 @@ public:
     // roms: MOS 1.20 (16K), BASIC II (16K), DFS (16K), teletext font (3 x 96 x 10 x 16),
     // then for the Master 128: MOS 3.20 (128K: the MOS and ROMs 9-15) and its default CMOS (64).
     Bbc(const uint8_t* roms, size_t romLen);
-    ~Bbc() override { Econet::net().detach(&adlc); }
+    ~Bbc() override { liveDiscDisconnect(); Econet::net().detach(&adlc); }   // a real disc: written back while the image is still here
     static constexpr int MODEL_B = 1, MODEL_A = 2, MODEL_BPLUS = 3, MODEL_BPLUS128 = 4, MODEL_ACW = 5, MODEL_TORCH = 6, MODEL_MASTER = 128, MODEL_COMPACT = 129;
 
     static constexpr int W = 768, H = 272;
