@@ -4,9 +4,12 @@
 #include <algorithm>
 #include <cstdio>
 
+// Never destroyed: stations kept in statics elsewhere (the AUN link, the file
+// server) detach themselves as the program exits, after a static here would
+// already be gone (macOS aborts on the destroyed lock).
 Econet& Econet::net() {
-    static Econet e;
-    return e;
+    static Econet* e = new Econet;
+    return *e;
 }
 
 void Econet::attach(EconetStation* s) {
