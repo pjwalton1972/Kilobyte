@@ -73,6 +73,20 @@ int main(int argc, char** argv) {
         else if (cmd == "run") runN(atoi(argv[++i]));
         else if (cmd == "gw") { std::string port = argv[++i], err; bool ok = m.liveDiscConnect(port, 1, 0, true, err); printf("gw connect %d %s | %s\n", ok, err.c_str(), m.liveDiscStatus().c_str()); }
         else if (cmd == "shell") { if (system(argv[++i])) {} }
+        else if (cmd == "mfmformat") {    // an ADFS track (16 x 256, MFM) as a format program sends it to the 1770
+            int t = atoi(argv[++i]);
+            std::vector<uint8_t> b(60, 0x4E);
+            for (int r = 0; r < 16; r++) {
+                b.insert(b.end(), 12, 0x00); b.insert(b.end(), 3, 0xF5); b.push_back(0xFE);
+                b.insert(b.end(), {uint8_t(t), 0, uint8_t(r), 1}); b.push_back(0xF7);
+                b.insert(b.end(), 22, 0x4E); b.insert(b.end(), 12, 0x00); b.insert(b.end(), 3, 0xF5); b.push_back(0xFB);
+                for (int k = 0; k < 256; k++) b.push_back(uint8_t(r * 16 + k));
+                b.push_back(0xF7); b.insert(b.end(), 30, 0x4E);
+            }
+            b.resize(6250, 0x4E);
+            m.formatForTest(b, t, 0, false);
+            printf("mfmformat %d: status %02X\n", t, m.fdcStatusForTest());
+        }
         else if (cmd == "gwstat") printf("gw: %s\n", m.liveDiscStatus().c_str());
         else if (cmd == "gwoff") { m.liveDiscDisconnect(); printf("gw disconnected\n"); }
         else if (cmd == "teletext") m.setOption(OPT_TELETEXT, atoi(argv[++i]));

@@ -336,6 +336,13 @@ private:
     bool fdcIntrq = false, fdcDrq = false, fdcType1 = true, motorOn = false, nmiLast = false;
     int32_t motorTimer = 0;
     uint8_t fdcBuf[256];
+    std::vector<uint8_t> fdcTrackData;             // a track being written (formatted), as the computer sends it
+    int fdcWait = 0;                            // how long the 1770 has waited for the computer's next byte
+    void fdcFormatted(int side, bool fm);       // that track's sectors to the disc
+public:
+    void formatForTest(const std::vector<uint8_t>& stream, int track, int side, bool fm) { fdcCtrl = uint8_t(1 | (side << 2) | (fm ? 8 : 0)); headTrack = uint8_t(track); fdcTrackData = stream; fdcFormatted(side, fm); }
+    uint8_t fdcStatusForTest() const { return fdcStatus; }
+private:
     void fdcWrite(int reg, uint8_t v);
     uint8_t fdcRead(int reg);
     void fdcCommand(uint8_t v);

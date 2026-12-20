@@ -100,9 +100,15 @@ bool LiveDisc::connect(const Config& c, std::vector<uint8_t>* img, std::string& 
     // 40-track drives step slowly (6ms a track at best); 80-track ones can go faster
     if (!gw.setStepRate(c.drive80 ? 6000 : 12000, 25, err)) return fail(err);
     motorOn = false; curCyl = -1; doubleStep = false;
-    if (!detect(err)) return fail(err);
+    if (!detect(err)) {
+        if (!unrecognised) return fail(err);
+        // a blank (or foreign) disc: connect anyway, so that it can be formatted
+        isMfm = false; spt = 10; nSides = 2; nTracks = c.drive80 ? 80 : 40; doubleStep = false;
+        lastError = "Not a BBC disc yet (blank?): format it from the BBC";
+    }
     err.clear();
     wprot = gw.writeProtected();
+    for (auto& f : formatMfm) f = -1;
     for (auto& t : trk) { t.state = UNREAD; t.present = 0; t.readAt = 0; t.gen = 0; t.savedGen = 0; t.standard = false; t.ids.clear(); }
     image->assign(IMAGE_SIZE, 0xE5);
     running = true;
@@ -116,6 +122,7 @@ bool LiveDisc::connect(const Config& c, std::vector<uint8_t>* img, std::string& 
 // Both sides are always offered: the second side of a single-sided disc has no sectors.
 bool LiveDisc::detect(std::string& err) {
     redetect = false;
+    unrecognised = false;
     std::vector<flux::Sector> fm, mf;
     size_t flux0 = 0;
     bool wasDouble = doubleStep;
@@ -143,6 +150,7 @@ bool LiveDisc::detect(std::string& err) {
             for (auto& x : v) { if (x.ok) good++; n = x.n; }
             return std::to_string(v.size()) + (n >= 0 ? " of " + std::to_string(128 << (n & 3)) + " bytes" : "") + " (" + std::to_string(good) + " good)";
         };
+        unrecognised = true;
         err = "Track 0 isn't a BBC disc: FM sectors " + describe(fm) + ", MFM sectors " + describe(mf) + ", " + std::to_string(flux0) + " flux changes";
         return false;
     }
@@ -221,6 +229,39 @@ void LiveDisc::wrote(int t, int side) {
     cv.notify_all();
 }
 
+bool LiveDisc::formatTrack(int t, int side, const std::vector<flux::Sector>& secs, bool mfmEnc) {
+    if (wprot) return false;
+    int maxT = cfg.drive80 && !doubleStep ? 80 : 40;
+    if (t < 0 || t >= maxT || side < 0 || side > 1) return true;     // off the disc: nothing to do
+    Track& k = trk[t * 2 + side];
+    uint32_t present = 0;
+    bool standard = !secs.empty();
+    {
+        std::lock_guard<std::mutex> l(m);
+        k.ids.clear();
+        for (auto& s : secs) {
+            if (s.n != 1 || s.r >= 16 || s.data.size() != 256) { standard = false; continue; }
+            memcpy(image->data() + offset(t, side, s.r), s.data.data(), 256);
+            present |= 1u << s.r;
+            flux::Sector id = s; id.data.clear(); id.ok = true;
+            k.ids.push_back(id);
+        }
+        k.standard = standard;
+        // the disc is now what the BBC is making it
+        if (t == 0 && side == 0) {
+            isMfm = mfmEnc; spt = mfmEnc ? 16 : 10;
+            if (nTracks < maxT) nTracks = maxT;
+            if (lastError.rfind("Not a BBC disc", 0) == 0 || lastError.rfind("Track 0 isn't", 0) == 0) lastError.clear();
+        }
+        formatMfm[t * 2 + side] = mfmEnc;
+    }
+    k.present.store(present, std::memory_order_release);
+    k.readAt.store(0);
+    k.state.store(READ, std::memory_order_release);
+    wrote(t, side);
+    return true;
+}
+
 // Both sides of a cylinder in one go (one seek).
 bool LiveDisc::readCylinder(int t, std::string& err) {
     for (int side = 0; side < nSides; side++) {
@@ -276,15 +317,16 @@ bool LiveDisc::writeTrack(int t, int side, std::string& err) {
         }
         if (g != k.gen.load(std::memory_order_acquire)) continue;     // written to while copying: again
         if (!seekTo(t, side, err)) return false;
-        if (!gw.writeFlux(flux::encode(secs, gw.sampleFreq(), isMfm, rpm), err)) return false;
+        bool enc = formatMfm[t * 2 + side] >= 0 ? formatMfm[t * 2 + side] == 1 : bool(isMfm);
+        if (!gw.writeFlux(flux::encode(secs, gw.sampleFreq(), enc, rpm), err)) return false;
         // read it back to be sure
         std::vector<flux::Sector> back;
-        if (!readTrack(t, side, 2, back, isMfm, err)) return false;
+        if (!readTrack(t, side, 2, back, enc, err)) return false;
         int good = 0;
         for (auto& s : secs)
             for (auto& b : back)
                 if (b.r == s.r && b.c == s.c && b.ok && b.data == s.data) { good++; break; }
-        if (good == int(secs.size())) { k.savedGen = g; setActivity(""); return true; }
+        if (good == int(secs.size())) { k.savedGen = g; formatMfm[t * 2 + side] = -1; setActivity(""); return true; }
         err = "track " + std::to_string(t) + " didn't verify";
     }
     return false;
@@ -308,7 +350,7 @@ void LiveDisc::run() {
                 bool ok = readCylinder(i / 2, err);
                 std::lock_guard<std::mutex> g(m);
                 if (!ok) lastError = "Read failed: " + err;
-                else if (lastError.rfind("Read failed", 0) == 0) lastError.clear();
+                else if (lastError.rfind("Read failed", 0) == 0 || lastError.rfind("Track 0 isn't", 0) == 0) lastError.clear();
                 did = true;
             }
         }

@@ -40,6 +40,7 @@ public:
     int tracks() const { return nTracks; }
     int sectorsPerTrack() const { return spt; }
     bool writeProtected() const { return wprot; }
+    bool blank() const { return unrecognised; }
     std::string status() const;
 
     // The emulator's side, on its own thread.
@@ -47,6 +48,9 @@ public:
     bool hasSector(int track, int side, int sector);   // after ready()
     bool canWrite(int track, int side);                // after ready()
     void wrote(int track, int side);
+    // The BBC formatted a track: its sectors (IDs and data, in order) to go on the disc.
+    // False if the disc is write protected.
+    bool formatTrack(int track, int side, const std::vector<flux::Sector>& secs, bool mfm);
 
     // Where a sector is in the image: room for 16 sectors a track, both sides, whatever the disc.
     int offset(int track, int side, int sector) const { return ((track * 2 + side) * 16 + sector) * 256; }
@@ -70,10 +74,12 @@ private:
     Config cfg;
     std::vector<uint8_t>* image = nullptr;
     std::atomic<bool> isMfm{false}, doubleStep{false}, redetect{false};
+    bool unrecognised = false;                         // track 0 wasn't a BBC disc (blank, perhaps)
     bool wprot = false;
     std::atomic<int> nSides{2}, nTracks{80}, spt{10};
     double rpm = 300;
     Track trk[MAXT];
+    int8_t formatMfm[MAXT];                            // a newly formatted track's density, till it's written (-1 none)
     std::thread thread;
     std::atomic<bool> running{false}, flushAll{false};
     mutable std::mutex m;

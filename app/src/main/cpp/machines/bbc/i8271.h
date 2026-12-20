@@ -26,6 +26,9 @@ public:
     // shortly); writable says whether the track can be written; wroteTrack follows each write.
     std::function<bool(int drive, int t, int h)> wait, writable;
     std::function<void(int drive, int t, int h)> wroteTrack;
+    // Formatting a real disc: the IDs (4 bytes a sector) and the sector size; returns -1
+    // to leave it to the image, 0 when done, 1 when the disc is write protected.
+    std::function<int(int drive, int t, int h, const uint8_t* ids, int count, int size)> formatTrack;
 
     void reset() {
         status = result = data = 0;
@@ -233,13 +236,16 @@ private:
                 // then the sectors are filled with &E5.
                 if (pos == 0 && !dataIn && !(status & 0x04)) {
                     if (!(ready && ready(drive()))) { finish(0x10); break; }
-                    if (waiting()) break;
-                    if (writable && !writable(drive(), physical(track), side())) { finish(0x12); break; }
                     status |= 0x0C; timer = 128; break;
                 }
                 if (status & 0x04) { timer = 16; break; }
                 ids[pos++ & 127] = data; dataIn = false;
                 if (pos < count * 4) { status |= 0x0C; timer = 128; break; }
+                if (formatTrack) {
+                    int r = formatTrack(drive(), physical(track), side(), ids, count, size);
+                    if (r == 1) { finish(0x12); break; }                 // write protected
+                    if (r == 0) { phase = FINISH; timer = 2000; break; }
+                }
                 for (int i = 0; i < count; i++) {
                     int off = sector(drive(), physical(track), side(), ids[i * 4 + 2]);
                     if (off < 0) continue;

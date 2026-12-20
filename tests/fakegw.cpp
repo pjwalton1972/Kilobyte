@@ -22,6 +22,9 @@ static std::string path;
 static bool mfm, two, forty, wp;
 static int spt, tracks;
 static time_t seen = 0;
+static int fmt[200];          // per track: 0 as the image says, 1 formatted FM, 2 formatted MFM, -1 blank
+static std::vector<uint8_t> trkData[200];
+static bool blankDisc = false;
 static const uint32_t FREQ = 72000000;
 
 static uint8_t rd() {
@@ -38,8 +41,21 @@ static void wr(const std::vector<uint8_t>& v) { size_t o = 0; while (o < v.size(
 static int logical(int cyl) { if (forty) return cyl & 1 ? -1 : cyl / 2; return cyl; }
 static int off(int t, int h, int s) { return ((t * (two ? 2 : 1) + h) * spt + s) * 256; }
 
+static bool trackMfm(int cyl, int head) { int k = cyl * 2 + head; return fmt[k] == 2 || (fmt[k] == 0 && mfm); }
 static std::vector<flux::Sector> track(int cyl, int head) {
     std::vector<flux::Sector> v;
+    int k = cyl * 2 + head;
+    if (fmt[k] == -1) return v;                        // blank
+    if (fmt[k] > 0) {                                  // as last written: kept as its sectors
+        size_t p = 0;
+        while (p + 5 <= trkData[k].size()) {
+            flux::Sector x; x.c = trkData[k][p]; x.h = trkData[k][p + 1]; x.r = trkData[k][p + 2]; x.n = trkData[k][p + 3];
+            size_t n = size_t(128) << (x.n & 3); p += 4;
+            x.data.assign(trkData[k].begin() + p, trkData[k].begin() + p + n); p += n;
+            v.push_back(x);
+        }
+        return v;
+    }
     int t = logical(cyl);
     if (t < 0 || t >= tracks || (head && !two)) return v;
     for (int s = 0; s < spt; s++) {
@@ -63,6 +79,7 @@ int main(int argc, char** argv) {
     two = ext == "dsd" || ext == "adl";
     spt = mfm ? 16 : 10;
     tracks = forty ? 40 : 80;
+    if (img.empty()) { blankDisc = true; for (auto& f : fmt) f = -1; }
     fd = posix_openpt(O_RDWR | O_NOCTTY);
     grantpt(fd); unlockpt(fd);
     termios t{};
@@ -108,12 +125,13 @@ int main(int argc, char** argv) {
                             img.clear(); FILE* g = fopen(path.c_str(), "rb"); int ch; while ((ch = fgetc(g)) != EOF) img.push_back(uint8_t(ch)); fclose(g);
                             std::string e = real.substr(real.rfind('.') + 1);
                             mfm = e == "adf" || e == "adl"; two = e == "dsd" || e == "adl"; spt = mfm ? 16 : 10;
+                            for (auto& f : fmt) f = img.empty() ? -1 : 0;
                             fprintf(stderr, "fakegw: disc changed to %s\n", real.c_str());
                         }
                         seen = st.st_mtime; lastReal = real;
                     }
                 }
-                auto fl = flux::encode(track(cyl, head), FREQ, mfm);
+                auto fl = flux::encode(track(cyl, head), FREQ, trackMfm(cyl, head));
                 // one revolution exactly: 200ms
                 std::vector<uint32_t> rev;
                 uint64_t tot = 0;
@@ -152,6 +170,16 @@ int main(int argc, char** argv) {
                 wr({0});
                 int t2 = logical(cyl);
                 int n = 0;
+                {   // keep the track as written, in whichever density it came
+                    auto a = flux::decode(fl, FREQ, false), b2 = flux::decode(fl, FREQ, true);
+                    bool m2 = b2.size() > a.size();
+                    auto& w = m2 ? b2 : a;
+                    int k = cyl * 2 + head;
+                    fmt[k] = m2 ? 2 : 1; trkData[k].clear();
+                    for (auto& x : w) { trkData[k].insert(trkData[k].end(), {x.c, x.h, x.r, x.n}); trkData[k].insert(trkData[k].end(), x.data.begin(), x.data.end()); }
+                    fprintf(stderr, "fakegw: cyl %d head %d now %s, %zu sectors\n", cyl, head, m2 ? "MFM" : "FM", w.size());
+                    if (m2 != mfm) break;                    // not the image's kind: kept here only
+                }
                 for (auto& sct : flux::decode(fl, FREQ, mfm)) {
                     if (!sct.ok || sct.r >= spt || t2 < 0) continue;
                     int o = off(t2, head, sct.r);

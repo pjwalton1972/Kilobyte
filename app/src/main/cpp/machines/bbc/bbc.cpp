@@ -93,6 +93,18 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
     fdc8271.wait = [this](int drive, int t, int h) { return live && drive == 0 && !live->ready(t, h); };
     fdc8271.writable = [this](int drive, int t, int h) { return !live || (drive == 0 && live->canWrite(t, h)); };
     fdc8271.wroteTrack = [this](int drive, int t, int h) { if (live && drive == 0) live->wrote(t, h); };
+    fdc8271.formatTrack = [this](int drive, int t, int h, const uint8_t* ids, int count, int size) {
+        if (!live || drive) return -1;
+        std::vector<flux::Sector> secs;
+        for (int i = 0; i < count; i++) {
+            flux::Sector x;
+            x.c = ids[i * 4]; x.h = ids[i * 4 + 1]; x.r = ids[i * 4 + 2]; x.n = ids[i * 4 + 3] & 3;
+            x.data.assign(size_t(128) << x.n, 0xE5);
+            (void)size;
+            secs.push_back(std::move(x));
+        }
+        return live->formatTrack(t, h, secs, false) ? 0 : 1;
+    };
     scsi.disc = &hd;
     // The Compact's settings as MOS 5.10 sets them after "Options reset" (the rest erased).
     static const uint8_t EEPROM_DEFAULT[19] = {0x00, 0xFE, 0x00, 0xEB, 0x00, 0xED, 0xFF, 0xFF, 0x00, 0x00, 0xF7, 0xE3, 0x20, 0x08, 0x0A, 0x2C, 0x80, 0x00, 0x03};
@@ -1269,7 +1281,8 @@ void Bbc::fdcCommand(uint8_t v) {
         case 0x8: case 0x9: fdcPhase = 2; break;
         case 0xA: case 0xB: fdcPhase = 3; break;
         case 0xC: fdcPhase = 4; break;
-        default: fdcPhase = 5; break;                 // read / write track: not supported
+        case 0xF: fdcPhase = 6; break;                // write track (formatting)
+        default: fdcPhase = 5; break;                 // read track: not supported
     }
     fdcPos = -1;
     fdcTimer = delay + 1000;
@@ -1357,10 +1370,75 @@ void Bbc::fdcTick() {
             if (fdcPos < 6) { fdcData = fdcBuf[fdcPos++]; fdcDrq = true; fdcTimer = 128; }
             else { fdcSector = fdcBuf[0]; fdcDone(0); }
             break;
+        case 6:                                        // write track: the computer sends the whole track, gaps and all
+            if (fdcPos < 0) {
+                if (!drive0 || (disc.empty() && !live)) { fdcDone(0x10); break; }
+                if (live && live->writeProtected()) { fdcDone(0x40); break; }
+                fdcTrackData.clear();
+                fdcPos = 0; fdcWait = 0;
+                fdcDrq = true;
+                fdcTimer = 256;
+                break;
+            }
+            if (fdcDrq && fdcWait < 4000) { fdcWait += 16; fdcTimer = 16; break; }   // give the computer time
+            fdcTrackData.push_back(fdcDrq ? 0x00 : fdcData);    // (a byte it missed goes as 00, as on the chip)
+            fdcDrq = false; fdcWait = 0;
+            if ((int)fdcTrackData.size() < (fm ? 3125 : 6250)) { fdcDrq = true; fdcTimer = fm ? 128 : 64; break; }
+            fdcFormatted(side, fm);
+            break;
         default:
             fdcDone(0);
             break;
     }
+}
+
+// A whole track written by the 1770 (Write Track): find its ID fields (FE, the
+// four ID bytes, F7 for the CRC) and data fields (FB or F8, the data, F7) as the
+// chip would lay them down; in MFM each mark follows F5s (the A1 syncs).
+void Bbc::fdcFormatted(int side, bool fm) {
+    std::vector<flux::Sector> secs;
+    const std::vector<uint8_t>& b = fdcTrackData;
+    bool haveId = false;
+    flux::Sector id;
+    bool sync = fm;                                   // FM marks need no sync
+    for (size_t i = 0; i < b.size(); i++) {
+        uint8_t v = b[i];
+        if (!fm && v == 0xF5) { sync = true; continue; }
+        bool mark = sync && (v == 0xFE || (v >= 0xF8 && v <= 0xFB));
+        if (!fm) sync = false;
+        if (!mark) continue;
+        if (v == 0xFE) {
+            if (i + 4 >= b.size()) break;
+            id = flux::Sector();
+            id.c = b[i + 1]; id.h = b[i + 2]; id.r = b[i + 3]; id.n = b[i + 4] & 3;
+            haveId = true;
+            i += 4;
+        } else if (haveId) {
+            size_t n = size_t(128) << id.n;
+            if (i + n >= b.size()) break;
+            id.deleted = v == 0xF8 || v == 0xF9;
+            id.data.assign(b.begin() + long(i) + 1, b.begin() + long(i + 1 + n));
+            secs.push_back(id);
+            haveId = false;
+            i += n;
+        }
+    }
+    if (live) {
+        fdcDone(live->formatTrack(headTrack, side, secs, !fm) ? 0 : 0x40);
+        return;
+    }
+    // an image: the sectors that fit its layout
+    if (fm != discAdfs) {
+        int spt = discAdfs ? 16 : 10;
+        for (auto& x : secs) {
+            if (x.n != 1 || x.r >= spt || (side && !discDouble) || headTrack >= 80) continue;
+            int off = sectorOffset(headTrack, side, x.r);
+            if ((int)disc.size() < off + 256) disc.resize(off + 256, 0);
+            memcpy(disc.data() + off, x.data.data(), 256);
+        }
+        discModified = !discFromImd;
+    }
+    fdcDone(0);
 }
 
 // ---------------------------------------------------------------- frame
