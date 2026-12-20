@@ -109,6 +109,15 @@ public:
     virtual std::vector<uint8_t> tapeImage() { return {}; }
     virtual std::string tapeImageExt() const { return ""; }
     virtual void diskEject() {}
+    // A real floppy through a Greaseweazle in place of drive 0's image (BBC):
+    // port "" finds one; bus 1 IBM/PC (unit 0 A, 1 B) or 2 Shugart (units 0-3).
+    virtual bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err) {
+        (void)port; (void)bus; (void)unit; (void)drive80; err = "Not on this computer"; return false;
+    }
+    virtual void liveDiscDisconnect() {}
+    virtual std::string liveDiscStatus() const { return ""; }
+    virtual bool liveDiscConnected() const { return false; }
+    virtual void liveDiscReread() {}
     // Further floppy drives, for machines with more than one: d = 0 is drive
     // A (as load() and diskImage()), 1 is B and so on.
     virtual int floppyDrives() const { return 1; }

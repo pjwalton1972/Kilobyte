@@ -17,6 +17,7 @@ int main(int argc, char** argv) {
         if (cmd == "file") { auto d = rd(argv[++i]); std::string err, p(argv[i]); std::string ext = p.substr(p.rfind('.') + 1); for (auto& c : ext) c = tolower(c); if (!m.load(d.data(), d.size(), ext, true, err)) printf("load error: %s\n", err.c_str()); }
         else if (cmd == "drive") { int d = atoi(argv[++i]); auto b = rd(argv[++i]); std::string err; if (!m.loadDrive(d, b.data(), b.size(), err)) printf("err %s\n", err.c_str()); }
         else if (cmd == "run") runN(atoi(argv[++i]));
+        else if (cmd == "prn") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (cmd == "type") { std::string s = argv[++i]; for (auto& c : s) if (c == '|') c = '\r'; m.typeForTest(s); runN(int(s.size()) * 7 + 60); }
         else if (cmd == "key") { int k = atoi(argv[++i]); m.setKey(k, true); runN(atoi(argv[++i])); m.setKey(k, false); runN(2); }
         else if (cmd == "text") printf("%s", m.screenText().c_str());

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// FM/MFM tracks to and from flux (see fluxcodec.h).
+#include "fluxcodec.h"
+#include <algorithm>
+#include <cmath>
+
+namespace flux {
+
+uint16_t crc16(const uint8_t* d, size_t n, uint16_t crc) {
+    for (size_t i = 0; i < n; i++) {
+        crc ^= uint16_t(d[i]) << 8;
+        for (int b = 0; b < 8; b++) crc = (crc & 0x8000) ? uint16_t((crc << 1) ^ 0x1021) : uint16_t(crc << 1);
+    }
+    return crc;
+}
+
+namespace {
+
+// Flux durations to a stream of half-cells (1 = a flux change), the clock
+// following the disc's speed a little at a time.
+std::vector<uint8_t> toCells(const std::vector<uint32_t>& flux, double h) {
+    std::vector<uint8_t> bits;
+    bits.reserve(flux.size() * 3);
+    double p = h, carry = 0;
+    for (uint32_t d0 : flux) {
+        double d = d0 + carry;
+        int k = int(std::lround(d / p));
+        if (k < 1) { carry = d; continue; }               // a glitch: fold it into the next one
+        carry = 0;
+        if (k > 40) k = 40;
+        if (k <= 4) {
+            p += (d / k - p) * 0.04;
+            p = std::max(h * 0.88, std::min(h * 1.12, p));
+        }
+        for (int i = 1; i < k; i++) bits.push_back(0);
+        bits.push_back(1);
+    }
+    return bits;
+}
+
+uint8_t byteAt(const std::vector<uint8_t>& b, size_t pos) {      // data bits are the second of each pair
+    uint8_t v = 0;
+    for (int i = 0; i < 8; i++) v = uint8_t(v << 1 | (pos + 2 * i + 1 < b.size() ? b[pos + 2 * i + 1] : 0));
+    return v;
+}
+
+}   // namespace
+
+std::vector<Sector> decode(const std::vector<uint32_t>& fl, uint32_t freq, bool mfm) {
+    std::vector<Sector> out;
+    double h = freq * (mfm ? 2e-6 : 4e-6);
+    std::vector<uint8_t> b = toCells(fl, h);
+    struct Id { uint8_t c, h, r, n; size_t end; bool valid = false; } id{};
+    uint64_t sr = 0;
+    for (size_t i = 0; i < b.size(); i++) {
+        sr = sr << 1 | b[i];
+        uint8_t mark = 0;
+        size_t pos = i + 1;                               // the mark's byte, or the byte after it
+        std::vector<uint8_t> pre;
+        if (mfm) {
+            if ((sr & 0xFFFFFFFFFFFFull) != 0x448944894489ull) continue;
+            mark = byteAt(b, pos);
+            pos += 16;
+            pre = {0xA1, 0xA1, 0xA1, mark};
+        } else {
+            uint16_t w = uint16_t(sr);
+            if (w == 0xF57E) mark = 0xFE;
+            else if (w == 0xF56F) mark = 0xFB;
+            else if (w == 0xF56E) mark = 0xFA;
+            else if (w == 0xF56B) mark = 0xF9;
+            else if (w == 0xF56A) mark = 0xF8;
+            else continue;
+            pre = {mark};
+        }
+        if (mark == 0xFE) {
+            uint8_t d[6];
+            for (int k = 0; k < 6; k++) d[k] = byteAt(b, pos + 16 * k);
+            uint16_t crc = crc16(d, 4, crc16(pre.data(), pre.size()));
+            if (crc == uint16_t(d[4] << 8 | d[5])) {
+                id = {d[0], d[1], d[2], d[3], pos + 16 * 6, true};
+                i = pos + 16 * 6 - 1;
+            }
+        } else if (mark >= 0xF8 && mark <= 0xFB) {
+            if (!id.valid || pos - id.end > (mfm ? 1100u : 700u)) continue;
+            id.valid = false;
+            int size = 128 << std::min(id.n & 7, 3);
+            if (pos + size_t(size + 2) * 16 > b.size()) continue;
+            Sector s;
+            s.c = id.c; s.h = id.h; s.r = id.r; s.n = id.n;
+            s.deleted = mark == 0xF8 || mark == 0xF9;
+            s.data.resize(size);
+            for (int k = 0; k < size; k++) s.data[k] = byteAt(b, pos + 16 * k);
+            uint8_t c0 = byteAt(b, pos + 16 * size), c1 = byteAt(b, pos + 16 * (size + 1));
+            s.ok = crc16(s.data.data(), size, crc16(pre.data(), pre.size())) == uint16_t(c0 << 8 | c1);
+            i = pos + 16 * size_t(size + 2) - 1;
+            auto it = std::find_if(out.begin(), out.end(), [&](const Sector& o) { return o.c == s.c && o.h == s.h && o.r == s.r; });
+            if (it == out.end()) out.push_back(std::move(s));
+            else if (!it->ok && s.ok) *it = std::move(s);
+        }
+    }
+    return out;
+}
+
+std::vector<uint32_t> encode(const std::vector<Sector>& secs, uint32_t freq, bool mfm, double rpm) {
+    std::vector<uint8_t> raw;
+    bool prev = false;
+    auto byte = [&](uint8_t v, uint8_t clock = 0xFF) {
+        for (int i = 7; i >= 0; i--) {
+            bool d = (v >> i) & 1;
+            if (mfm) raw.push_back(!prev && !d);
+            else raw.push_back((clock >> i) & 1);
+            raw.push_back(d);
+            prev = d;
+        }
+    };
+    auto bytes = [&](uint8_t v, int n) { for (int i = 0; i < n; i++) byte(v); };
+    auto sync = [&]() { for (int i = 15; i >= 0; i--) raw.push_back((0x4489 >> i) & 1); prev = true; };
+    auto mark = [&](uint8_t m, std::vector<uint8_t>& pre) {
+        if (mfm) { bytes(0x00, 12); sync(); sync(); sync(); byte(m); pre = {0xA1, 0xA1, 0xA1, m}; }
+        else { bytes(0x00, 6); byte(m, 0xC7); pre = {m}; }
+    };
+    uint8_t gapByte = mfm ? 0x4E : 0xFF;
+    double rate = mfm ? 250000.0 : 125000.0;
+    int capacity = int(rate * 60.0 / rpm / 8.0);         // bytes a revolution
+    int gap1 = mfm ? 60 : 16, gap2 = mfm ? 22 : 11;
+    int used = gap1;
+    for (auto& s : secs) used += (mfm ? 62 : 33) + int(s.data.size());
+    int gap3 = secs.empty() ? 0 : (int(capacity * 0.97) - used) / int(secs.size());
+    gap3 = std::max(4, std::min(mfm ? 54 : 24, gap3));
+    bytes(gapByte, gap1);
+    for (auto& s : secs) {
+        std::vector<uint8_t> pre;
+        mark(0xFE, pre);
+        uint8_t idb[4] = {s.c, s.h, s.r, s.n};
+        for (uint8_t v : idb) byte(v);
+        uint16_t crc = crc16(idb, 4, crc16(pre.data(), pre.size()));
+        byte(uint8_t(crc >> 8)); byte(uint8_t(crc));
+        bytes(gapByte, gap2);
+        mark(s.deleted ? 0xF8 : 0xFB, pre);
+        for (uint8_t v : s.data) byte(v);
+        crc = crc16(s.data.data(), s.data.size(), crc16(pre.data(), pre.size()));
+        byte(uint8_t(crc >> 8)); byte(uint8_t(crc));
+        bytes(gapByte, gap3);
+    }
+    while (int(raw.size() / 16) < capacity * 103 / 100) byte(gapByte);   // the write stops at the index
+    // half-cells to flux durations
+    double h = freq * (mfm ? 2e-6 : 4e-6);
+    std::vector<uint32_t> fl;
+    long long last = 0;
+    for (size_t i = 0; i < raw.size(); i++) {
+        if (!raw[i]) continue;
+        long long t = std::llround((i + 1) * h);
+        fl.push_back(uint32_t(t - last));
+        last = t;
+    }
+    return fl;
+}
+
+}   // namespace flux

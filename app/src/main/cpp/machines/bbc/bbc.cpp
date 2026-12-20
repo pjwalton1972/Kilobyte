@@ -84,10 +84,14 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
     fdc8271.image = &disc;
     fdc8271.sector = [this](int drive, int t, int h, int s) {
         if (drive || disc.empty() || discAdfs || t >= 80 || s >= 10 || (h && !discDouble)) return -1;
+        if (live && !live->hasSector(t, h, s)) return -1;
         return sectorOffset(t, h, s);
     };
     fdc8271.ready = [this](int drive) { return drive == 0 && !disc.empty(); };
-    fdc8271.written = [this] { discModified = !discFromImd; };
+    fdc8271.written = [this] { discModified = !discFromImd && !live; };
+    fdc8271.wait = [this](int drive, int t, int h) { return live && drive == 0 && !live->ready(t, h); };
+    fdc8271.writable = [this](int drive, int t, int h) { return !live || (drive == 0 && live->canWrite(t, h)); };
+    fdc8271.wroteTrack = [this](int drive, int t, int h) { if (live && drive == 0) live->wrote(t, h); };
     scsi.disc = &hd;
     // The Compact's settings as MOS 5.10 sets them after "Options reset" (the rest erased).
     static const uint8_t EEPROM_DEFAULT[19] = {0x00, 0xFE, 0x00, 0xEB, 0x00, 0xED, 0xFF, 0xFF, 0x00, 0x00, 0xF7, 0xE3, 0x20, 0x08, 0x0A, 0x2C, 0x80, 0x00, 0x03};
@@ -96,6 +100,30 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
     eeprom[127] = 0x30;
     memset(fb, 0, sizeof fb);
     powerOn();
+}
+
+// A real disc through a Greaseweazle: drive 0 shows it as a DSD/SSD or an
+// ADFS image, read and written a track at a time (see livedisc.h).
+bool Bbc::liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err) {
+    liveDiscDisconnect();
+    auto l = std::make_unique<LiveDisc>();
+    LiveDisc::Config c;
+    c.port = port; c.bus = bus; c.unit = unit; c.drive80 = drive80;
+    if (!l->connect(c, &disc, err)) return false;
+    discFromImd = false;
+    discAdfs = l->mfm();
+    discDouble = l->sides() == 2;
+    discModified = false;
+    live = std::move(l);
+    return true;
+}
+
+void Bbc::liveDiscDisconnect() {
+    if (!live) return;
+    live->disconnect();
+    live.reset();
+    disc.clear();
+    discModified = false;
 }
 
 // An ImageDisk image with 256-byte sectors: its sectors in order of
@@ -1268,6 +1296,10 @@ void Bbc::fdcTick() {
                 fprintf(stderr, "read t%d(reg %d) s%d sec%d fm%d drive%d ok%d\n", headTrack, fdcTrack, side, fdcSector, fm, fdcCtrl & 3, sectorOk());
 #endif
                 if (!sectorOk()) { fdcDone(0x10); break; }
+                if (live) {
+                    if (!live->ready(headTrack, side)) { fdcTimer = 2000; break; }     // still reading the real disc
+                    if (!live->hasSector(headTrack, side, fdcSector)) { fdcDone(0x10); break; }
+                }
                 int off = sectorOffset(headTrack, side, fdcSector);
                 for (int i = 0; i < 256; i++) fdcBuf[i] = (off + i < (int)disc.size()) ? disc[off + i] : 0;
                 fdcPos = 0;
@@ -1286,6 +1318,10 @@ void Bbc::fdcTick() {
         case 3:                                        // write sector
             if (fdcPos < 0) {
                 if (!sectorOk()) { fdcDone(0x10); break; }
+                if (live) {
+                    if (!live->ready(headTrack, side)) { fdcTimer = 2000; break; }
+                    if (!live->canWrite(headTrack, side)) { fdcDone(0x40); break; }  // write protected
+                }
                 fdcPos = 0;
                 fdcDrq = true;
                 fdcTimer = 256;
@@ -1298,7 +1334,8 @@ void Bbc::fdcTick() {
                 int off = sectorOffset(headTrack, side, fdcSector);
                 if ((int)disc.size() < off + 256) disc.resize(off + 256, 0);
                 memcpy(disc.data() + off, fdcBuf, 256);
-                discModified = !discFromImd;     // an .IMD isn't written back (it's kept as raw sectors here)
+                discModified = !discFromImd && !live;     // an .IMD isn't written back (it's kept as raw sectors here)
+                if (live) live->wrote(headTrack, side);
             }
             if (fdcCmd & 0x10) { fdcSector++; fdcPos = -1; fdcTimer = 2000; }
             else fdcDone(0);
@@ -1306,6 +1343,7 @@ void Bbc::fdcTick() {
         case 4:                                        // read address
             if (fdcPos < 0) {
                 if (disc.empty() || !drive0 || fm == discAdfs || headTrack >= 80) { fdcDone(0x10); break; }
+                if (live && !live->ready(headTrack, side)) { fdcTimer = 2000; break; }
                 static int next = 0;
                 next = (next + 1) % (discAdfs ? 16 : 10);
                 fdcBuf[0] = headTrack; fdcBuf[1] = 0; fdcBuf[2] = (uint8_t)next; fdcBuf[3] = 1;
@@ -1438,6 +1476,7 @@ bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
         return true;
     }
     if (ext == "ssd" || ext == "dsd") {
+        liveDiscDisconnect();
         discFromImd = false;
         if (len < 512 || len > 2 * 80 * 10 * 256) { err = "Not a .SSD / .DSD disc image"; return false; }
         disc.assign(data, data + len);
@@ -1474,6 +1513,7 @@ bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
         return true;
     }
     if (ext == "adf" || ext == "adl") {
+        liveDiscDisconnect();
         discFromImd = false;
         // ADFS floppies: .adf one side of 80 tracks (320K), .adl both sides (640K), each track's
         // sides one after the other; 16 sectors of 256 bytes a track, double density.
@@ -1621,6 +1661,7 @@ bool Bbc::loadState(const uint8_t* data, size_t len) {
     if (acw && !hasAcw) return false;
     if (torchModel && !hasTorch()) return false;
     discAdfs = r.i < r.n ? r.u8() != 0 : false;
+    if (live) { discAdfs = live->mfm(); discDouble = live->sides() == 2; }   // the real disc stays
     if (compact) {
         if (!hasCompact) return false;
         r.bytes(eeprom, sizeof eeprom); i2c.scl = r.u8(); i2c.sda = r.u8(); i2c.out = r.u8(); i2c.state = r.u8(); i2c.bits = r.u8();

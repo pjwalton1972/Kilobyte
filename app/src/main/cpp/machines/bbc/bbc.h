@@ -18,6 +18,8 @@
 #include "i8271.h"
 #include "music5000.h"
 #include "../../core/torchz80.h"
+#include "../../core/livedisc.h"
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -55,8 +57,14 @@ public:
     void tapeEject() override { tapeEvents.clear(); tapePos = 0; tapeDeckPlay = false; tapeDirty = false; }
     std::vector<uint8_t> tapeImage() override { return tapeDirty ? uefWrite(tapeEvents) : std::vector<uint8_t>(); }
     std::string tapeImageExt() const override { return "uef"; }
-    std::vector<uint8_t> diskImage() override { return discModified ? disc : std::vector<uint8_t>(); }
-    void diskEject() override { disc.clear(); discModified = false; }
+    std::vector<uint8_t> diskImage() override { return discModified && !live ? disc : std::vector<uint8_t>(); }
+    void diskEject() override { liveDiscDisconnect(); disc.clear(); discModified = false; }
+    // a real disc through a Greaseweazle in drive 0
+    bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err) override;
+    void liveDiscDisconnect() override;
+    std::string liveDiscStatus() const override { return live ? live->status() : std::string(); }
+    bool liveDiscConnected() const override { return live != nullptr; }
+    void liveDiscReread() override { if (live) live->reread(); }
     // Acorn Winchester (SASI) hard disc on the 1 MHz bus, for ADFS.
     int attachHardDiskFile(const std::string& path) override;
     int flushHardDiskFile(const std::string& path) override { (void)path; return hd.flush() ? 0 : 1; }
@@ -196,6 +204,7 @@ private:
     uint8_t mosAbc[0x4000];
     void applyCopro();
     bool discFromImd = false;
+    std::unique_ptr<LiveDisc> live;
     static bool imdToRaw(const uint8_t* d, size_t n, std::vector<uint8_t>& out, std::string& kind);
     uint8_t bpRam[0x3000];
     uint8_t bpShadow = 0;

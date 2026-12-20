@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// A real floppy in a real drive, through a Greaseweazle, standing in for a
+// disc image: the emulated disc controller sees a flat image (tracks, then
+// sides, then sectors of 256 bytes, as an Acorn DSD or ADFS L is laid out)
+// whose tracks are read off the disc the first time they're wanted, and
+// written back to it, a whole track at a time, soon after they change.
+//
+// A thread of its own does the slow work. The emulator asks ready(track, side)
+// before it touches a track and waits (keeps its controller busy) while that
+// says no; after writing sectors it calls wrote(track, side).
+#pragma once
+#include "fluxcodec.h"
+#include "greaseweazle.h"
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+class LiveDisc {
+public:
+    struct Config {
+        std::string port;          // "" = the first Greaseweazle found
+        int bus = 1;               // 1 IBM/PC (unit 0 = A, 1 = B), 2 Shugart (units 0-3)
+        int unit = 0;
+        bool drive80 = true;       // an 80-track drive (40-track discs are double-stepped)
+    };
+    ~LiveDisc() { disconnect(); }
+
+    // Reads the disc's first track to see what it is, sizes image to fit, and starts the thread.
+    bool connect(const Config& c, std::vector<uint8_t>* image, std::string& err);
+    void disconnect();             // writes anything still waiting first
+    bool connected() const { return thread.joinable(); }
+    void reread();                 // forget what's been read (another disc in the drive)
+
+    bool mfm() const { return isMfm; }
+    int sides() const { return nSides; }
+    int tracks() const { return nTracks; }
+    int sectorsPerTrack() const { return spt; }
+    bool writeProtected() const { return wprot; }
+    std::string status() const;
+
+    // The emulator's side, on its own thread.
+    bool ready(int track, int side);                   // false: it's being read, ask again soon
+    bool hasSector(int track, int side, int sector);   // after ready()
+    bool canWrite(int track, int side);                // after ready()
+    void wrote(int track, int side);
+
+    int offset(int track, int side, int sector) const { return ((track * nSides + side) * spt + sector) * 256; }
+
+private:
+    enum : uint8_t { UNREAD, WANTED, READ };
+    static constexpr int MAXT = 84 * 2;
+    struct Track {
+        std::atomic<uint8_t> state{UNREAD};
+        std::atomic<uint32_t> present{0};              // a bit for each sector read well
+        std::atomic<uint32_t> gen{0};                  // counts the emulator's writes
+        uint32_t savedGen = 0;
+        std::atomic<long long> lastWrite{0};
+        bool standard = false;                         // all its sectors, 256 bytes each: safe to write back whole
+        std::vector<flux::Sector> ids;                 // each sector's ID and mark, as read
+    };
+
+    Greaseweazle gw;
+    Config cfg;
+    std::vector<uint8_t>* image = nullptr;
+    bool isMfm = false, doubleStep = false, wprot = false;
+    int nSides = 1, nTracks = 80, spt = 10;
+    double rpm = 300;
+    Track trk[MAXT];
+    std::thread thread;
+    std::atomic<bool> running{false}, flushAll{false};
+    mutable std::mutex m;
+    std::condition_variable cv;
+    std::string lastError, activity;
+    long long lastAccess = 0;
+    bool motorOn = false;
+    int curCyl = -1;
+
+    void run();
+    bool readCylinder(int t, std::string& err);
+    bool readTrack(int t, int side, int tries, std::vector<flux::Sector>& out, bool mfmEnc, std::string& err);
+    bool writeTrack(int t, int side, std::string& err);
+    bool spinUp(std::string& err);
+    bool seekTo(int t, int side, std::string& err);
+    void setActivity(const std::string& s);
+    static long long nowMs();
+};

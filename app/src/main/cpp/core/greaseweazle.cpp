@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// The Greaseweazle protocol (see greaseweazle.h).
+#include "greaseweazle.h"
+#include <cstring>
+
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if (defined(__APPLE__) && TARGET_OS_OSX) || (defined(__linux__) && !defined(__ANDROID__))
+#define GW_POSIX 1
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <IOKit/serial/ioss.h>
+#endif
+#endif
+
+namespace {
+enum Cmd { GetInfo = 0, Seek = 2, Head = 3, Motor = 6, ReadFlux = 7, WriteFlux = 8, GetFluxStatus = 9,
+           Select = 12, Deselect = 13, SetBusType = 14, Reset = 16, GetPin = 20 };
+}
+
+std::string Greaseweazle::ackText(int code) {
+    static const char* t[] = {"Okay", "Bad command", "No index pulse (is a disc in the drive?)", "Track 0 not found",
+                              "Flux overflow", "Flux underflow", "The disc is write protected", "No drive selected",
+                              "No bus type set", "Invalid drive unit", "Invalid pin", "Invalid cylinder",
+                              "Out of SRAM", "Out of Flash"};
+    if (code >= 0 && code < int(sizeof t / sizeof *t)) return t[code];
+    return "Error " + std::to_string(code);
+}
+
+std::string Greaseweazle::description() const {
+    std::string m = hwModel == 1 ? "F1" : hwModel == 4 ? (hwSub ? "V4." + std::to_string(hwSub) : "V4") : hwModel == 7 ? "F7" : "";
+    return "Greaseweazle" + (m.empty() ? std::string() : " " + m) + ", firmware " + std::to_string(major) + "." + std::to_string(minor);
+}
+
+#ifdef GW_POSIX
+
+std::vector<std::string> Greaseweazle::candidatePorts() {
+    std::vector<std::string> out;
+    DIR* d = opendir("/dev");
+    if (!d) return out;
+    while (dirent* e = readdir(d)) {
+        std::string n = e->d_name;
+#ifdef __APPLE__
+        if (n.rfind("cu.usbmodem", 0) == 0) out.push_back("/dev/" + n);
+#else
+        if (n.rfind("ttyACM", 0) == 0) out.push_back("/dev/" + n);
+#endif
+    }
+    closedir(d);
+    return out;
+}
+
+bool Greaseweazle::setBaud(int baud) {
+    termios t{};
+    if (tcgetattr(fd, &t) != 0) return false;
+#ifdef __APPLE__
+    // macOS: any rate through IOSSIOSPEED
+    if (baud == 9600) { cfsetspeed(&t, B9600); return tcsetattr(fd, TCSANOW, &t) == 0; }
+    speed_t s = speed_t(baud);
+    return ioctl(fd, IOSSIOSPEED, &s) == 0;
+#else
+    // Linux: the standard rates only (10000 isn't one: B9600 is near enough to say "reset")
+    cfsetspeed(&t, baud == 9600 ? B9600 : B19200);
+    return tcsetattr(fd, TCSANOW, &t) == 0;
+#endif
+}
+
+bool Greaseweazle::openPort(const std::string& p, std::string& err) {
+    fd = ::open(p.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (fd < 0) { err = p + ": " + strerror(errno); return false; }
+    termios t{};
+    tcgetattr(fd, &t);
+    cfmakeraw(&t);
+    t.c_cflag |= CLOCAL | CREAD;
+    t.c_cc[VMIN] = 0; t.c_cc[VTIME] = 0;
+    cfsetspeed(&t, B9600);
+    tcsetattr(fd, TCSANOW, &t);
+    port = p;
+    return true;
+}
+
+void Greaseweazle::close() {
+    if (fd >= 0) { ::close(fd); fd = -1; }
+}
+
+bool Greaseweazle::writeAll(const uint8_t* d, size_t n) {
+    while (n) {
+        ssize_t w = ::write(fd, d, n);
+        if (w < 0) {
+            if (errno == EAGAIN || errno == EINTR) { pollfd pf{fd, POLLOUT, 0}; poll(&pf, 1, 1000); continue; }
+            return false;
+        }
+        d += w; n -= size_t(w);
+    }
+    return true;
+}
+
+bool Greaseweazle::readAll(uint8_t* d, size_t n, int timeoutMs) {
+    while (n) {
+        pollfd pf{fd, POLLIN, 0};
+        int r = poll(&pf, 1, timeoutMs);
+        if (r <= 0) return false;
+        ssize_t g = ::read(fd, d, n);
+        if (g < 0) { if (errno == EAGAIN || errno == EINTR) continue; return false; }
+        if (g == 0) return false;
+        d += g; n -= size_t(g);
+    }
+    return true;
+}
+
+// Clear out a half-finished exchange: the host tools set 10000 baud, then 9600.
+bool Greaseweazle::resetComms() {
+    tcflush(fd, TCIOFLUSH);
+    setBaud(10000);
+    setBaud(9600);
+    usleep(20000);
+    tcflush(fd, TCIFLUSH);
+    return true;
+}
+
+#else   // no serial ports here
+
+std::vector<std::string> Greaseweazle::candidatePorts() { return {}; }
+bool Greaseweazle::setBaud(int) { return false; }
+bool Greaseweazle::openPort(const std::string&, std::string& err) { err = "Greaseweazles aren't supported on this system yet"; return false; }
+void Greaseweazle::close() { fd = -1; }
+bool Greaseweazle::writeAll(const uint8_t*, size_t) { return false; }
+bool Greaseweazle::readAll(uint8_t*, size_t, int) { return false; }
+bool Greaseweazle::resetComms() { return false; }
+
+#endif
+
+bool Greaseweazle::cmd(const std::vector<uint8_t>& c, std::string& err) {
+    if (!writeAll(c.data(), c.size())) { err = "Couldn't write to the Greaseweazle"; return false; }
+    uint8_t r[2];
+    if (!readAll(r, 2)) { err = "The Greaseweazle didn't answer"; return false; }
+    if (r[0] != c[0]) { err = "The Greaseweazle answered out of step"; return false; }
+    if (r[1]) { err = ackText(r[1]); return false; }
+    return true;
+}
+
+bool Greaseweazle::getInfo(std::string& err) {
+    if (!cmd({GetInfo, 3, 0}, err)) return false;
+    uint8_t b[32];
+    if (!readAll(b, 32)) { err = "No information from the Greaseweazle"; return false; }
+    major = b[0]; minor = b[1];
+    bool mainFirmware = b[2] != 0;
+    freq = uint32_t(b[4] | b[5] << 8 | b[6] << 16 | uint32_t(b[7]) << 24);
+    hwModel = b[8]; hwSub = b[9];
+    if (!mainFirmware) { err = "The Greaseweazle is in its update mode"; return false; }
+    if (major == 0 && minor < 31) { err = "The Greaseweazle's firmware is too old: update it with \"gw update\""; return false; }
+    if (!freq) freq = 72000000;
+    return true;
+}
+
+bool Greaseweazle::open(const std::string& p, std::string& err) {
+    close();
+    std::vector<std::string> ports = p.empty() ? candidatePorts() : std::vector<std::string>{p};
+    if (ports.empty()) { err = "No Greaseweazle found: is it plugged in?"; return false; }
+    std::string last;
+    for (auto& q : ports) {
+        if (!openPort(q, last)) continue;
+        resetComms();
+        if (getInfo(last)) return true;
+        close();
+    }
+    err = last.empty() ? "No Greaseweazle answered" : last;
+    return false;
+}
+
+bool Greaseweazle::selectDrive(int bus, int unit, std::string& err) {
+    if (!cmd({Reset, 2}, err)) return false;
+    if (!cmd({SetBusType, 3, uint8_t(bus)}, err)) return false;
+    if (!cmd({Select, 3, uint8_t(unit)}, err)) return false;
+    curUnit = unit;
+    return true;
+}
+
+bool Greaseweazle::motor(bool on) {
+    std::string e;
+    return cmd({Motor, 4, uint8_t(curUnit), uint8_t(on ? 1 : 0)}, e);
+}
+
+void Greaseweazle::deselect() {
+    std::string e;
+    motor(false);
+    cmd({Deselect, 2}, e);
+}
+
+bool Greaseweazle::seek(int cyl, std::string& err) {
+    return cmd({Seek, 3, uint8_t(int8_t(cyl))}, err);
+}
+
+bool Greaseweazle::head(int h, std::string& err) {
+    return cmd({Head, 3, uint8_t(h)}, err);
+}
+
+bool Greaseweazle::writeProtected() {
+    std::string e;
+    if (!cmd({GetPin, 3, 28}, e)) return false;
+    uint8_t v = 1;
+    if (!readAll(&v, 1)) return false;
+    return v == 0;                                                   // /WRPROT is active low
+}
+
+bool Greaseweazle::readFlux(int revs, std::vector<uint32_t>& flux, std::vector<uint32_t>& index, std::string& err) {
+    flux.clear(); index.clear();
+    for (int attempt = 0; attempt < 4; attempt++) {
+        std::vector<uint8_t> c = {ReadFlux, 8, 0, 0, 0, 0, uint8_t(revs + 1), 0};
+        if (!cmd(c, err)) return false;
+        std::vector<uint8_t> dat;
+        uint8_t buf[4096];
+        for (;;) {
+#ifdef GW_POSIX
+            pollfd pf{fd, POLLIN, 0};
+            if (poll(&pf, 1, 3000) <= 0) { err = "The flux stopped coming"; return false; }
+            ssize_t g = ::read(fd, buf, sizeof buf);
+            if (g < 0) { if (errno == EAGAIN || errno == EINTR) continue; err = "Read error"; return false; }
+            dat.insert(dat.end(), buf, buf + g);
+#else
+            (void)buf; err = "No serial ports"; return false;
+#endif
+            if (!dat.empty() && dat.back() == 0) break;
+        }
+        std::string e2;
+        if (!cmd({GetFluxStatus, 2}, e2)) {
+            if (e2 == ackText(4) && attempt < 3) continue;           // overflow: try again
+            err = e2; return false;
+        }
+        // decode the stream
+        uint32_t ticks = 0;
+        uint64_t total = 0;
+        size_t i = 0, n = dat.size() - 1;
+        auto r28 = [&]() -> uint32_t {
+            if (i + 4 > n) { i = n; return 0; }
+            uint32_t v = (dat[i] & 254) >> 1;
+            v += uint32_t(dat[i + 1] & 254) << 6;
+            v += uint32_t(dat[i + 2] & 254) << 13;
+            v += uint32_t(dat[i + 3] & 254) << 20;
+            i += 4;
+            return v;
+        };
+        while (i < n) {
+            uint8_t b = dat[i++];
+            if (b == 255) {
+                if (i >= n) break;
+                uint8_t op = dat[i++];
+                if (op == 1) { uint32_t v = r28(); index.push_back(uint32_t(total + ticks + v)); }
+                else if (op == 2) ticks += r28();
+                else break;
+            } else {
+                uint32_t v;
+                if (b < 250) v = b;
+                else { if (i >= n) break; v = 250 + uint32_t(b - 250) * 255 + dat[i++] - 1; }
+                ticks += v;
+                flux.push_back(ticks);
+                total += ticks;
+                ticks = 0;
+            }
+        }
+        return true;
+    }
+    err = ackText(4);
+    return false;
+}
+
+bool Greaseweazle::writeFlux(const std::vector<uint32_t>& flux, std::string& err) {
+    std::vector<uint8_t> dat;
+    auto w28 = [&](uint32_t x) {
+        dat.push_back(uint8_t(1 | ((x << 1) & 255)));
+        dat.push_back(uint8_t(1 | ((x >> 6) & 255)));
+        dat.push_back(uint8_t(1 | ((x >> 13) & 255)));
+        dat.push_back(uint8_t(1 | ((x >> 20) & 255)));
+    };
+    uint32_t nfaThresh = uint32_t(150e-6 * freq + 0.5), nfaPeriod = uint32_t(1.25e-6 * freq + 0.5);
+    std::vector<uint32_t> all = flux;
+    all.push_back(uint32_t(100e-6 * freq + 0.5));                    // a sacrificial last flux
+    for (uint32_t v : all) {
+        if (v == 0) continue;
+        if (v < 250) dat.push_back(uint8_t(v));
+        else if (v > nfaThresh) { dat.push_back(255); dat.push_back(2); w28(v); dat.push_back(255); dat.push_back(3); w28(nfaPeriod); }
+        else {
+            uint32_t high = (v - 250) / 255;
+            if (high < 5) { dat.push_back(uint8_t(250 + high)); dat.push_back(uint8_t(1 + (v - 250) % 255)); }
+            else { dat.push_back(255); dat.push_back(2); w28(v - 249); dat.push_back(249); }
+        }
+    }
+    dat.push_back(0);
+    for (int attempt = 0; attempt < 4; attempt++) {
+        if (!cmd({WriteFlux, 4, 1, 1}, err)) return false;           // from the index, to the index
+        if (!writeAll(dat.data(), dat.size())) { err = "Couldn't send the flux"; return false; }
+        uint8_t sync;
+        if (!readAll(&sync, 1, 5000)) { err = "The Greaseweazle didn't finish writing"; return false; }
+        std::string e2;
+        if (cmd({GetFluxStatus, 2}, e2)) return true;
+        if (e2 != ackText(5) || attempt == 3) { err = e2; return false; }
+    }
+    return false;
+}

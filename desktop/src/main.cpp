@@ -21,6 +21,7 @@
 #include "detect.h"
 #ifdef KB_RETROBEEB
 #include "../products/retrobeeb/icon_gen.h"
+#include "core/greaseweazle.h"
 #else
 #include "gen/icon_gen.h"
 #endif
@@ -374,6 +375,9 @@ private:
     void restart() { if (prof) { const GenProfile* p = prof; prof = nullptr; switchTo(p, model); } }
     void applyOptions();
     void installIncludedDiscs();
+#ifdef KB_RETROBEEB
+    MenuNode greaseweazleMenu();
+#endif
     void openData(const std::string& name, const Bytes& data, const std::string& sourcePath);
     void writeBackDisk(bool force);
     void flushHardDisk();
@@ -1856,6 +1860,52 @@ static std::vector<MenuNode> retrobeebMenus(std::vector<MenuNode> in) {
 }
 #endif
 
+#ifdef KB_RETROBEEB
+// A real disc drive through a Greaseweazle, in place of drive 0's image.
+MenuNode App::greaseweazleMenu() {
+    using N = MenuNode;
+    std::vector<N> g;
+    bool on = m->liveDiscConnected();
+    std::string bus = settings.get("gwDrive"), port = settings.get("gwPort");
+    if (bus.empty()) bus = "A";
+    bool forty = settings.get("gwTracks") == "40";
+    std::string st = m->liveDiscStatus();
+    if (!st.empty()) g.push_back(N::item(st, nullptr, 0, false, false));
+    if (!on) {
+        g.push_back(N::item("Connect", [this, bus, port, forty] {
+            int b = (bus == "A" || bus == "B") ? 1 : 2;
+            int u = bus == "A" ? 0 : bus == "B" ? 1 : atoi(bus.c_str());
+            std::string err;
+            if (m->liveDiscConnect(port, b, u, !forty, err)) {
+                drivePath[0].clear();
+                toast("Greaseweazle: " + m->liveDiscStatus());
+            } else toast("Greaseweazle: " + err);
+        }));
+    } else {
+        g.push_back(N::item("Disc Changed (Read It Again)", [this] { m->liveDiscReread(); toast("The disc will be read again"); }));
+        g.push_back(N::item("Disconnect", [this] { m->liveDiscDisconnect(); toast("Greaseweazle disconnected"); }));
+    }
+    g.push_back(N::sep());
+    std::vector<N> d;
+    for (const char* x : {"A", "B", "0", "1", "2", "3"}) {
+        std::string lab = std::string(x) == "A" ? "Drive A (PC cable, after the twist)" : std::string(x) == "B" ? "Drive B (PC cable, before the twist)"
+                                                 : std::string("Shugart Drive ") + x;
+        d.push_back(N::item(lab, [this, x] { settings.set("gwDrive", x); }, 0, bus == x, !on));
+    }
+    g.push_back(N::sub("Drive", d));
+    g.push_back(N::sub("Drive Type", {
+        N::item("80 Track (40-track discs double-stepped)", [this] { settings.set("gwTracks", "80"); }, 0, !forty, !on),
+        N::item("40 Track", [this] { settings.set("gwTracks", "40"); }, 0, forty, !on),
+    }));
+    std::vector<N> p;
+    p.push_back(N::item("Find It", [this] { settings.set("gwPort", ""); }, 0, port.empty(), !on));
+    for (auto& c : Greaseweazle::candidatePorts())
+        p.push_back(N::item(c, [this, c] { settings.set("gwPort", c); }, 0, port == c, !on));
+    g.push_back(N::sub("Port", p));
+    return N::sub("Greaseweazle", g);
+}
+#endif
+
 std::vector<MenuNode> App::buildMenus() {
     using N = MenuNode;
     std::vector<N> menus;
@@ -1921,6 +1971,9 @@ std::vector<MenuNode> App::buildMenus() {
                 insertNewDisk("img", [](int) { return Bytes(409600, 0xE5); }, "in drive A: format it with FORMAT A:");
             }));
         if (!nd.empty()) file.push_back(N::sub("New Blank Disk", nd));
+#ifdef KB_RETROBEEB
+        if (fam == "bbc") file.push_back(greaseweazleMenu());
+#endif
         for (int d = 1; d < std::min(4, m->floppyDrives()); d++) {
             std::vector<N> dm;
             bool in = m->driveLoaded(d);

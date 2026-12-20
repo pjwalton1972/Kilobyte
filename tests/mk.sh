@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Pete Walton
 C=../app/src/main/cpp
 g++ -O2 -std=c++17 -o bbctest bbctest.cpp $C/machines/bbc/bbc.cpp $C/core/m6502.cpp $C/core/via6522.cpp $C/core/tube.cpp $C/core/arm2.cpp $C/core/ns32016.cpp $C/core/z80.cpp $C/core/torchz80.cpp $C/core/i8088.cpp $C/core/teletext.cpp $C/core/ttxservice.cpp \
-  $C/core/uef.cpp $C/core/econet.cpp $C/core/econetaun.cpp $C/core/econetfs.cpp $C/machines/pc486/ide.cpp $C/core/printer.cpp $C/core/printer_pcl.cpp -lz -lpthread
+  $C/core/uef.cpp $C/core/econet.cpp $C/core/econetaun.cpp $C/core/econetfs.cpp $C/machines/pc486/ide.cpp $C/core/printer.cpp $C/core/printer_pcl.cpp $C/core/greaseweazle.cpp $C/core/fluxcodec.cpp $C/core/livedisc.cpp -lz -lpthread
 g++ -O2 -std=c++17 -o rmtest rmtest.cpp $C/machines/rm/rm380z.cpp $C/machines/rm/rm480z.cpp $C/machines/rm/nimbus.cpp $C/core/z80.cpp $C/core/i8088.cpp $C/core/mcs51.cpp $C/core/ay8912.cpp $C/core/via6522.cpp $C/core/printer.cpp $C/core/printer_pcl.cpp -lz
 g++ -O2 -std=c++17 -DHAVE_KAYPRO -DHAVE_OSBEXEC -o cpmtest cpmtest.cpp $C/machines/cpm/osborne1.cpp $C/machines/cpm/osbexec.cpp $C/machines/cpm/kaypro.cpp $C/machines/rainbow/sectordisk.cpp $C/core/z80.cpp $C/core/printer.cpp $C/core/printer_pcl.cpp -lz
 g++ -O2 -std=c++17 -o pctest pctest.cpp $C/machines/pc/pc.cpp $C/machines/pc/pcdisk.cpp $C/machines/pc486/vga.cpp $C/core/i8088.cpp $C/core/printer.cpp $C/core/printer_pcl.cpp -lz

@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// A real disc through a Greaseweazle (see livedisc.h).
+#include "livedisc.h"
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+
+long long LiveDisc::nowMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+void LiveDisc::setActivity(const std::string& s) {
+    std::lock_guard<std::mutex> l(m);
+    activity = s;
+}
+
+std::string LiveDisc::status() const {
+    std::lock_guard<std::mutex> l(m);
+    if (!thread.joinable()) return lastError.empty() ? "Not connected" : lastError;
+    std::string s = std::string(isMfm ? "ADFS (MFM)" : "DFS (FM)") + ", " + std::to_string(nTracks) + " tracks, " +
+                    (nSides == 2 ? "2 sides" : "1 side") + (doubleStep ? ", double-stepped" : "") + (wprot ? ", write protected" : "");
+    if (!activity.empty()) s += " - " + activity;
+    if (!lastError.empty()) s += " (" + lastError + ")";
+    return s;
+}
+
+bool LiveDisc::spinUp(std::string& err) {
+    if (!motorOn) {
+        if (!gw.motor(true)) { err = "The drive's motor didn't start"; return false; }
+        motorOn = true;
+    }
+    lastAccess = nowMs();
+    return true;
+}
+
+bool LiveDisc::seekTo(int t, int side, std::string& err) {
+    if (!spinUp(err)) return false;
+    int cyl = doubleStep ? t * 2 : t;
+    if (cyl != curCyl) {
+        if (!gw.seek(cyl, err)) { curCyl = -1; return false; }
+        curCyl = cyl;
+    }
+    return gw.head(side, err);
+}
+
+// Up to tries reads (two revolutions each) until every sector has turned up good.
+bool LiveDisc::readTrack(int t, int side, int tries, std::vector<flux::Sector>& out, bool mfmEnc, std::string& err) {
+    out.clear();
+    if (!seekTo(t, side, err)) return false;
+    for (int a = 0; a < tries; a++) {
+        std::vector<uint32_t> fl, idx;
+        if (!gw.readFlux(2, fl, idx, err)) return false;
+        if (idx.size() >= 2) {
+            double ticks = double(idx.back() - idx.front()) / double(idx.size() - 1);
+            if (ticks > 0) rpm = 60.0 * gw.sampleFreq() / ticks;
+        }
+        for (auto& s : flux::decode(fl, gw.sampleFreq(), mfmEnc)) {
+            auto it = std::find_if(out.begin(), out.end(), [&](const flux::Sector& o) { return o.c == s.c && o.h == s.h && o.r == s.r; });
+            if (it == out.end()) out.push_back(std::move(s));
+            else if (!it->ok && s.ok) *it = std::move(s);
+        }
+        int good = 0;
+        for (auto& s : out) if (s.ok && s.r < spt) good++;
+        if (good >= spt) break;
+        if (out.empty() && a >= 1) break;           // nothing there at all: unformatted
+    }
+    return true;
+}
+
+bool LiveDisc::connect(const Config& c, std::vector<uint8_t>* img, std::string& err) {
+    disconnect();
+    cfg = c;
+    image = img;
+    lastError.clear();
+    if (!gw.open(c.port, err)) return false;
+    auto fail = [&](const std::string& e) { err = e; gw.deselect(); gw.close(); motorOn = false; return false; };
+    if (!gw.selectDrive(c.bus, c.unit, err)) return fail(err);
+    motorOn = false; curCyl = -1; doubleStep = false;
+    // track 0: FM (DFS) or MFM (ADFS)?
+    std::vector<flux::Sector> fm, mf;
+    spt = 16;
+    if (!seekTo(0, 0, err)) return fail(err);
+    {
+        std::vector<uint32_t> fl, idx;
+        if (!gw.readFlux(2, fl, idx, err)) return fail(err);
+        fm = flux::decode(fl, gw.sampleFreq(), false);
+        mf = flux::decode(fl, gw.sampleFreq(), true);
+    }
+    isMfm = mf.size() > fm.size();
+    auto& t0 = isMfm ? mf : fm;
+    int maxR = -1;
+    for (auto& s : t0) if (s.n == 1) maxR = std::max(maxR, int(s.r));
+    if (t0.size() < 5 || maxR < 0) return fail("Couldn't read track 0: is it a BBC DFS or ADFS disc? (Drive " + std::string(c.bus == 1 ? (c.unit ? "B" : "A") : std::to_string(c.unit)) + ")");
+    spt = isMfm ? 16 : 10;
+    // two sides?
+    std::vector<flux::Sector> s1;
+    nSides = 1;
+    if (readTrack(0, 1, 1, s1, isMfm, err) && int(s1.size()) >= spt / 2) nSides = 2;
+    // a 40-track disc in an 80-track drive?
+    nTracks = c.drive80 ? 80 : 40;
+    if (c.drive80) {
+        std::vector<flux::Sector> s2;
+        if (readTrack(2, 0, 1, s2, isMfm, err) && !s2.empty()) {
+            int ones = 0, twos = 0;
+            for (auto& s : s2) { if (s.c == 1) ones++; else if (s.c == 2) twos++; }
+            if (ones > twos) { doubleStep = true; nTracks = 40; curCyl = -1; }
+        }
+    }
+    err.clear();
+    wprot = gw.writeProtected();
+    for (auto& t : trk) { t.state = UNREAD; t.present = 0; t.gen = 0; t.savedGen = 0; t.standard = false; t.ids.clear(); }
+    image->assign(size_t(nTracks) * nSides * spt * 256, 0xE5);
+    running = true;
+    flushAll = false;
+    thread = std::thread([this] { run(); });
+    return true;
+}
+
+void LiveDisc::disconnect() {
+    if (!thread.joinable()) { if (gw.isOpen()) { gw.deselect(); gw.close(); } return; }
+    flushAll = true;
+    running = false;
+    cv.notify_all();
+    thread.join();
+    gw.deselect();
+    gw.close();
+    motorOn = false;
+}
+
+void LiveDisc::reread() {
+    std::lock_guard<std::mutex> l(m);
+    for (auto& t : trk) if (t.gen == t.savedGen) { t.state = UNREAD; t.present = 0; }
+}
+
+bool LiveDisc::ready(int t, int side) {
+    if (t < 0 || t >= nTracks || side >= nSides) return true;          // nothing there: the controller finds no sector
+    Track& k = trk[t * 2 + side];
+    uint8_t s = k.state.load(std::memory_order_acquire);
+    if (s == READ) return true;
+    if (s == UNREAD) {
+        k.state = WANTED;
+        cv.notify_all();
+    }
+    return false;
+}
+
+bool LiveDisc::hasSector(int t, int side, int s) {
+    if (t < 0 || t >= nTracks || side >= nSides || s < 0 || s >= spt) return false;
+    return (trk[t * 2 + side].present.load(std::memory_order_acquire) >> s) & 1;
+}
+
+bool LiveDisc::canWrite(int t, int side) {
+    if (wprot || t < 0 || t >= nTracks || side >= nSides) return false;
+    std::lock_guard<std::mutex> l(m);
+    return trk[t * 2 + side].standard;
+}
+
+void LiveDisc::wrote(int t, int side) {
+    if (t < 0 || t >= nTracks || side >= nSides) return;
+    Track& k = trk[t * 2 + side];
+    k.lastWrite = nowMs();
+    k.gen.fetch_add(1, std::memory_order_release);
+    cv.notify_all();
+}
+
+// Both sides of a cylinder in one go (one seek).
+bool LiveDisc::readCylinder(int t, std::string& err) {
+    for (int side = 0; side < nSides; side++) {
+        Track& k = trk[t * 2 + side];
+        if (k.state == READ) continue;
+        setActivity("reading track " + std::to_string(t) + (nSides == 2 ? (side ? " side 1" : " side 0") : ""));
+        std::vector<flux::Sector> secs;
+        if (!readTrack(t, side, 3, secs, isMfm, err)) { k.state = READ; return false; }   // the controller will see no sectors
+        uint32_t present = 0;
+        int good = 0;
+        for (auto& s : secs) {
+            if (s.r >= spt || !s.ok || s.data.size() != 256) continue;
+            if ((present >> s.r) & 1) continue;
+            memcpy(image->data() + offset(t, side, s.r), s.data.data(), 256);
+            present |= 1u << s.r;
+            good++;
+        }
+        {
+            std::lock_guard<std::mutex> l(m);
+            k.ids.clear();
+            for (auto& s : secs) { flux::Sector id = s; id.data.clear(); k.ids.push_back(id); }
+            std::sort(k.ids.begin(), k.ids.end(), [](const flux::Sector& a, const flux::Sector& b) { return a.r < b.r; });
+            k.standard = good == spt && int(secs.size()) == spt;
+            if (secs.empty()) k.standard = false;
+        }
+        k.present.store(present, std::memory_order_release);
+        k.state.store(READ, std::memory_order_release);
+    }
+    setActivity("");
+    return true;
+}
+
+bool LiveDisc::writeTrack(int t, int side, std::string& err) {
+    Track& k = trk[t * 2 + side];
+    std::vector<flux::Sector> secs;
+    {
+        std::lock_guard<std::mutex> l(m);
+        if (!k.standard || wprot) { k.savedGen = k.gen; return true; }
+        secs = k.ids;
+    }
+    setActivity("writing track " + std::to_string(t) + (nSides == 2 ? (side ? " side 1" : " side 0") : ""));
+    for (int attempt = 0; attempt < 3; attempt++) {
+        uint32_t g = k.gen.load(std::memory_order_acquire);
+        for (auto& s : secs) {
+            s.data.assign(image->begin() + offset(t, side, s.r), image->begin() + offset(t, side, s.r) + 256);
+            s.ok = true;
+        }
+        if (g != k.gen.load(std::memory_order_acquire)) continue;     // written to while copying: again
+        if (!seekTo(t, side, err)) return false;
+        if (!gw.writeFlux(flux::encode(secs, gw.sampleFreq(), isMfm, rpm), err)) return false;
+        // read it back to be sure
+        std::vector<flux::Sector> back;
+        if (!readTrack(t, side, 2, back, isMfm, err)) return false;
+        int good = 0;
+        for (auto& s : secs)
+            for (auto& b : back)
+                if (b.r == s.r && b.c == s.c && b.ok && b.data == s.data) { good++; break; }
+        if (good == int(secs.size())) { k.savedGen = g; setActivity(""); return true; }
+        err = "track " + std::to_string(t) + " didn't verify";
+    }
+    return false;
+}
+
+void LiveDisc::run() {
+    std::unique_lock<std::mutex> l(m);
+    for (;;) {
+        bool stop = !running;
+        l.unlock();
+        std::string err;
+        bool did = false;
+        // tracks the emulator is waiting for first
+        for (int i = 0; i < MAXT && !did; i++) {
+            if (trk[i].state == WANTED) {
+                if (!readCylinder(i / 2, err)) { std::lock_guard<std::mutex> g(m); lastError = err; }
+                did = true;
+            }
+        }
+        // then changed tracks that have been left alone a moment
+        long long now = nowMs();
+        for (int i = 0; i < MAXT && !did; i++) {
+            Track& k = trk[i];
+            if (k.gen.load() == k.savedGen) continue;
+            if (!stop && !flushAll && now - k.lastWrite.load() < 400) continue;
+            if (!writeTrack(i / 2, i % 2, err)) {
+                std::lock_guard<std::mutex> g(m);
+                lastError = "Write failed: " + err;
+                k.savedGen = k.gen;                    // don't keep hammering it
+            } else {
+                std::lock_guard<std::mutex> g(m);
+                if (lastError.rfind("Write failed", 0) == 0) lastError.clear();
+            }
+            did = true;
+        }
+        if (!did && stop) break;
+        if (!did && motorOn && nowMs() - lastAccess > 2500) { gw.motor(false); motorOn = false; }
+        l.lock();
+        if (!did) cv.wait_for(l, std::chrono::milliseconds(50));
+    }
+}

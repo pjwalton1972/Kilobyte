@@ -71,6 +71,9 @@ int main(int argc, char** argv) {
             for (int y = 0; y < 25; y++) { char ln[41]; for (int x = 0; x < 40; x++) { int ad = st + y * 40 + x; if (ad >= 0x8000) ad -= 0x400; int c = m.peek(ad) & 0x7F; ln[x] = c >= 32 && c < 127 ? c : ' '; } ln[40] = 0; std::string t(ln); t.erase(t.find_last_not_of(' ') + 1); if (!t.empty()) printf("|%s\n", t.c_str()); }
         }
         else if (cmd == "run") runN(atoi(argv[++i]));
+        else if (cmd == "gw") { std::string port = argv[++i], err; bool ok = m.liveDiscConnect(port, 1, 0, true, err); printf("gw connect %d %s | %s\n", ok, err.c_str(), m.liveDiscStatus().c_str()); }
+        else if (cmd == "gwstat") printf("gw: %s\n", m.liveDiscStatus().c_str());
+        else if (cmd == "gwoff") { m.liveDiscDisconnect(); printf("gw disconnected\n"); }
         else if (cmd == "teletext") m.setOption(OPT_TELETEXT, atoi(argv[++i]));
         else if (cmd == "swram") { m.setOption(OPT_SIDEWAYS_RAM, atoi(argv[++i])); printf("swram %d\n", m.getOption(OPT_SIDEWAYS_RAM)); }
         else if (cmd == "i8271") { m.setOption(OPT_FDC_8271, atoi(argv[++i])); printf("8271 %d\n", m.getOption(OPT_FDC_8271)); }
