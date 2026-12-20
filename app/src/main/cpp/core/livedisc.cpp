@@ -5,7 +5,50 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
+
+namespace {
+std::mutex logLock;
+std::string logPath;
+}
+
+void LiveDisc::setLogFile(const std::string& path) { std::lock_guard<std::mutex> l(logLock); logPath = path; }
+std::string LiveDisc::logFile() { std::lock_guard<std::mutex> l(logLock); return logPath; }
+
+void LiveDisc::log(const char* fmt, ...) {
+    std::lock_guard<std::mutex> l(logLock);
+    if (logPath.empty()) return;
+    FILE* f = fopen(logPath.c_str(), "a");
+    if (!f) return;
+    static long long t0 = nowMs();
+    fprintf(f, "%8.3f ", (nowMs() - t0) / 1000.0);
+    va_list a;
+    va_start(a, fmt);
+    vfprintf(f, fmt, a);
+    va_end(a);
+    fputc('\n', f);
+    fclose(f);
+}
+
+// "10 sectors, 10 good, C 5 R 0-9" in a few words
+std::string LiveDisc::describe(const std::vector<flux::Sector>& secs) {
+    int good = 0, cmin = 999, cmax = -1, rmin = 999, rmax = -1, hset = 0;
+    for (auto& s : secs) {
+        if (s.ok) good++;
+        cmin = std::min(cmin, int(s.c)); cmax = std::max(cmax, int(s.c));
+        rmin = std::min(rmin, int(s.r)); rmax = std::max(rmax, int(s.r));
+        hset |= 1 << (s.h & 1);
+    }
+    char b[160];
+    if (secs.empty()) return "no sectors";
+    snprintf(b, sizeof b, "%zu sectors, %d good, C %d%s%d R %d-%d H%s", secs.size(), good, cmin, cmin == cmax ? "" : "-", cmin == cmax ? -1 : cmax, rmin, rmax, hset == 3 ? "0+1" : hset == 2 ? "1" : "0");
+    std::string r = b;
+    size_t p = r.find("-1 R");
+    if (p != std::string::npos) r.erase(p, 2);
+    return r;
+}
 
 long long LiveDisc::nowMs() {
     using namespace std::chrono;
@@ -64,6 +107,7 @@ bool LiveDisc::readTrack(int t, int side, int tries, std::vector<flux::Sector>& 
     for (int a = 0; a < tries; a++) {
         std::vector<uint32_t> fl, idx;
         if (!gw.readFlux(2, fl, idx, err)) {
+            log("read t%d s%d failed: %s (trying again)", t, side, err.c_str());
             // a disc just put in may still be getting up to speed, or the head lost its place:
             // wait, find track 0 again, and have another go
             std::this_thread::sleep_for(std::chrono::milliseconds(1200));
@@ -76,7 +120,9 @@ bool LiveDisc::readTrack(int t, int side, int tries, std::vector<flux::Sector>& 
             double ticks = double(idx.back() - idx.front()) / double(idx.size() - 1);
             if (ticks > 0) rpm = 60.0 * gw.sampleFreq() / ticks;
         }
-        for (auto& s : flux::decode(fl, gw.sampleFreq(), mfmEnc)) {
+        auto got = flux::decode(fl, gw.sampleFreq(), mfmEnc);
+        log("read t%d s%d (cyl %d) try %d: %zu flux, %zu index, %.1f rpm: %s", t, side, curCyl, a + 1, fl.size(), idx.size(), rpm, describe(got).c_str());
+        for (auto& s : got) {
             auto it = std::find_if(out.begin(), out.end(), [&](const flux::Sector& o) { return o.c == s.c && o.h == s.h && o.r == s.r; });
             if (it == out.end()) out.push_back(std::move(s));
             else if (!it->ok && s.ok) *it = std::move(s);
@@ -94,8 +140,10 @@ bool LiveDisc::connect(const Config& c, std::vector<uint8_t>* img, std::string& 
     cfg = c;
     image = img;
     lastError.clear();
-    if (!gw.open(c.port, err)) return false;
-    auto fail = [&](const std::string& e) { err = e; gw.deselect(); gw.close(); motorOn = false; return false; };
+    log("connect: port '%s', bus %d unit %d, %d-track drive", c.port.c_str(), c.bus, c.unit, c.drive80 ? 80 : 40);
+    if (!gw.open(c.port, err)) { log("  open failed: %s", err.c_str()); return false; }
+    log("  %s on %s, %u Hz", gw.description().c_str(), gw.portName().c_str(), gw.sampleFreq());
+    auto fail = [&](const std::string& e) { err = e; log("  connect failed: %s", e.c_str()); gw.deselect(); gw.close(); motorOn = false; return false; };
     if (!gw.selectDrive(c.bus, c.unit, err)) return fail(err);
     // 40-track drives step slowly (6ms a track at best); 80-track ones can go faster
     if (!gw.setStepRate(c.drive80 ? 6000 : 12000, 25, err)) return fail(err);
@@ -140,6 +188,7 @@ bool LiveDisc::detect(std::string& err) {
         mf = flux::decode(fl, gw.sampleFreq(), true);
     }
     bool m2 = mf.size() > fm.size();
+    log("detect: track 0, %zu flux changes: FM %s; MFM %s", flux0, describe(fm).c_str(), describe(mf).c_str());
     auto& t0 = m2 ? mf : fm;
     int maxR = -1;
     for (auto& s : t0) if (s.n == 1) maxR = std::max(maxR, int(s.r));
@@ -167,6 +216,7 @@ bool LiveDisc::detect(std::string& err) {
         }
     }
     nTracks = tracksNow;
+    log("  %s, %d tracks%s", m2 ? "ADFS (MFM)" : "DFS (FM)", tracksNow, doubleStep ? ", double-stepped" : "");
     err.clear();
     return true;
 }
@@ -309,25 +359,34 @@ bool LiveDisc::writeTrack(int t, int side, std::string& err) {
         secs = k.ids;
     }
     setActivity("writing track " + std::to_string(t) + (side ? " side 1" : " side 0"));
-    for (int attempt = 0; attempt < 3; attempt++) {
+    for (int attempt = 0; attempt < 2; attempt++) {
         uint32_t g = k.gen.load(std::memory_order_acquire);
         for (auto& s : secs) {
             s.data.assign(image->begin() + offset(t, side, s.r), image->begin() + offset(t, side, s.r) + 256);
             s.ok = true;
         }
         if (g != k.gen.load(std::memory_order_acquire)) continue;     // written to while copying: again
-        if (!seekTo(t, side, err)) return false;
+        if (!seekTo(t, side, err)) { log("write t%d s%d: seek failed: %s", t, side, err.c_str()); return false; }
         bool enc = formatMfm[t * 2 + side] >= 0 ? formatMfm[t * 2 + side] == 1 : bool(isMfm);
-        if (!gw.writeFlux(flux::encode(secs, gw.sampleFreq(), enc, rpm), err)) return false;
+        auto fl = flux::encode(secs, gw.sampleFreq(), enc, rpm);
+        unsigned long long ticks = 0;
+        for (uint32_t v : fl) ticks += v;
+        log("write t%d s%d (cyl %d) try %d: %s, %s, %zu flux, %.1f ms at %.1f rpm", t, side, curCyl, attempt + 1, enc ? "MFM" : "FM", describe(secs).c_str(), fl.size(), ticks * 1000.0 / gw.sampleFreq(), rpm);
+        if (!gw.writeFlux(fl, err)) { log("  write failed: %s", err.c_str()); return false; }
         // read it back to be sure
         std::vector<flux::Sector> back;
-        if (!readTrack(t, side, 2, back, enc, err)) return false;
-        int good = 0;
-        for (auto& s : secs)
+        if (!readTrack(t, side, 2, back, enc, err)) { log("  read back failed: %s", err.c_str()); return false; }
+        int good = 0, badData = 0, missing = 0;
+        for (auto& s : secs) {
+            bool found = false, same = false;
             for (auto& b : back)
-                if (b.r == s.r && b.c == s.c && b.ok && b.data == s.data) { good++; break; }
+                if (b.r == s.r && b.c == s.c) { found = true; if (b.ok && b.data == s.data) same = true; }
+            if (same) good++; else if (found) badData++; else missing++;
+        }
+        log("  read back: %d of %zu right, %d different, %d missing", good, secs.size(), badData, missing);
         if (good == int(secs.size())) { k.savedGen = g; formatMfm[t * 2 + side] = -1; setActivity(""); return true; }
-        err = "track " + std::to_string(t) + " didn't verify";
+        err = "track " + std::to_string(t) + " didn't verify (" + std::to_string(good) + " of " + std::to_string(secs.size()) +
+              " sectors right, " + std::to_string(badData) + " different, " + std::to_string(missing) + " missing)";
     }
     return false;
 }
@@ -364,6 +423,9 @@ void LiveDisc::run() {
                 std::lock_guard<std::mutex> g(m);
                 lastError = "Write failed: " + err;
                 k.savedGen = k.gen;                    // don't keep hammering it
+                // and what the BBC sees is what's really on the disc
+                k.present.store(0); k.readAt.store(0); k.state.store(UNREAD);
+                log("write t%d s%d given up: %s", i / 2, i % 2, err.c_str());
             } else {
                 std::lock_guard<std::mutex> g(m);
                 if (lastError.rfind("Write failed", 0) == 0) lastError.clear();

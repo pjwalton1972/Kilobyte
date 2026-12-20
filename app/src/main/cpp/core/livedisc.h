@@ -41,6 +41,9 @@ public:
     int sectorsPerTrack() const { return spt; }
     bool writeProtected() const { return wprot; }
     bool blank() const { return unrecognised; }
+    // A file to log what's read and written (for finding out what went wrong); "" for none.
+    static void setLogFile(const std::string& path);
+    static std::string logFile();
     std::string status() const;
 
     // The emulator's side, on its own thread.
@@ -100,4 +103,6 @@ private:
     bool seekTo(int t, int side, std::string& err);
     void setActivity(const std::string& s);
     static long long nowMs();
+    void log(const char* fmt, ...);
+    static std::string describe(const std::vector<flux::Sector>& secs);
 };

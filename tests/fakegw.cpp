@@ -24,7 +24,7 @@ static int spt, tracks;
 static time_t seen = 0;
 static int fmt[200];          // per track: 0 as the image says, 1 formatted FM, 2 formatted MFM, -1 blank
 static std::vector<uint8_t> trkData[200];
-static bool blankDisc = false;
+static bool blankDisc = false, noWrite = false;
 static const uint32_t FREQ = 72000000;
 
 static uint8_t rd() {
@@ -71,7 +71,7 @@ static std::vector<flux::Sector> track(int cyl, int head) {
 
 int main(int argc, char** argv) {
     path = argv[1];
-    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "40")) forty = true; if (!strcmp(argv[i], "wp")) wp = true; }
+    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "40")) forty = true; if (!strcmp(argv[i], "wp")) wp = true; if (!strcmp(argv[i], "nowrite")) noWrite = true; }
     std::string ext = path.substr(path.rfind('.') + 1);
     FILE* f = fopen(path.c_str(), "rb");
     if (f) { int c; while ((c = fgetc(f)) != EOF) img.push_back(uint8_t(c)); fclose(f); }
@@ -168,6 +168,7 @@ int main(int argc, char** argv) {
                     else { uint8_t n = rd(); fl.push_back(acc + 250 + (b - 250) * 255 + n - 1); acc = 0; }
                 }
                 wr({0});
+                if (noWrite) { fprintf(stderr, "fakegw: write to cyl %d ignored\n", cyl); break; }   // a drive whose writes don't take
                 int t2 = logical(cyl);
                 int n = 0;
                 {   // keep the track as written, in whichever density it came

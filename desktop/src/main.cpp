@@ -22,6 +22,7 @@
 #ifdef KB_RETROBEEB
 #include "../products/retrobeeb/icon_gen.h"
 #include "core/greaseweazle.h"
+#include "core/livedisc.h"
 #else
 #include "gen/icon_gen.h"
 #endif
@@ -1902,6 +1903,17 @@ MenuNode App::greaseweazleMenu() {
     for (auto& c : Greaseweazle::candidatePorts())
         p.push_back(N::item(c, [this, c] { settings.set("gwPort", c); }, 0, port == c, !on));
     g.push_back(N::sub("Port", p));
+    g.push_back(N::sep());
+    g.push_back(N::item("Show Log", [] {
+        std::string f = LiveDisc::logFile();
+        std::string u;
+        for (char c : f) { if (c == ' ') u += "%20"; else u += c; }
+        if (!f.empty()) SDL_OpenURL(("file://" + u).c_str());
+    }));
+    g.push_back(N::item("Clear Log", [this] {
+        std::string f = LiveDisc::logFile();
+        if (!f.empty()) { remove(f.c_str()); toast("Greaseweazle log cleared"); }
+    }));
     return N::sub("Greaseweazle", g);
 }
 #endif
@@ -3772,6 +3784,9 @@ bool App::init() {
     library.ren = ren;
     library.win = win;
     library.prefDir = prefDir;
+#ifdef KB_RETROBEEB
+    LiveDisc::setLogFile(prefDir + "greaseweazle.log");       // what the real disc drive did, for finding faults
+#endif
     library.openGame = [this](const std::string& p) { openPath(p); };
     library.openOther = [this] { showGames = false; showOpenDialog(); };
     library.toast = [this](const std::string& t) { toast(t); };
