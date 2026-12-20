@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // The printer every computer's printer port can feed: an Epson-compatible dot
-// matrix printer (FX-80 and the common ESC/P codes) on A4 paper.
+// matrix printer (FX-80 and the common ESC/P codes) on A4 paper. It also
+// understands HP's PCL (a DeskJet or LaserJet driver's output): the first PCL
+// sequence it sees (ESC & l..., ESC * p..., ESC ( s... and the like) switches it
+// over until it's reset.
 //
 // What's printed becomes pages: text in Courier as the printer's pitch and
 // styles set it (pica, elite, condensed, double width, bold, italic, underline,
@@ -89,4 +92,29 @@ private:
     int escapeLength(const std::vector<uint8_t>& e) const;
     void dot(double px, double py, double w, double h = 1.0);
     void plainNewline();
+
+    // ---- PCL (printer_pcl.cpp)
+    bool pcl = false;
+    enum PclState { P_TEXT, P_ESC, P_GROUP, P_VALUE, P_DATA } pState = P_TEXT;
+    uint8_t pInd = 0, pGroup = 0;            // the sequence's parameterised character and group
+    std::string pVal;                        // the value being read
+    int pData = 0;                           // data bytes still to come
+    enum { D_SKIP, D_RASTER, D_TEXT } pDataKind = D_SKIP;
+    bool pDataEnds = true;                   // the sequence ended with the data's command
+    std::vector<uint8_t> pRow, pSeed;        // a raster row being read; the last row (delta compression)
+    double px = 0, py = 0;                   // the cursor: points from the paper's left edge, baseline from its top
+    double pTop = 36, pVmi = 12, pHmi = 7.2, pSize = 12, pLeftMargin = 0;
+    double pRes = 75, pRasterX = 0;          // raster graphics: dots an inch, where rows start
+    int pComp = 0, pWeight = 0, pStyle = 0;
+    bool pUnder = false, pRaster = false;
+    double pLastPlainY = -1, pPlainX = 0;
+    std::vector<std::pair<double, double>> pStack;
+    static constexpr double PCL_LEFT = 18;   // the logical page starts a quarter inch in
+    void pclReset();
+    void pclPut(uint8_t b);
+    void pclCommand(uint8_t param, double v, bool rel);
+    void pclChar(uint8_t c);
+    void pclRasterRow();
+    void pclNewPage();
+    void pclStartFrom(const std::vector<uint8_t>& escSoFar);
 };

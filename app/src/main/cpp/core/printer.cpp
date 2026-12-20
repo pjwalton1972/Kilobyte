@@ -14,6 +14,7 @@ void Printer::reset() {
     pitch = 10; bold = italic = under = wide = wideLine = script = superScript = false;
     pendingCR = false; uk = false; tabs.clear();
     esc.clear(); needBytes = 0; gfxCols = 0; gfxCol.clear(); untilNul = false;
+    pcl = false; pclReset();
 }
 
 void Printer::clear() {
@@ -192,6 +193,7 @@ void Printer::doEscape() {
 }
 
 void Printer::put(uint8_t b) {
+    if (pcl) { pclPut(b); return; }
     // bit-image data
     if (gfxCols > 0) {
         gfxCol.push_back(b);
@@ -219,6 +221,17 @@ void Printer::put(uint8_t b) {
             if (b == 0 && esc.size() > 1) { doEscape(); esc.clear(); untilNul = false; needBytes = 0; }
             else if (esc.size() > 64) { esc.clear(); untilNul = false; needBytes = 0; }
             return;
+        }
+        // PCL, not ESC/P: ESC & or ESC * then a lower case letter, ESC ( or ESC ) then s or a digit
+        if (esc.size() == 2) {
+            uint8_t a = esc[0], c = esc[1];
+            bool lower = c >= 'a' && c <= 'z';
+            if (((a == '&' || a == '*') && lower) || ((a == '(' || a == ')') && (c == 's' || (c >= '0' && c <= '9')))) {
+                std::vector<uint8_t> e = esc;
+                esc.clear(); needBytes = 0;
+                pclStartFrom(e);
+                return;
+            }
         }
         int n = escapeLength(esc);
         if (n > 0 && int(esc.size()) >= n) { doEscape(); esc.clear(); needBytes = 0; }

@@ -17,7 +17,7 @@ The serial chips run at the baud rate the program sets; bytes wait for the recei
 
 ## Printer
 
-The computers with a printer port have an Epson-compatible dot matrix printer on it (the FX-80 and the common ESC/P codes) with A4 paper: pica, elite, 15 cpi and condensed type, double width, bold, italic, underlining, super- and subscript, line spacing, form length, margins and tabs, and bit-image graphics at all the usual densities (8, 9 and 24 pins). Print as the computer would (`VDU2` on a BBC, `LPRINT` in most BASICs, `PRINT #8` on the CPC, `COPY CON PRN` or a program's Print in DOS).
+The computers with a printer port have an Epson-compatible dot matrix printer on it (the FX-80 and the common ESC/P codes) with A4 paper: pica, elite, 15 cpi and condensed type, double width, bold, italic, underlining, super- and subscript, line spacing, form length, margins and tabs, and bit-image graphics at all the usual densities (8, 9 and 24 pins). Print as the computer would (`VDU2` on a BBC, `LPRINT` in most BASICs, `PRINT #8` on the CPC, `COPY CON PRN` or a program's Print in DOS). It also understands HP's PCL, what DeskJet and LaserJet drivers send (text, positioning, rules and raster graphics, as LocoScript 4's DeskJet 500 driver prints): it switches over by itself at the first PCL code.
 
 **Tapes, disks and drives → Printer** (on the desktop: **File → Printer**) shows how many pages have been printed and offers:
 - **Print**: through the device's own printing (Android's and iOS's print dialogs; on the desktop the PDF opens in your PDF viewer to print from there).
