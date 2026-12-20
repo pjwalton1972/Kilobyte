@@ -17,24 +17,32 @@ uint16_t crc16(const uint8_t* d, size_t n, uint16_t crc) {
 
 namespace {
 
-// Flux durations to a stream of half-cells (1 = a flux change), the clock
-// following the disc's speed a little at a time.
-std::vector<uint8_t> toCells(const std::vector<uint32_t>& flux, double h) {
+// Flux durations to a stream of half-cells (1 = a flux change), through a
+// phase-locked loop as the Greaseweazle's own tools have it: each flux change
+// pulls the cell window most of the way into line (phase), and nudges the clock
+// a little (frequency) while it's in step. That rides out the peak shift of the
+// inner tracks, where flux changes crowd and push each other about.
+std::vector<uint8_t> toCells(const std::vector<uint32_t>& flux, double h, double periodAdj = 0.05, double phaseAdj = 0.60) {
     std::vector<uint8_t> bits;
     bits.reserve(flux.size() * 3);
-    double p = h, carry = 0;
-    for (uint32_t d0 : flux) {
-        double d = d0 + carry;
-        int k = int(std::lround(d / p));
-        if (k < 1) { carry = d; continue; }               // a glitch: fold it into the next one
-        carry = 0;
-        if (k > 40) k = 40;
-        if (k <= 4) {
-            p += (d / k - p) * 0.04;
-            p = std::max(h * 0.88, std::min(h * 1.12, p));
+    const double cmin = h * 0.90, cmax = h * 1.10;
+    double clock = h, ticks = 0;
+    for (uint32_t x : flux) {
+        ticks += x;
+        if (ticks < clock / 2) continue;
+        int zeros = 0;
+        for (;;) {
+            ticks -= clock;
+            if (ticks < clock / 2) break;
+            zeros++;
+            bits.push_back(0);
         }
-        for (int i = 1; i < k; i++) bits.push_back(0);
         bits.push_back(1);
+        double newTicks = ticks * (1 - phaseAdj);
+        if (zeros <= 3) clock += ticks * periodAdj;          // in step: follow the disc's speed
+        else clock += (h - clock) * periodAdj;               // lost: drift back to the nominal clock
+        clock = std::min(std::max(clock, cmin), cmax);
+        ticks = newTicks;
     }
     return bits;
 }
@@ -47,10 +55,28 @@ uint8_t byteAt(const std::vector<uint8_t>& b, size_t pos) {      // data bits ar
 
 }   // namespace
 
+namespace {
+void decodeCells(const std::vector<uint8_t>& b, bool mfm, std::vector<Sector>& out);
+}
+
+// Each track is decoded with the usual loop settings and, if any sector is
+// missing or bad, with a slower, steadier loop too; the good copy of each
+// sector is kept.
 std::vector<Sector> decode(const std::vector<uint32_t>& fl, uint32_t freq, bool mfm) {
     std::vector<Sector> out;
     double h = freq * (mfm ? 2e-6 : 4e-6);
-    std::vector<uint8_t> b = toCells(fl, h);
+    decodeCells(toCells(fl, h), mfm, out);
+    bool allGood = !out.empty();
+    for (auto& s : out) if (!s.ok) allGood = false;
+    if (!allGood) {
+        decodeCells(toCells(fl, h, 0.02, 0.30), mfm, out);
+        decodeCells(toCells(fl, h, 0.10, 0.80), mfm, out);
+    }
+    return out;
+}
+
+namespace {
+void decodeCells(const std::vector<uint8_t>& b, bool mfm, std::vector<Sector>& out) {
     struct Id { uint8_t c, h, r, n; size_t end; bool valid = false; } id{};
     uint64_t sr = 0;
     for (size_t i = 0; i < b.size(); i++) {
@@ -99,8 +125,8 @@ std::vector<Sector> decode(const std::vector<uint32_t>& fl, uint32_t freq, bool 
             else if (!it->ok && s.ok) *it = std::move(s);
         }
     }
-    return out;
 }
+}   // namespace
 
 std::vector<uint32_t> encode(const std::vector<Sector>& secs, uint32_t freq, bool mfm, double rpm) {
     std::vector<uint8_t> raw;
