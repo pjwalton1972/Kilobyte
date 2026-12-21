@@ -1,7 +1,7 @@
 # RetroBeeb for iPhone and iPad, on GitHub's own Macs. Run by hand
 # (Actions > iOS > Run workflow):
-# - App Store screenshots from the simulators (an iPhone Pro and a 13" iPad),
-#   in the run's artifacts;
+# - with "Take App Store screenshots" ticked, screenshots from the simulators
+#   (an iPhone Pro and a 13" iPad), in the run's artifacts;
 # - with "Upload to TestFlight" ticked, a signed build sent to App Store
 #   Connect. That needs the repository secrets APPSTORE_KEY_ID,
 #   APPSTORE_ISSUER_ID and APPSTORE_KEY_P8 (the .p8 file's text), the same
@@ -15,6 +15,10 @@ on:
         description: Upload to TestFlight
         type: boolean
         default: false
+      screenshots:
+        description: Take App Store screenshots
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ env:
 
 jobs:
   screenshots:
+    if: inputs.screenshots
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

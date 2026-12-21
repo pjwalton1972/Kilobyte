@@ -8,6 +8,7 @@
 // Blocking calls, meant for a thread of their own. Mac and Linux (POSIX serial
 // ports); elsewhere open() says it can't.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>

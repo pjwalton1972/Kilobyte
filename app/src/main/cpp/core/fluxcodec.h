@@ -5,6 +5,7 @@
 // usual gaps) as flux to write back. IBM-style address marks, CCITT CRCs:
 // the 8271's and the 1770's FM (Acorn DFS) and MFM (ADFS) formats.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 

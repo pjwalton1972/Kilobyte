@@ -2021,7 +2021,12 @@ std::vector<MenuNode> App::buildMenus() {
             }));
         if (!nd.empty()) file.push_back(N::sub("New Blank Disk", nd));
 #ifdef KB_RETROBEEB
-        if (fam == "bbc") { file.push_back(greaseweazleMenu()); file.push_back(laserDiscMenu()); }
+        if (fam == "bbc") {
+#ifndef KB_IOS
+            file.push_back(greaseweazleMenu());   // no USB serial for it on an iPhone or iPad
+#endif
+            file.push_back(laserDiscMenu());
+        }
 #endif
         for (int d = 1; d < std::min(4, m->floppyDrives()); d++) {
             std::vector<N> dm;
