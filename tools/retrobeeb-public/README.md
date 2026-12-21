@@ -16,7 +16,8 @@ BBC-only app in BBC colours:
 - Desktop: `cmake -S desktop -B build -DKILOBYTE_PRODUCT=retrobeeb && cmake --build build`
 
 The App workflow builds them all and publishes them as the `app-v…` release:
-download RetroBeeb for your system from the latest one.
+download RetroBeeb for your system from the latest one. On iPhone and iPad,
+get it free from the [App Store](https://apps.apple.com/app/retrobeeb/id6848874536).
 
 RetroBeeb comes with the ROMs every model and expansion needs, as other BBC
 emulators do (your own copies, from its ROM files settings, are used in their

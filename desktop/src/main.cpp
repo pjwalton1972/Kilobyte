@@ -2898,6 +2898,9 @@ void App::drawWindows() {
             ImGui::Text("(c) 2026 Pete Walton. Made using AI from Claude.");
             ImGui::Text("Free software under the GNU GPL v3 or later.");
             ImGui::Text("%s", APP_SITE);
+#ifdef KB_RETROBEEB
+            ImGui::Text("On iPhone and iPad: https://apps.apple.com/app/retrobeeb/id6848874536");
+#endif
         }
         ImGui::End();
     }

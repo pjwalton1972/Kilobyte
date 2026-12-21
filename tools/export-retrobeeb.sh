@@ -16,7 +16,7 @@ list=$(mktemp)
 git ls-files | while IFS= read -r f; do
   case "$f" in
     app/src/personal/assets/roms/bbc*|app/src/personal/assets/roms/amcom-*) ;;    # the BBC's
-    app/src/personal/*|.github/*|site/*|docs/*|tests/*|tools/public/*|tools/export-*|README.md) continue ;;
+    app/src/personal/*|.github/*|site/*|site-retrobeeb/*|docs/*|tests/*|tools/public/*|tools/export-*|README.md) continue ;;
     keystore/kilobyteduo.jks) continue ;;
   esac
   [ -f "$f" ] || continue
