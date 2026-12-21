@@ -2481,36 +2481,18 @@ class MainActivity : Activity() {
                     "Free software under the GNU GPL v3 or later: ${Product.SITE}\n" +
                     "Made using AI from Claude\n\n" +
                     "COMPUTERS\n" +
-                    "• Sinclair ZX Spectrum 48K, 128K and +3\n" +
-                    "• Amstrad CPC 464 and 6128, PC1512 and PC1640, and PCW8256 and PCW8512\n" +
-                    "• Camputers Lynx 48K, 96K and 128K\n" +
-                    "• Grundy NewBrain\n" +
-                    "• MITS Altair 8800 and IMSAI 8080, with their front panels\n" +
-                    "• Processor Technology Sol-20\n" +
-                    "• Commodore 64 (with 1541 drive) and VIC-20\n" +
-                    "• Acorn BBC Micro Model B and BBC Master 128\n" +
-                    "• Apple ][, ][ plus, //e, enhanced //e and //c\n" +
-                    "• Sinclair ZX81 (1K or with 16K RAM pack)\n" +
-                    "• Atari 800XL\n" +
-                    "• Acorn Electron\n" +
-                    "• Oric Atmos and Oric-1\n" +
-                    "• Dragon 32 and 64\n" +
-                    "• Tandy Color Computer 2\n" +
-                    "• TRS-80 Model I and Model III\n" +
-                    "• IBM PC/XT and Tandy 1000 SX\n" +
-                    "• Atari ST (TOS 1.00, 1.02, 1.04)\n" +
-                    "• Macintosh Plus and 512Ke\n" +
-                    "• Amiga 500, 500+ and 1200\n" +
-                    "• MSX1 and MSX2\n" +
-                    "• Acorn Atom\n" +
-                    "• Commodore 16 and Plus/4\n" +
-                    "• Commodore 128\n" +
-                    "• Victor 9000 / ACT Sirius 1\n" +
-                    "• LOBO MAX-80\n" +
-                    "• ACT Apricot PC / Xi\n" +
-                    "• Plexus P/20 (UNIX System V)\n" +
-                    "• Acorn Archimedes A3000 (RISC OS 3.11)\n" +
-                    "• Apple IIGS (ROM 3, GS/OS)\n\n" +
+                    "• Sinclair: ZX81 (1K or 16K), ZX Spectrum 16K, 48K, 128K, +2, +2A/+2B and +3, Pentagon 128, QL (also 512K and Minerva)\n" +
+                    "• Amstrad: CPC 464 and 6128, PCW8256, PCW8512 and PCW9512, PC1512, PC1640\n" +
+                    "• Acorn: Atom, Electron, BBC Micro Model A, B, B+ and B+ 128, BBC Master 128 and Master Compact, Torch CF240, Cambridge Workstation, Archimedes A3000 (RISC OS 3.11)\n" +
+                    "• Commodore: PET 2001, 3032 and 4032, CBM 8032, 8096 and 8296, SuperPET SP9000, VIC-20, Commodore 64 (with 1541 drive), 16, Plus/4 and 128, Amiga 500, 500+ and 1200\n" +
+                    "• Apple: Apple ][, ][ plus, //e, enhanced //e and //c, Apple IIGS (ROM 3, GS/OS), Lisa 2/5, Macintosh 512Ke and Plus\n" +
+                    "• Atari: 800XL, 520 ST, 520 STFM and 1040 STF\n" +
+                    "• Tandy and Dragon: TRS-80 Model I and III, Color Computer 2, Dragon 32 and 64\n" +
+                    "• PCs: IBM PC/XT, Tandy 1000 SX, 486 PCs (DX-33, DX2-66, DX4-100), DEC Rainbow 100\n" +
+                    "• Research Machines: RM 380Z, LINK 480Z, Nimbus PC-186\n" +
+                    "• CP/M and business: Osborne 1 and Executive, Kaypro II, Victor 9000 / Sirius 1, ACT Apricot PC / Xi, LOBO MAX-80, Plexus P/20 (UNIX System V)\n" +
+                    "• S-100: MITS Altair 8800 and IMSAI 8080 (with front panels), Processor Technology Sol-20\n" +
+                    "• Others: Camputers Lynx 48K, 96K and 128K, Grundy NewBrain, Oric-1 and Atmos, MSX1 and MSX2, TI-99/4 and 4A\n\n" +
                     "FILES (also inside ZIP)\n" +
                     "Spectrum: TAP, TZX, SNA, Z80, DSK (+3)\n" +
                     "CPC: CDT, DSK, SNA\n" +
