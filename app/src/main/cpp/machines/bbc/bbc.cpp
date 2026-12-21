@@ -132,6 +132,54 @@ bool Bbc::liveDiscConnect(const std::string& port, int bus, int unit, bool drive
     return true;
 }
 
+bool Bbc::laserDiscInsert(const std::string& path, std::string& err) {
+    if (!vp.log) {                          // a log beside the disc images of what Domesday asks the player
+        size_t slash = path.find_last_of("/\\");
+        vp.log = fopen(((slash == std::string::npos ? std::string() : path.substr(0, slash + 1)) + "laserdisc.log").c_str(), "a");
+    }
+    if (!vp.insert(path, err)) return false;
+    scsi.lv = &vp;
+    scsi.reset();
+    return true;
+}
+
+// The host's mouse, as trackball movements: a pulse a step, one every half
+// millisecond or so, so that each is a separate interrupt to the trackball's software.
+void Bbc::setMouse(int dx, int dy, int buttons) {
+    if (!amxOn()) return;
+    amxFracX += dx / 2.0; amxFracY += dy / 2.0;
+    int sx = int(amxFracX), sy = int(amxFracY);
+    amxFracX -= sx; amxFracY -= sy;
+    amxDx += sx; amxDy += sy;
+    if (amxDx > 200) amxDx = 200; else if (amxDx < -200) amxDx = -200;
+    if (amxDy > 200) amxDy = 200; else if (amxDy < -200) amxDy = -200;
+    amxButtons = buttons;
+    amxPB = uint8_t((amxPB | 0xA0) & ~(((buttons & 1) ? 0x20 : 0) | ((buttons & 2) ? 0x80 : 0)));
+    userVia.inB = amxPB;
+}
+
+void Bbc::amxStep() {
+    if (amxDx) {
+        if (amxDx > 0) { amxPB |= 0x01; amxDx--; } else { amxPB &= 0xFE; amxDx++; }
+        userVia.inB = amxPB;
+        userVia.flagCB1();
+    }
+    if (amxDy) {                            // screen down is the trackball's "down"
+        if (amxDy > 0) { amxPB &= 0xFB; amxDy--; } else { amxPB |= 0x04; amxDy++; }
+        userVia.inB = amxPB;
+        userVia.flagCB2();
+    }
+}
+
+std::string Bbc::laserDiscStatus() const {
+    if (!scsi.lv || !vp.disc.present()) return "";
+    std::string n = vp.discPath.substr(vp.discPath.find_last_of("/\\") + 1);
+    char b[160];
+    snprintf(b, sizeof b, "%s, picture %d%s%s", n.c_str(), vp.picture, vp.playDir ? " (playing)" : "",
+             vp.haveUserCode ? (std::string(", user code ") + std::string(vp.userCode, 5)).c_str() : "");
+    return b;
+}
+
 void Bbc::liveDiscDisconnect() {
     if (!live) return;
     live->disconnect();
@@ -762,7 +810,8 @@ void Bbc::updateSlowBus() {
         // PB4: the EEPROM's data line (open collector: low if either end pulls it low); PB5 its clock.
         sysVia.inB = uint8_t(0xCF | ((i2c.sda && i2c.out) ? 0x10 : 0));
         // The joystick on the user port: PB0 fire, PB1 left, PB2 down, PB3 up, PB4 right, low when pressed.
-        userVia.inB = uint8_t(0xFF & ~(((joy & JOY_FIRE) ? 1 : 0) | ((joy & JOY_LEFT) ? 2 : 0) | ((joy & JOY_DOWN) ? 4 : 0) |
+        if (amxOn()) userVia.inB = amxPB;          // the trackball has the user port
+        else userVia.inB = uint8_t(0xFF & ~(((joy & JOY_FIRE) ? 1 : 0) | ((joy & JOY_LEFT) ? 2 : 0) | ((joy & JOY_DOWN) ? 4 : 0) |
                                        ((joy & JOY_UP) ? 8 : 0) | ((joy & JOY_RIGHT) ? 16 : 0)));
         return;
     }
@@ -816,6 +865,7 @@ void Bbc::clock() {
     if (!(cycles & 1)) {
         sysVia.tick(1);
         userVia.tick(1);
+        if ((amxDx || amxDy) && ++amxTimer >= 500) { amxTimer = 0; amxStep(); }
     }
     if ((ulaCtrl & 0x10) || (cycles & 1)) crtcTick();
     if (!(cycles & 7)) soundTick();
@@ -1451,6 +1501,7 @@ void Bbc::fdcFormatted(int side, bool fm) {
 // ---------------------------------------------------------------- frame
 
 int Bbc::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
+    if (scsi.lv) vp.advance(0.02);          // the LaserVision player keeps time with the frames
     typeStep();
     audioCount = 0;
     frameDone = false;

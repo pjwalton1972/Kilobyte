@@ -17,6 +17,7 @@
 #endif
 #include "../pc486/ide.h"
 #include "../../core/stateio.h"
+#include "vp415.h"
 
 struct AcornScsi {
     DiskImage* disc = nullptr;
@@ -32,8 +33,12 @@ struct AcornScsi {
     uint32_t senseBlock = 0;
     bool dirty = false;
 
-    bool present() const { return disc && disc->present(); }
-    uint32_t sectors() const { return present() ? uint32_t(disc->size / 256) : 0; }
+    // The Domesday system's LaserVision player (the AIV's SCSI): when there is
+    // one, it's the target on the bus, in place of the hard disc.
+    Vp415* lv = nullptr;
+
+    bool present() const { return lv || (disc && disc->present()); }
+    uint32_t sectors() const { return lv ? lv->sectors() : disc && disc->present() ? uint32_t(disc->size / 256) : 0; }
 
     void reset() { phase = BUSFREE; sel = false; latch = 0xFF; irqEnable = false; cmdPos = 0; bufPos = bufLen = 0; }
 
@@ -68,7 +73,7 @@ struct AcornScsi {
         switch (r & 3) {
         case 0: latch = v; writeData(v); break;
         case 1: break;
-        case 2: if (phase == BUSFREE && (latch & 1)) { phase = COMMAND; cmdPos = 0; cmdLen = 6; } break;
+        case 2: if (phase == BUSFREE && ((latch & 1) || (lv && latch))) { phase = COMMAND; cmdPos = 0; cmdLen = 6; } break;
         case 3: irqEnable = v & 1; break;
         }
     }
@@ -113,7 +118,7 @@ struct AcornScsi {
 
     void loadBlock() {
         if (block >= sectors()) { finish(false, 0x21); return; }
-        memcpy(buf, disc->data + uint64_t(block) * 256, 256);
+        memcpy(buf, (lv ? lv->disc.data : disc->data) + uint64_t(block) * 256, 256);
         bufPos = 0; bufLen = 256;
         phase = DATAIN;
     }
@@ -122,6 +127,7 @@ struct AcornScsi {
 #ifdef SCSI_TRACE
         fprintf(stderr, "scsi cmd"); for (int i = 0; i < cmdLen; i++) fprintf(stderr, " %02X", cmd[i]); fprintf(stderr, "\n");
 #endif
+        if (lv) { executeLv(); return; }
         uint32_t lba = (uint32_t(cmd[1] & 0x1F) << 16) | (uint32_t(cmd[2]) << 8) | cmd[3];
         int lun = cmd[1] >> 5;
         if (lun != 0 && cmd[0] != 0x03) { finish(false, 0x25); return; }
@@ -203,9 +209,59 @@ struct AcornScsi {
         }
     }
 
+    // The VP415 (LV-DOS): its disc is a read-only unit; group 6 &CA and &C8
+    // carry F-codes to it and its replies back, a 256-byte block each way.
+    void executeLv() {
+        uint32_t lba = (uint32_t(cmd[1] & 0x1F) << 16) | (uint32_t(cmd[2]) << 8) | cmd[3];
+        bool ready = lv->loaded();
+        switch (cmd[0]) {
+        case 0x00: finish(ready, 0x04); return;                       // TEST UNIT READY
+        case 0x01: finish(ready, 0x04); return;
+        case 0x03: {                                                  // REQUEST SENSE
+            int n = cmd[4] ? cmd[4] : 4;
+            memset(buf, 0, sizeof buf);
+            buf[0] = sense; buf[1] = uint8_t(senseBlock >> 16); buf[2] = uint8_t(senseBlock >> 8); buf[3] = uint8_t(senseBlock);
+            sense = 0;
+            bufPos = 0; bufLen = n > 4 ? 4 : n; blocks = 1; phase = DATAIN; status = 0;
+            return;
+        }
+        case 0x08:                                                    // READ (6)
+            if (!ready) { finish(false, 0x04); return; }
+            block = lba; blocks = cmd[4] ? cmd[4] : 256; status = 0;
+            loadBlock();
+            return;
+        case 0x0B: finish(ready && lba < sectors(), 0x21); return;    // SEEK
+        case 0x1A: {                                                  // MODE SENSE: the disc's descriptor
+            if (!ready) { finish(false, 0x04); return; }
+            memcpy(buf, lv->dsc, 22);
+            int n = cmd[4] ? cmd[4] : 22;
+            bufPos = 0; bufLen = n > 22 ? 22 : n; blocks = 1; status = 0; phase = DATAIN;
+            return;
+        }
+        case 0x15:                                                    // MODE SELECT: take and ignore
+            bufPos = 0; bufLen = cmd[4] ? cmd[4] : 22; blocks = 1; status = 0; phase = DATAOUT;
+            return;
+        case 0x1B: finish(true); return;                              // START/STOP
+        case 0x2F: finish(ready); return;                             // VERIFY
+        case 0xCA:                                                    // WRITE F-CODE: a block out
+            bufPos = 0; bufLen = 256; blocks = 1; status = 0; phase = DATAOUT;
+            return;
+        case 0xC8:                                                    // READ F-CODE: the reply, a block in
+            lv->readReply(buf, 256);
+            bufPos = 0; bufLen = 256; blocks = 1; status = 0; phase = DATAIN;
+            return;
+        default: finish(false, 0x20); return;                         // writing, formatting...: it's read-only
+        }
+    }
+
     uint32_t geometryHeads() const { return sectors() > 33u * 4 * 1024 ? 8 : 4; }
 
     void dataOutDone() {
+        if (lv) {
+            if (cmd[0] == 0xCA) lv->fcode(buf, 256);
+            finish(true);
+            return;
+        }
         if (cmd[0] == 0x0A || cmd[0] == 0x2A) {
             if (disc->writable) {
                 memcpy(disc->data + uint64_t(block) * 256, buf, 256);

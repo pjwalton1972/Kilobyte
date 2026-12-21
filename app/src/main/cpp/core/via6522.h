@@ -21,6 +21,8 @@ public:
     void setCB1(bool level);
     void setCB2(bool level);
     void flagCA1() { ifr |= 0x02; }          // raw CA1 event (e.g. byte ready)
+    void flagCB1() { ifr |= 0x10; }          // raw CB1/CB2 events (an AMX mouse's X and Y pulses)
+    void flagCB2() { ifr |= 0x08; }
 
     // Levels the VIA drives on its outputs (input pins read as 0 here).
     uint8_t t2LatchLow() const { return t2latchLo; }

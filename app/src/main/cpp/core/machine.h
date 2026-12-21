@@ -118,6 +118,10 @@ public:
     virtual std::string liveDiscStatus() const { return ""; }
     virtual bool liveDiscConnected() const { return false; }
     virtual void liveDiscReread() {}
+    // A LaserVision disc side in a Philips VP415 (BBC Domesday): a BeebSCSI LUN image.
+    virtual bool laserDiscInsert(const std::string& path, std::string& err) { (void)path; err = "Not on this computer"; return false; }
+    virtual void laserDiscEject() {}
+    virtual std::string laserDiscStatus() const { return ""; }
     // Further floppy drives, for machines with more than one: d = 0 is drive
     // A (as load() and diskImage()), 1 is B and so on.
     virtual int floppyDrives() const { return 1; }

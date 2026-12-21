@@ -65,6 +65,12 @@ public:
     std::string liveDiscStatus() const override { return live ? live->status() : std::string(); }
     bool liveDiscConnected() const override { return live != nullptr; }
     void liveDiscReread() override { if (live) live->reread(); }
+    // a Domesday LaserVision disc side in the VP415
+    bool laserDiscInsert(const std::string& path, std::string& err) override;
+    void laserDiscEject() override { vp.eject(); scsi.lv = nullptr; scsi.reset(); }
+    std::string laserDiscStatus() const override;
+    bool hasMouse() const override { return amxOn(); }
+    void setMouse(int dx, int dy, int buttons) override;
     // Acorn Winchester (SASI) hard disc on the 1 MHz bus, for ADFS.
     int attachHardDiskFile(const std::string& path) override;
     int flushHardDiskFile(const std::string& path) override { (void)path; return hd.flush() ? 0 : 1; }
@@ -120,6 +126,16 @@ private:
     // Winchester: on the Model B, ADFS 1.30 goes in ROM slot 13 while a hard disc is attached.
     DiskImage hd;
     AcornScsi scsi;
+    // The Domesday system's LaserVision player on that SCSI bus (Master AIV)
+    Vp415 vp;
+    // A trackball (AMX mouse wiring) on the user port: X pulses on CB1 with the
+    // direction on PB0, Y on CB2 with PB2, buttons on PB5 (left) and PB7 (right), low when pressed.
+    bool amxOn() const { return scsi.lv != nullptr || amxWanted; }
+    bool amxWanted = false;
+    int amxDx = 0, amxDy = 0, amxButtons = 0, amxTimer = 0;
+    double amxFracX = 0, amxFracY = 0;
+    uint8_t amxPB = 0xFF;
+    void amxStep();
 
     // Econet module: the ADLC at &FEA0, the station links read at &FE18 (Master
     // &FE38, both INTOFF), INTON at &FE20 (Master &FE3C). The network ROM goes in

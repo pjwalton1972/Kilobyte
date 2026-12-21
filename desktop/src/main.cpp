@@ -204,7 +204,7 @@ static const KeyStyle KEY_STYLES[] = {
     {"Amber Screen", 0xFF080400, 0xFF1C1103, 0xFFFFB000, 0xFF332006, 0xFFFFB000, 0xFF4A2E08, 0xFFFFD27A, 0xFFB87C00, 0xFFFFD27A, 0xFFFFB000, 0xFFB87C00},
 };
 
-enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8, DLG_DRIVE = 20 /* + drive number */, DLG_SIDEWAYS = 30, DLG_ECONET_ZIP = 31 };
+enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8, DLG_DRIVE = 20 /* + drive number */, DLG_SIDEWAYS = 30, DLG_ECONET_ZIP = 31, DLG_LASERDISC = 32 };
 
 class App {
 public:
@@ -378,6 +378,7 @@ private:
     void installIncludedDiscs();
 #ifdef KB_RETROBEEB
     MenuNode greaseweazleMenu();
+    MenuNode laserDiscMenu();
 #endif
     void openData(const std::string& name, const Bytes& data, const std::string& sourcePath);
     void writeBackDisk(bool force);
@@ -427,7 +428,9 @@ private:
     float edgeX = 0, edgeY = 0;
     float switchRowTop = 0, switchRowH = 0;
     bool toolbarShown() { return prof && settings.geti("toolbar", KB_TOUCH) != 0; }
-    bool trackpadWanted() { return prof && prof->hasMouse && settings.geti("trackpad_" + std::string(prof->family), 0); }
+    // A mouse: the machine's own, or one plugged in (the BBC's trackball for Domesday)
+    bool machineMouse() const { return prof && (prof->hasMouse || (m && m->hasMouse())); }
+    bool trackpadWanted() { return prof && machineMouse() && settings.geti("trackpad_" + std::string(prof->family), 0); }
     bool trackpadShown = false;
     int trackButtons = 0, trackClick = 0;
     bool trackTouch = false;
@@ -1331,10 +1334,10 @@ void App::runOne(bool withAudio) {
 #ifdef KB_IOS
     if (touching && !(mouseButtons & 1) && touchMoved < 10 && SDL_GetTicks() - touchStart > 450) mouseButtons |= 1;
     if (clickFrames > 0 && --clickFrames == 0) mouseButtons &= ~1;
-    if (prof->hasMouse && (mouseDx != 0 || mouseDy != 0 || touching || clickFrames >= 0 || padMouseButtons || stickMouse > 0 || trackpadShown)) {
+    if (machineMouse() && (mouseDx != 0 || mouseDy != 0 || touching || clickFrames >= 0 || padMouseButtons || stickMouse > 0 || trackpadShown)) {
         if (clickFrames == 0 && !touching) clickFrames = -1;  // send the button's release once
 #else
-    if (prof->hasMouse && (mouseDx != 0 || mouseDy != 0 || mouseCaptured || padMouseButtons || stickMouse > 0 || trackpadShown)) {
+    if (machineMouse() && (mouseDx != 0 || mouseDy != 0 || mouseCaptured || padMouseButtons || stickMouse > 0 || trackpadShown)) {
 #endif
         m->setMouse(int(mouseDx), int(mouseDy), mouseButtons | padMouseButtons | trackButtons);
         mouseDx -= int(mouseDx); mouseDy -= int(mouseDy);
@@ -1655,7 +1658,7 @@ void App::updateJoystick() {
         if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > dz) bits |= JOY_DOWN;
         if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -dz) bits |= JOY_UP;
         for (int b = 0; b < 12; b++) if (padHeld[b] && padAction(b) == "fire") bits |= JOY_FIRE;
-        bool asMouse = prof->hasMouse && (stickMouse < 0 ? prof->stickMouseByDefault : stickMouse > 0);
+        bool asMouse = machineMouse() && (stickMouse < 0 ? prof->stickMouseByDefault : stickMouse > 0);
         if (asMouse) {
             // the stick (or d-pad) moves the pointer, faster the further it's pushed
             float fx = std::abs(x) > dz ? float(x) / 32767.0f : 0, fy = std::abs(y) > dz ? float(y) / 32767.0f : 0;
@@ -1687,7 +1690,7 @@ void App::updateJoystick() {
 }
 
 void App::setMouseCapture(bool on) {
-    if (on && (!prof || !prof->hasMouse)) return;
+    if (on && (!prof || !machineMouse())) return;
     mouseCaptured = on;
     SDL_SetWindowRelativeMouseMode(win, on);
 #ifdef KB_MACOS
@@ -1758,7 +1761,7 @@ void App::handleEvent(const SDL_Event& e) {
 #ifdef KB_IOS
             // a finger on the picture: drag moves the pointer, a tap clicks,
             // and a press held still holds the button down (to drag things)
-            if (down && !io.WantCaptureMouse && prof && prof->hasMouse && e.button.y < io.DisplaySize.y - kbHeight) {
+            if (down && !io.WantCaptureMouse && prof && machineMouse() && e.button.y < io.DisplaySize.y - kbHeight) {
                 touching = true; touchStart = SDL_GetTicks(); touchMoved = 0;
                 break;
             }
@@ -1773,7 +1776,7 @@ void App::handleEvent(const SDL_Event& e) {
             if (mouseCaptured) {
                 int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0;
                 mouseButtons = down ? mouseButtons | bit : mouseButtons & ~bit;
-            } else if (down && !io.WantCaptureMouse && prof && prof->hasMouse && e.button.button == SDL_BUTTON_LEFT &&
+            } else if (down && !io.WantCaptureMouse && prof && machineMouse() && e.button.button == SDL_BUTTON_LEFT &&
                        e.button.y < io.DisplaySize.y - kbHeight) setMouseCapture(true);
             break;
         }
@@ -1918,6 +1921,40 @@ MenuNode App::greaseweazleMenu() {
 }
 #endif
 
+#ifdef KB_RETROBEEB
+// The Domesday system's LaserVision player (a Master with the VFS ROM): a disc
+// side is a BeebSCSI LUN image, with its .dsc and .ucd beside it.
+MenuNode App::laserDiscMenu() {
+    using N = MenuNode;
+    std::vector<N> g;
+    std::string st = m->laserDiscStatus();
+    if (!st.empty()) g.push_back(N::item(st, nullptr, 0, false, false));
+    g.push_back(N::item("Insert Disc Side...", [this] {
+        static SDL_DialogFileFilter f[] = {{"LaserVision disc images (BeebSCSI LUN)", "dat;DAT;img;IMG"}, {"All files", "*"}};
+        kbShowOpenFileDialog([](void* ud, const char* const* list, int) {
+            if (list && list[0]) static_cast<DialogResult*>(ud)->put(DLG_LASERDISC, list[0]);
+        }, &dialogs, win, f, 2, nullptr, false);
+    }));
+    if (!st.empty()) g.push_back(N::item("Eject", [this] { m->laserDiscEject(); toast("LaserDisc ejected"); }));
+    std::string last = settings.get("lvDisc");
+    if (st.empty() && !last.empty())
+        g.push_back(N::item("Insert " + baseName(last), [this, last] {
+            std::string err;
+            if (m->laserDiscInsert(last, err)) toast("LaserDisc: " + m->laserDiscStatus()); else toast(err);
+        }));
+    if (!last.empty()) {
+        g.push_back(N::sep());
+        g.push_back(N::item("Show Log", [last] {
+            size_t sl = last.find_last_of("/\\");
+            std::string f = (sl == std::string::npos ? std::string() : last.substr(0, sl + 1)) + "laserdisc.log", u;
+            for (char c : f) { if (c == ' ') u += "%20"; else u += c; }
+            SDL_OpenURL(("file://" + u).c_str());
+        }));
+    }
+    return N::sub("LaserDisc (Domesday)", g);
+}
+#endif
+
 std::vector<MenuNode> App::buildMenus() {
     using N = MenuNode;
     std::vector<N> menus;
@@ -1984,7 +2021,7 @@ std::vector<MenuNode> App::buildMenus() {
             }));
         if (!nd.empty()) file.push_back(N::sub("New Blank Disk", nd));
 #ifdef KB_RETROBEEB
-        if (fam == "bbc") file.push_back(greaseweazleMenu());
+        if (fam == "bbc") { file.push_back(greaseweazleMenu()); file.push_back(laserDiscMenu()); }
 #endif
         for (int d = 1; d < std::min(4, m->floppyDrives()); d++) {
             std::vector<N> dm;
@@ -2326,7 +2363,7 @@ std::vector<MenuNode> App::buildMenus() {
             bool ntsc = settings.geti("ntsc_" + std::string(prof->family), 0);
             comp.push_back(N::item("NTSC (60 Hz)", [this, ntsc] { settings.seti("ntsc_" + std::string(prof->family), !ntsc); m->setOption(OPT_VIDEO, !ntsc); }, 0, ntsc));
         }
-        if (prof->hasMouse && !KB_TOUCH) {
+        if (machineMouse() && !KB_TOUCH) {
             comp.push_back(N::item("Capture Mouse", [this] { setMouseCapture(true); }, 0, mouseCaptured, !mouseCaptured));
             N rel = N::item(
 #ifdef KB_MACOS
@@ -2943,7 +2980,7 @@ void App::drawToolbar() {
     const GenModelLayout* ml = findLayouts(prof, model);
     if (ml && ml->compact && ml->full && !trackpadWanted())
         bs.push_back({"Layout", [this] { kbRelease(); std::string k = "oskFull_" + std::string(prof->family); settings.seti(k, !settings.geti(k, 1)); }});
-    if (prof->hasMouse) bs.push_back({trackpadWanted() ? "Keys" : "Pad", [this] {
+    if (machineMouse()) bs.push_back({trackpadWanted() ? "Keys" : "Pad", [this] {
         kbRelease(); std::string k = "trackpad_" + std::string(prof->family); settings.seti(k, !settings.geti(k, 0)); }});
     int joys = 0;
     while (prof->joysticks[joys].label) joys++;
@@ -3079,7 +3116,7 @@ void App::drawSwitchRow() {
     bool both = ml && ml->compact && ml->full;
     if (ml && (ml->compact || ml->full)) cs.push_back({"Large", 0});
     if (both) cs.push_back({"Classic", 1});
-    if (prof->hasMouse) cs.push_back({"Trackpad", 2});
+    if (machineMouse()) cs.push_back({"Trackpad", 2});
     bool full = settings.geti("oskFull_" + std::string(prof->family), 1);
     int cur = trackpadShown ? 2 : (both && full) ? 1 : 0;
     float sw = 0, seg = fs * 0.9f;
@@ -3109,7 +3146,7 @@ void App::drawSwitchRow() {
                 int to = on ? cs[(size_t(&c - cs.data()) + 1) % cs.size()].id : c.id;
                 kbRelease();
                 std::string fam = prof->family;
-                if (prof->hasMouse) settings.seti("trackpad_" + fam, to == 2);
+                if (machineMouse()) settings.seti("trackpad_" + fam, to == 2);
                 if (to != 2 && both) settings.seti("oskFull_" + fam, to == 1);
             }
             ImGui::PopID();
@@ -3980,6 +4017,10 @@ void App::run() {
                 settings.set("enetDisk", path); applyEconet();
             } else if (purpose == DLG_CD && m) {
                 insertCd(path);
+            } else if (purpose == DLG_LASERDISC && m) {
+                std::string err;
+                if (m->laserDiscInsert(path, err)) { settings.set("lvDisc", path); toast("LaserDisc: " + m->laserDiscStatus()); }
+                else toast(err);
             } else if (purpose == DLG_ROM && !pendingRomName.empty()) {
                 Bytes b;
                 if (readFile(path, b) && writeFileAtomic(userRomDir + pendingRomName, b)) { toast("Using your " + pendingRomName); restart(); }
