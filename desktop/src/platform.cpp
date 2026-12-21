@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Pete Walton
 // The platform calls for macOS, Windows and Linux (iOS has its own,
 // iosplatform.mm; downloads on Apple's systems are in applenet.mm).
+#include "core/background.h"
 #include "platform.h"
+#include "filebrowser.h"
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -11,7 +13,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <urlmon.h>
-#elif !defined(__APPLE__)
+#elif !defined(__APPLE__) && !defined(KB_SWITCH)
 #include <spawn.h>
 #include <sys/wait.h>
 extern char** environ;
@@ -37,6 +39,7 @@ void kbRunMainThreadWork() {
 #ifndef KB_IOS
 void kbShowOpenFileDialog(SDL_DialogFileCallback cb, void* ud, SDL_Window* win, const SDL_DialogFileFilter* filters,
                           int nfilters, const char* defaultLocation, bool allowMany) {
+    if (kbOwnFileDialogs()) { filebrowser::openFile(cb, ud, filters, nfilters, defaultLocation); return; }
     SDL_ShowOpenFileDialog(cb, ud, win, filters, nfilters, defaultLocation, allowMany);
 }
 
@@ -49,7 +52,40 @@ void kbPrintPdf(const std::string& path, const std::string&) {
 }
 #endif
 
-#ifndef __APPLE__
+bool kbPadUi() {
+#ifdef KB_SWITCH
+    return true;
+#else
+    static const bool t = SDL_getenv("KILOBYTE_PADUI") != nullptr;
+    return t;
+#endif
+}
+bool kbOwnFileDialogs() { return kbPadUi(); }
+
+void kbShowOpenFolderDialog(SDL_DialogFileCallback cb, void* ud, SDL_Window* win, const char* defaultLocation) {
+    if (kbOwnFileDialogs()) filebrowser::openFolder(cb, ud, defaultLocation);
+    else SDL_ShowOpenFolderDialog(cb, ud, win, defaultLocation, false);
+}
+
+bool kbReplaceFile(const std::string& from, const std::string& to) {
+#ifdef KB_SWITCH
+    // its file system won't rename over a file that's there
+    SDL_PathInfo pi;
+    if (SDL_GetPathInfo(from.c_str(), &pi) && pi.type == SDL_PATHTYPE_FILE) remove(to.c_str());
+#endif
+    return SDL_RenamePath(from.c_str(), to.c_str());
+}
+
+#ifndef KB_SWITCH
+void kbSystemStart() {}
+void kbSystemEnd() { background::stop(); }        // (only where threads are kept: see core/background.h)
+void kbStartLog(const char*) {}
+void kbFatal(const char*) {}
+bool kbDocked() { return false; }
+std::string kbFetchError() { return ""; }
+#endif
+
+#if !defined(__APPLE__) && !defined(KB_SWITCH)
 // kbFetch: curl (Linux has it, and Windows 10 and 11 have curl.exe), with the
 // response's headers in a file beside, for the status and the ETag.
 static bool runCurl(const std::vector<std::string>& args);
@@ -77,7 +113,7 @@ int kbFetch(const std::string& url, const std::string& path, const std::string& 
     }
     SDL_RemovePath(head.c_str());
     if (!ran || status != 200) { SDL_RemovePath(part.c_str()); return ran ? status : 0; }
-    if (!SDL_RenamePath(part.c_str(), path.c_str())) return 0;
+    if (!kbReplaceFile(part, path)) return 0;
     return 200;
 }
 
@@ -125,7 +161,7 @@ static bool runProgram(std::vector<std::string> args) {
 #endif
 
 void kbDownload(const std::string& url, const std::string& path, std::function<void(bool, const std::string&)> done) {
-    std::thread([url, path, done] {
+    background::run([url, path, done] {
         std::string part = path + ".part", err;
         SDL_RemovePath(part.c_str());
 #ifdef _WIN32
@@ -146,7 +182,7 @@ void kbDownload(const std::string& url, const std::string& path, std::function<v
         if (ok && !SDL_RenamePath(part.c_str(), path.c_str())) { ok = false; err = SDL_GetError(); }
         if (!ok) SDL_RemovePath(part.c_str());
         kbRunOnMainThread([done, ok, err] { done(ok, err); });
-    }).detach();
+    });
 }
 #endif
 

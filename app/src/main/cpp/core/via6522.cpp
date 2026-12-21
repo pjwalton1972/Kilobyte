@@ -17,8 +17,8 @@ uint8_t Via6522::read(int reg) {
         case 1: ifr &= ((pcr & 0x0A) == 0x02) ? ~0x02 : ~0x03; portAHandshake(); return (ora & ddra) | (inA & ~ddra);
         case 2: return ddrb;
         case 3: return ddra;
-        case 4: ifr &= ~0x40; return t1 & 0xFF;
-        case 5: return (t1 >> 8) & 0xFF;
+        case 4: ifr &= ~0x40; return t1Count() & 0xFF;
+        case 5: return (t1Count() >> 8) & 0xFF;
         case 6: return t1latch & 0xFF;
         case 7: return t1latch >> 8;
         case 8: ifr &= ~0x20; return t2 & 0xFF;
@@ -46,13 +46,13 @@ void Via6522::write(int reg, uint8_t v) {
         case 4: case 6: t1latch = (t1latch & 0xFF00) | v; break;
         case 5:
             t1latch = (t1latch & 0x00FF) | (v << 8);
-            t1 = t1latch;
+            t1 = t1latch + 1;             // (loaded in the next cycle, which counts nothing)
             ifr &= ~0x40;
             t1armed = true;
             break;
         case 7: t1latch = (t1latch & 0x00FF) | (v << 8); ifr &= ~0x40; break;
         case 8: t2latchLo = v; break;
-        case 9: t2 = (v << 8) | t2latchLo; ifr &= ~0x20; t2armed = true; break;
+        case 9: t2 = ((v << 8) | t2latchLo) + (acr & 0x20 ? 0 : 1); ifr &= ~0x20; t2armed = true; break;
         case 10: sr = v; ifr &= ~0x04; srCount = 0; break;
         case 11: acr = v; break;
         case 12: pcr = v; break;
@@ -71,7 +71,7 @@ void Via6522::tick(int n) {
             ifr |= 0x40;
             if (!(acr & 0x40)) t1armed = false;       // one-shot
         }
-        t1 += (acr & 0x40) ? t1latch + 2 : 0x10000;
+        t1 += t1latch + 2;                            // from the latch in either mode: 0, FFFF, then the count
     }
     if (!(acr & 0x20)) {
         t2 -= n;

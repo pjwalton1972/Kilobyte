@@ -1,6 +1,6 @@
 # RetroBeeb
 
-A BBC Micro emulator, and an Econet server for Linux and the Raspberry Pi.
+A BBC Micro emulator, and an Econet server for Linux, the Raspberry Pi, Windows and the Mac.
 
 ## RetroBeeb, the app
 
@@ -17,7 +17,13 @@ BBC-only app in BBC colours:
 
 The App workflow builds them all and publishes them as the `app-v…` release:
 download RetroBeeb for your system from the latest one. On iPhone and iPad,
-get it free from the [App Store](https://apps.apple.com/app/retrobeeb/id6848874536).
+get it free from the [App Store](https://apps.apple.com/app/retrobeeb/id6848874536),
+and on Android from [Google Play](https://play.google.com/store/apps/details?id=uk.retrobeeb).
+
+`RetroBeeb-Switch.zip` is for a Nintendo Switch that already runs homebrew:
+unzip it to the top of the SD card and start RetroBeeb from the Homebrew Menu.
+**+** opens the menu and **-** the BBC keyboard; the touch screen works too.
+Discs go in `switch/RetroBeeb/BBC Micro`, or anywhere on the card.
 
 RetroBeeb comes with the ROMs every model and expansion needs, as other BBC
 emulators do (your own copies, from its ROM files settings, are used in their
@@ -59,6 +65,17 @@ Download the package for your machine from the latest release:
 | A PC or a virtual machine running Debian or Ubuntu | `retrobeeb-server_…_amd64.deb` |
 
 They need Raspberry Pi OS bookworm, Debian 12 or Ubuntu 24.04, or later.
+
+On Windows and the Mac the server is a tray / menu bar app, with a menu to
+open the admin page or stop the server:
+
+| Machine | Download |
+| --- | --- |
+| Windows 10 or 11 (64-bit) | `RetroBeeb-Server-Windows-x64.zip`: unzip it anywhere and run `RetroBeeb Server.exe` |
+| A Mac with macOS 11 or later | `RetroBeeb-Server-macOS.zip`: move `RetroBeeb Server` to Applications, and open it with right-click > Open the first time |
+
+Everything works as on Linux apart from the Pi Econet Bridge HAT, which only a
+Raspberry Pi can have: a Mac or PC joins the network over AUN.
 
 ```
 sudo apt install ./retrobeeb-server_*.deb

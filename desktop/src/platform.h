@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // What differs between the systems the desktop app builds for: macOS, iOS
-// (iPad and iPhone), Windows and Linux. __APPLE__ is true on both Apple
+// (iPad and iPhone), Windows, Linux and the Nintendo Switch. __APPLE__ is true on both Apple
 // systems, so the code tests KB_MACOS or KB_IOS instead.
 #pragma once
 #include "product.h"
@@ -18,7 +18,10 @@
 #define KB_MACOS 1
 #endif
 #endif
-#ifdef KB_IOS
+#ifdef __SWITCH__
+#define KB_SWITCH 1
+#endif
+#if defined(KB_IOS) || defined(KB_SWITCH)
 #define KB_TOUCH 1   // a touch screen: no mouse capture, no full screen toggle, no Quit
 #else
 #define KB_TOUCH 0
@@ -28,6 +31,24 @@
 // files stay where they are, so disks are written back to them).
 void kbShowOpenFileDialog(SDL_DialogFileCallback cb, void* ud, SDL_Window* win, const SDL_DialogFileFilter* filters,
                           int nfilters, const char* defaultLocation, bool allowMany);
+void kbShowOpenFolderDialog(SDL_DialogFileCallback cb, void* ud, SDL_Window* win, const char* defaultLocation);
+// The system's own start and end (the Switch's file systems and sockets).
+void kbSystemStart();
+void kbSystemEnd();
+// How far starting got, in a log on the Switch's SD card (nothing elsewhere).
+void kbStartLog(const char* step);
+// Starting failed: say why on the Switch's screen, where SDL has no message box.
+void kbFatal(const char* message);
+// Played with a controller alone when need be (the Switch, in its dock): + is
+// the menu, - the keyboard, and every window works from the d-pad.
+// (KILOBYTE_PADUI: the same on a desktop, for tests.)
+bool kbPadUi();
+// The app shows its own file chooser (filebrowser.h), not the system's.
+bool kbOwnFileDialogs();
+// The Switch in its dock, on a television.
+bool kbDocked();
+// Move a file over another, which may be there already.
+bool kbReplaceFile(const std::string& from, const std::string& to);
 // Fetch a web address into a file in the background, then call done(ok,
 // error) on the main thread (from kbRunMainThreadWork). The file appears only
 // when the whole of it has arrived.
@@ -36,6 +57,8 @@ void kbDownload(const std::string& url, const std::string& path, std::function<v
 // one): with etag, only if it changed since (304). Returns the HTTP status,
 // or 0 when it couldn't be fetched; the file appears only when all of it has
 // arrived, and newEtag is the server's ETag for it.
+// (kbFetchError: why the last one on this thread returned 0, where that's known.)
+std::string kbFetchError();
 int kbFetch(const std::string& url, const std::string& path, const std::string& etag, std::string& newEtag);
 // Work for the main thread from other threads: kbRunOnMainThread queues it,
 // kbRunMainThreadWork (once a frame) does it.

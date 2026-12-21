@@ -193,6 +193,7 @@ void Printer::doEscape() {
 }
 
 void Printer::put(uint8_t b) {
+    if (tap) tap(b);
     if (pcl) { pclPut(b); return; }
     // bit-image data
     if (gfxCols > 0) {

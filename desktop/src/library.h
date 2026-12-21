@@ -33,6 +33,7 @@ public:
     void draw(bool* visible, const char* family, const char* familyName, const char* const* fileTypes);
     // Let go of the pictures' textures (the window has closed).
     void forget();
+    bool back();
     ~GameLibrary() { forget(); }
 
     // A game was loaded (for "recently played").
@@ -66,6 +67,8 @@ private:
     int loads = 0;                                  // pictures read this frame
     // long press and the game menu
     bool longPressed = false;
+    bool landing = true;              // put the controller on a game when they're next drawn
+    std::string landOn;               // ...on this folder, just come out of
     int menuEntry = -1;
     bool menuWanted = false;          // open the game menu (once)
     // the box art job, on its own thread

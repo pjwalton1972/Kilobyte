@@ -5,6 +5,7 @@
 // comes again) and GitHub repositories (one zip when there's a new commit).
 #include "ttxservices.h"
 #include "platform.h"
+#include "core/background.h"
 #include "zipread.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
@@ -43,6 +44,8 @@ const TtxService* ttxService(const std::string& path) {
 
 namespace {
 
+std::string reason(const char* otherwise) { std::string e = kbFetchError(); return e.empty() ? otherwise : e; }
+
 bool readAll(const std::string& p, std::string& out) {
     FILE* f = fopen(p.c_str(), "rb");
     if (!f) return false;
@@ -59,7 +62,7 @@ bool writeAll(const std::string& p, const void* d, size_t n) {
     if (!f) return false;
     bool ok = fwrite(d, 1, n, f) == n;
     ok = fclose(f) == 0 && ok;
-    return ok && SDL_RenamePath(part.c_str(), p.c_str());
+    return ok && kbReplaceFile(part, p);
 }
 
 bool gunzip(const std::string& in, std::string& out) {
@@ -122,13 +125,14 @@ bool updateSvn(const std::string& dir, const TtxService& s, bool& changed, std::
     std::string base = std::string(s.url) + "/", tag, html;
     std::string list = dir + ".list";
     int st = kbFetch(base, list, "", tag);
-    if (st != 200 || !readAll(list, html)) { why = st ? "the server answered " + std::to_string(st) : "it couldn't be reached"; return false; }
+    if (st != 200 || !readAll(list, html)) { why = st ? "the server answered " + std::to_string(st) : reason("it couldn't be reached"); return false; }
     SDL_RemovePath(list.c_str());
     auto state = loadState(dir);
     size_t r = html.find("Revision ");
     std::string rev = r == std::string::npos ? "" : html.substr(r + 9, html.find_first_not_of("0123456789", r + 9) - r - 9);
     if (!rev.empty() && state["revision"] == rev) return true;
     std::set<std::string> keep;
+    bool missed = false;             // a page that didn't come: not up to date yet
     for (size_t p = html.find("href=\""); p != std::string::npos; p = html.find("href=\"", p + 6)) {
         size_t e = html.find('"', p + 6);
         if (e == std::string::npos) break;
@@ -141,6 +145,7 @@ bool updateSvn(const std::string& dir, const TtxService& s, bool& changed, std::
         bool exists = readAll(dest, have);
         std::string got = dir + ".fetch";
         int code = kbFetch(base + n, got, exists ? state["etag:" + n] : "", tag);
+        if (code != 200 && code != 304) { missed = true; if (background::stopping()) break; }
         if (code == 200) {
             std::string raw, text;
             readAll(got, raw);
@@ -149,6 +154,7 @@ bool updateSvn(const std::string& dir, const TtxService& s, bool& changed, std::
             if (writeAll(dest, text.data(), text.size())) { state["etag:" + n] = tag; changed = true; }
         }
     }
+    if (background::stopping()) { why = "closing"; saveState(dir, state); return false; }
     if (keep.empty()) { why = "no pages in its folder"; return false; }
     // Pages the service no longer has go.
     int count = 0;
@@ -158,7 +164,7 @@ bool updateSvn(const std::string& dir, const TtxService& s, bool& changed, std::
         if (n[0] != '.' && !keep.count(n)) { SDL_RemovePath((dir + n).c_str()); changed = true; }
     }
     SDL_free(names);
-    state["revision"] = rev;
+    if (missed) state.erase("revision"); else state["revision"] = rev;
     saveState(dir, state);
     return true;
 }
@@ -166,7 +172,7 @@ bool updateSvn(const std::string& dir, const TtxService& s, bool& changed, std::
 bool updateGithub(const std::string& dir, const TtxService& s, bool& changed, std::string& why) {
     std::string tag, body, info = dir + ".commit";
     int st = kbFetch(std::string("https://api.github.com/repos/") + s.url + "/commits/HEAD", info, "", tag);
-    if (st != 200 || !readAll(info, body)) { why = st ? "GitHub answered " + std::to_string(st) : "GitHub couldn't be reached"; return false; }
+    if (st != 200 || !readAll(info, body)) { why = st ? "GitHub answered " + std::to_string(st) : reason("GitHub couldn't be reached"); return false; }
     SDL_RemovePath(info.c_str());
     size_t k = body.find("\"sha\"");
     size_t q = k == std::string::npos ? k : body.find('"', body.find(':', k) + 1);
@@ -178,7 +184,7 @@ bool updateGithub(const std::string& dir, const TtxService& s, bool& changed, st
     if (!sha.empty() && state["commit"] == sha && have > 0) return true;
     std::string zipPath = dir + ".zip", zipData;
     st = kbFetch(std::string("https://codeload.github.com/") + s.url + "/zip/" + (sha.empty() ? "HEAD" : sha), zipPath, "", tag);
-    if (st != 200 || !readAll(zipPath, zipData)) { why = "the download failed"; return false; }
+    if (st != 200 || !readAll(zipPath, zipData)) { why = reason("the download failed"); return false; }
     SDL_RemovePath(zipPath.c_str());
     std::vector<uint8_t> z(zipData.begin(), zipData.end());
     std::vector<ZipEntry> files;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
+#include "core/background.h"
 #include "modem.h"
 #include <SDL3/SDL.h>
 #include <cctype>
@@ -140,7 +141,7 @@ void Modem::dial(const std::string& host, int port) {
     hangUp();
     dialling = true;
     int gen = generation;
-    std::thread([this, host, port, gen] {
+    background::run([this, host, port, gen] {
         sock::init();
         addrinfo hints{}, *res = nullptr;
         hints.ai_family = AF_UNSPEC;
@@ -164,7 +165,7 @@ void Modem::dial(const std::string& host, int port) {
         lastDataTime = SDL_GetTicks();
         reply("CONNECT", 1);
         reader(fd, gen);
-    }).detach();
+    });
 }
 
 void Modem::reader(int fd, int gen) {

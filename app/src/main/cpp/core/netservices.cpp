@@ -46,6 +46,9 @@ static void mdfsFlushLocked() {
     auto& d = mdfsServer->floppy[0].data;
     bool ok = fwrite(d.data(), 1, d.size(), f) == d.size();
     ok = fclose(f) == 0 && ok;
+#ifdef __SWITCH__
+    if (ok) remove(mdfsDisc.c_str());        // (it won't rename over a file that's there)
+#endif
     if (ok && rename(tmp.c_str(), mdfsDisc.c_str()) == 0) mdfsServer->floppy[0].dirty = false;
     else remove(tmp.c_str());
 }

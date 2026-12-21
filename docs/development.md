@@ -139,6 +139,8 @@ g++ -O2 -std=c++17 -I$C/machines/pc486 -I$C/core -o nettest nettest.cpp $C/core/
 python3 mkiso.py floppy144.img test.iso && ./pc486test 500 "" "" test.iso   # El Torito boot from the CD
 g++ -O2 -std=c++17 -o bbctest bbctest.cpp $C/machines/bbc/bbc.cpp $C/core/m6502.cpp $C/core/via6522.cpp $C/core/uef.cpp $C/machines/pc486/ide.cpp $C/core/econet.cpp $C/core/econetfs.cpp $C/core/econetaun.cpp -lz
 python3 mkbbchd.py w.dat 20 && ./bbctest model 128 hd w.dat run 150 type "*ADFS|" run 50 type "*CAT|" run 60 screen   # Winchester + ADFS
+# https://github.com/dp111/6502Timing: 6502timing and 6502timing1M on model 1, 65C12timing and 65C12timing1M on 128 ("Number of failures : 0x00")
+./bbctest model 128 run 200 insert 65C12timing1M.ssd type '*FX5,1|*FX6,0|' run 20 type 'VDU2|*RUN 6502tim|' run 9000 printout
 g++ -O2 -std=c++17 -o aunserve aunserve.cpp $C/core/econet.cpp $C/core/econetfs.cpp $C/core/econetaun.cpp -lpthread
 (./aunserve efs 32769 40 1=127.0.0.1:32768 &) && ./bbctest econet 1 aun 32768 1 254=127.0.0.1:32769 run 150 type "*NET|" run 30 type "*I AM PETE|" realtime 150 type "*CAT|" realtime 150 screen   # over AUN (UDP)
 g++ -O2 -std=c++17 -o enettest enettest.cpp $C/machines/bbc/bbc.cpp $C/core/m6502.cpp $C/core/via6522.cpp $C/core/uef.cpp $C/machines/pc486/ide.cpp $C/core/econet.cpp -lz

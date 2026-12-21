@@ -6,7 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
-#include <sys/stat.h>
+#include "platform.h"
 
 // The Model B's ROMs, from the data folder's roms/ (as Level 3's BBC).
 static const struct { const char* name; size_t size; bool needed; } ROMS[] = {
@@ -16,7 +16,7 @@ static const struct { const char* name; size_t size; bool needed; } ROMS[] = {
     {"amcom-enet614b.rom", 16384, false}, {"amcom-enet623m.rom", 16384, false}, {"bbc-tube6502.rom", 2048, false},
 };
 
-static bool exists(const std::string& p) { struct stat s; return stat(p.c_str(), &s) == 0; }
+static bool exists(const std::string& p) { return plat::exists(p); }
 
 static bool readFile(const std::string& p, std::vector<uint8_t>& out) {
     FILE* f = fopen(p.c_str(), "rb");
@@ -30,7 +30,7 @@ static bool readFile(const std::string& p, std::vector<uint8_t>& out) {
     return ok;
 }
 
-EnetServer::EnetServer(const std::string& dataDir) : data(dataDir), dir(dataDir + "/enet") { mkdir(dir.c_str(), 0755); }
+EnetServer::EnetServer(const std::string& dataDir) : data(dataDir), dir(dataDir + "/enet") { plat::makeDir(dir); }
 EnetServer::~EnetServer() { stop(); }
 
 std::vector<std::string> EnetServer::missing() const {
@@ -79,7 +79,7 @@ bool EnetServer::makeDisc(int mb, const std::string& passIn, std::string& err) {
     long rootSize = std::min<long>(secs - ROOT, 0xFFFF);
     std::vector<uint8_t> rootHead = hex("2020202000200000242020202020202000000000000000000820202020202020");
     rootHead[6] = uint8_t(rootSize >> 8); rootHead[7] = uint8_t(rootSize);
-    if (hasDisc()) rename(disc().c_str(), (disc() + ".old").c_str());
+    if (hasDisc()) plat::replace(disc(), disc() + ".old");
     FILE* f = fopen(disc().c_str(), "wb");
     bool ok = f && fwrite(head.data(), 1, head.size(), f) == head.size()
         && fseek(f, ROOT * 256, SEEK_SET) == 0 && fwrite(rootHead.data(), 1, rootHead.size(), f) == rootHead.size()
@@ -110,7 +110,7 @@ void EnetServer::startLocked(int station) {
     bbc = std::make_unique<Bbc>(set.data(), set.size());
     bbc->setOption(OPT_ECONET, station);
     // Its printer port: what it prints is added to enet/printer.txt.
-    bbc->printer = [this](uint8_t v) {
+    bbc->printer.tap = [this](uint8_t v) {
         if (!printer) printer = fopen(printoutPath().c_str(), "ab");
         if (!printer) return;
         if (v == 0x0D) { fputc('\n', printer); fflush(printer); }

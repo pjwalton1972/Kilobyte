@@ -1,0 +1,172 @@
+diff --git a/src/filesystem/posix/SDL_sysfsops.c b/src/filesystem/posix/SDL_sysfsops.c
+index 581ee2e..9933313 100644
+--- a/src/filesystem/posix/SDL_sysfsops.c
++++ b/src/filesystem/posix/SDL_sysfsops.c
+@@ -39,6 +39,19 @@
+ #include "../../core/android/SDL_android.h"
+ #endif
+ 
++#ifdef __SWITCH__
++// "sdmc:/folder/" without the slash at its end, which the file system may not
++// take; but "sdmc:/" as it is ("sdmc:" alone is the current folder, not the top).
++static void SWITCH_TrimPath(const char *path, char *out, size_t size)
++{
++    SDL_strlcpy(out, path, size);
++    size_t len = SDL_strlen(out);
++    while (len > 1 && out[len - 1] == '/' && out[len - 2] != ':') {
++        out[--len] = '\0';
++    }
++}
++#endif
++
+ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback cb, void *userdata)
+ {
+ #ifdef SDL_PLATFORM_ANDROID
+@@ -89,6 +102,11 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
+         pathwithsep[pathwithseplen--] = '\0';
+     }
+ 
++#ifdef __SWITCH__
++    if (pathwithseplen >= 0 && pathwithsep[pathwithseplen] == ':') {
++        pathwithsep[++pathwithseplen] = '/';    // the top of a device
++    }
++#endif
+     DIR *dir = opendir(pathwithsep);
+     if (!dir) {
+         #ifdef SDL_PLATFORM_ANDROID  // Maybe it's an asset...?
+@@ -102,7 +120,8 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
+     }
+ 
+     // make sure there's a path separator at the end now for the actual callback.
+-    pathwithsep[++pathwithseplen] = '/';
++    if (pathwithsep[pathwithseplen] != '/')
++        pathwithsep[++pathwithseplen] = '/';
+     pathwithsep[++pathwithseplen] = '\0';
+ 
+     SDL_EnumerationResult result = SDL_ENUM_CONTINUE;
+@@ -325,6 +344,11 @@ bool SDL_SYS_CreateDirectory(const char *path)
+         SDL_free(apath);
+     }
+ #else
++#ifdef __SWITCH__
++    char trimmed[1024];
++    SWITCH_TrimPath(path, trimmed, sizeof(trimmed));
++    path = trimmed;
++#endif
+     rc = mkdir(path, 0770);
+ #endif
+     if (rc < 0) {
+@@ -379,6 +403,11 @@ bool SDL_SYS_GetPathInfo(const char *path, SDL_PathInfo *info)
+         SDL_free(apath);
+     }
+ #else
++#ifdef __SWITCH__
++    char trimmed[1024];
++    SWITCH_TrimPath(path, trimmed, sizeof(trimmed));
++    path = trimmed;
++#endif
+     rc = stat(path, &statbuf);
+ #endif
+     if (rc < 0) {
+diff --git a/src/video/switch/SDL_switchswkb.c b/src/video/switch/SDL_switchswkb.c
+index 09bb416..b3539f9 100644
+--- a/src/video/switch/SDL_switchswkb.c
++++ b/src/video/switch/SDL_switchswkb.c
+@@ -73,7 +73,6 @@ bool SWITCH_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_Prope
+         if (R_SUCCEEDED(rc)) {
+             rc = swkbdInlineLaunchForLibraryApplet(&kbd, SwkbdInlineMode_AppletDisplay, 0);
+             if (R_SUCCEEDED(rc)) {
+-                current_window = window;
+                 swkbdInlineSetDecidedEnterCallback(&kbd, SWITCH_EnterCb);
+                 swkbdInlineSetDecidedCancelCallback(&kbd, SWITCH_CancelCb);
+                 swkbdInlineMakeAppearArg(&kbdAppearArg, SwkbdType_Normal);
+@@ -86,6 +85,7 @@ bool SWITCH_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_Prope
+     }
+ 
+     if (kbdInited) {
++        current_window = window;        // (each time: closing it forgets the window)
+         swkbdInlineSetInputText(&kbd, "");
+         swkbdInlineSetCursorPos(&kbd, 0);
+         swkbdInlineUpdate(&kbd, NULL);
+diff --git a/src/video/switch/SDL_switchtouch.c b/src/video/switch/SDL_switchtouch.c
+index b4c6716..8b9a30b 100644
+--- a/src/video/switch/SDL_switchtouch.c
++++ b/src/video/switch/SDL_switchtouch.c
+@@ -61,13 +61,13 @@ void SWITCH_PollTouch(Uint64 timestamp)
+ 
+     if (hidGetTouchScreenStates(&touchState, 1)) {
+         /* Finger down */
+-        if (touchStateOld.count < touchState.count) {
++        {
+             for (i = 0; i < touchState.count; i++) {
+                 found = false;
+ 
+                 for (j = 0; j < touchStateOld.count; j++) {
+                     if (touchStateOld.touches[j].finger_id == touchState.touches[i].finger_id) {
+-                        found = false;
++                        found = true;
+                         break;
+                     }
+                 }
+@@ -75,7 +75,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+                 if (!found) {
+                     SDL_SendTouch(timestamp, id,
+                                   (SDL_FingerID)touchState.touches[i].finger_id + 1,
+-                                  window, false,
++                                  window, SDL_EVENT_FINGER_DOWN,
+                                   (float)touchState.touches[i].x / rel_w,
+                                   (float)touchState.touches[i].y / rel_h, 1);
+                 }
+@@ -88,7 +88,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+ 
+             for (j = 0; j < touchState.count; j++) {
+                 if (touchState.touches[j].finger_id == touchStateOld.touches[i].finger_id) {
+-                    found = false;
++                    found = true;
+                     /* Finger moved */
+                     if (touchState.touches[j].x != touchStateOld.touches[i].x || touchState.touches[j].y != touchStateOld.touches[i].y) {
+                         SDL_SendTouchMotion(timestamp, id,
+@@ -106,7 +106,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+                 SDL_SendTouch(timestamp, id,
+                               (SDL_FingerID)touchStateOld.touches[i].finger_id + 1,
+                               window,
+-                              false,
++                              SDL_EVENT_FINGER_UP,
+                               (float)touchStateOld.touches[i].x / rel_w,
+                               (float)touchStateOld.touches[i].y / rel_h, 1);
+             }
+diff --git a/src/video/switch/SDL_switchvideo.c b/src/video/switch/SDL_switchvideo.c
+index 8742877..2206249 100644
+--- a/src/video/switch/SDL_switchvideo.c
++++ b/src/video/switch/SDL_switchvideo.c
+@@ -23,6 +23,7 @@
+ 
+ #include "../../events/SDL_keyboard_c.h"
+ #include "../../events/SDL_mouse_c.h"
++#include "../../events/SDL_windowevents_c.h"
+ #include "../SDL_sysvideo.h"
+ 
+ #include "SDL_switchkeyboard.h"
+@@ -312,7 +313,8 @@ static bool SWITCH_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
+ 
+ static void SWITCH_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
+ {
+-    u32 w = 0, h = 0;
++    // the size asked for: window->w and h are the old one until the resized event
++    const int w = window->pending.w, h = window->pending.h;
+     SDL_WindowData *data = (SDL_WindowData *)window->internal;
+     SDL_GLContext ctx = SDL_GL_GetCurrentContext();
+     NWindow *nWindow = nwindowGetDefault();
+@@ -321,10 +323,11 @@ static void SWITCH_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
+         if (data != NULL && data->egl_surface != EGL_NO_SURFACE) {
+             SDL_EGL_MakeCurrent(_this, NULL, NULL);
+             SDL_EGL_DestroySurface(_this, data->egl_surface);
+-            nwindowSetDimensions(nWindow, window->w, window->h);
++            nwindowSetDimensions(nWindow, w, h);
+             data->egl_surface = SDL_EGL_CreateSurface(_this, window, nWindow);
+             SDL_EGL_MakeCurrent(_this, data->egl_surface, ctx);
+         }
++        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, w, h);
+     }
+ }
+ 

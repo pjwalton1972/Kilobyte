@@ -5,7 +5,14 @@
 #include <cstdio>
 #include <cctype>
 #include <algorithm>
-#ifndef _WIN32
+#if defined(_WIN32) || defined(__SWITCH__)
+#define NO_MAPPING 1        // no memory-mapped files on Windows (here) or the Switch
+#endif
+#ifdef __SWITCH__
+#define _fseeki64 fseeko
+#define _ftelli64 ftello
+#endif
+#ifndef NO_MAPPING
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -16,7 +23,7 @@
 
 bool DiskImage::open(const std::string& p, bool rw) {
     close();
-#ifdef _WIN32
+#ifdef NO_MAPPING
     // No mapping here: read it all in (writes are flushed back by flush()).
     FILE* f = fopen(p.c_str(), rw ? "r+b" : "rb");
     if (!f && rw) { f = fopen(p.c_str(), "rb"); rw = false; }
@@ -65,7 +72,7 @@ bool DiskImage::open(const std::string& p, bool rw) {
 }
 
 void DiskImage::close() {
-#ifndef _WIN32
+#ifndef NO_MAPPING
     if (mapped && data) { munmap(data, size_t(size)); ::close(fd); }
 #endif
     data = nullptr; size = 0; mapped = false; fd = -1; mem.clear(); dirty = false;
@@ -73,7 +80,7 @@ void DiskImage::close() {
 
 bool DiskImage::flush() {
     if (!dirty) return true;
-#ifndef _WIN32
+#ifndef NO_MAPPING
     if (mapped) { msync(data, size_t(size), MS_ASYNC); dirty = false; return true; }
 #endif
     if (path.empty()) return false;

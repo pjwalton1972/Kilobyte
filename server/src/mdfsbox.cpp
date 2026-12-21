@@ -4,13 +4,13 @@
 #include "../../app/src/main/cpp/machines/mdfs/mdfs.h"
 #include <cstdio>
 #include <cstring>
-#include <sys/stat.h>
+#include "platform.h"
 
 // SJ's settings: the station number is byte 8; the bytes add up to &6A.
 static constexpr int NV_STATION = 8, NV_CHECK = Mdfs::NV_SIZE - 1;
 static constexpr uint8_t NV_SUM = 0x6A;
 
-static bool exists(const std::string& p) { struct stat s; return stat(p.c_str(), &s) == 0; }
+static bool exists(const std::string& p) { return plat::exists(p); }
 
 static bool readFile(const std::string& p, std::vector<uint8_t>& out, size_t max) {
     FILE* f = fopen(p.c_str(), "rb");
@@ -34,7 +34,7 @@ static void setStation(uint8_t* nv, int station) {
 
 long MdfsBox::hz() { return long(Mdfs::HZ); }
 
-MdfsBox::MdfsBox(const std::string& d) : dir(d) { mkdir(dir.c_str(), 0755); }
+MdfsBox::MdfsBox(const std::string& d) : dir(d) { plat::makeDir(dir); }
 MdfsBox::~MdfsBox() { stop(); }
 
 std::vector<std::string> MdfsBox::missing() const {
@@ -122,7 +122,7 @@ bool MdfsBox::makeHardDisc(int mb, std::string& err) {
     std::lock_guard<std::recursive_mutex> g(m);
     if (box) { flush(); box.reset(); }
     std::string p = path("hd.img");
-    if (exists(p)) rename(p.c_str(), (p + ".old").c_str());
+    if (exists(p)) plat::replace(p, p + ".old");
     FILE* f = fopen(p.c_str(), "wb");
     bool ok = f && fseek(f, long(mb) * 1048576 - 1, SEEK_SET) == 0 && fputc(0, f) != EOF;
     if (f && fclose(f) != 0) ok = false;
@@ -151,7 +151,7 @@ void MdfsBox::flush() {
             auto& d = box->floppy[0].data;
             bool ok = fwrite(d.data(), 1, d.size(), f) == d.size();
             ok = fclose(f) == 0 && ok;
-            if (ok && rename(tmp.c_str(), path("system.dsk").c_str()) == 0) box->floppy[0].dirty = false;
+            if (ok && plat::replace(tmp, path("system.dsk"))) box->floppy[0].dirty = false;
             else remove(tmp.c_str());
         }
     }

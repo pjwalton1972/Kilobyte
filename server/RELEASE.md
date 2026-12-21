@@ -1,3 +1,9 @@
+RetroBeeb Server 0.4.0
+
+- Windows and Mac versions. On both, the server is a tray (Windows) or menu bar (Mac) app: its menu opens the admin page or stops the server, and the admin page opens by itself the first time. Everything works as on Linux, apart from the Pi Econet Bridge HAT (a Pi's alone): a Mac or PC joins the network over AUN. Its settings and discs are kept in AppData\Roaming\RetroBeeb Server (Windows) or ~/Library/Application Support/RetroBeeb Server (Mac).
+- Windows: unzip RetroBeeb-Server-Windows-x64.zip anywhere and run RetroBeeb Server.exe; allow it through the firewall when Windows asks, so Econet stations can reach it.
+- Mac: unzip RetroBeeb-Server-macOS.zip, move RetroBeeb Server to Applications, and open it with right-click > Open the first time. Allow it on the local network when macOS asks.
+
 RetroBeeb Server 0.3.0
 
 - The server now comes with what its file servers need: the BBC's ROMs, Acorn's Level 3 software, SJ Research's MDFS boot ROM and Amcom's WFS ROM. "Set up all the file servers" on the Overview page (or "Use the files that came with the server" on each server's page) puts them in place and switches the servers on; files of your own are kept. MDFS still needs its system floppy, and E-Net its Winchester (made on the E-Net page).

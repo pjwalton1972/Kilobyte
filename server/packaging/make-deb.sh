@@ -16,16 +16,7 @@ install -m 644 "$here/retrobeeb-server.service" "$root/lib/systemd/system/"
 install -m 755 "$here/postinst" "$here/prerm" "$root/DEBIAN/"
 # The ROMs and software each file server needs, for the web page's one-click
 # set-up: laid out as in /var/lib/retrobeeb-server.
-b="$root/usr/share/retrobeeb-server/bundled"
-roms="$here/../../app/src/main/assets/roms"
-mkdir -p "$b/roms" "$b/level3" "$b/mdfs" "$b/enet"
-for r in bbc-os12.rom bbc-basic2.rom bbc-dfs226.rom bbc-teletext.rom bbc-adfs130.rom bbc-dnfs.rom bbc-tube6502.rom; do
-  install -m 644 "$roms/$r" "$b/roms/"
-done
-install -m 644 "$roms/amcom-wfs634b.rom" "$b/enet/"
-install -m 644 "$here/../bundled/level3/"* "$b/level3/"
-install -m 644 "$here/../bundled/mdfs/"* "$b/mdfs/"
-install -m 644 "$here/../bundled/NOTICES.txt" "$b/"
+sh "$here/stage-bundle.sh" "$root/usr/share/retrobeeb-server/bundled"
 cat > "$root/usr/share/doc/retrobeeb-server/copyright" <<COPY
 RetroBeeb Server
 Copyright (C) 2026 Pete Walton

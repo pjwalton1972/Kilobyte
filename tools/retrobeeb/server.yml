@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
 # RetroBeeb Server: .deb packages for PCs and VMs (amd64), 64-bit Raspberry
-# Pi OS (arm64) and 32-bit Raspberry Pi OS (armhf). Built on Debian 12 so
-# they install on Raspberry Pi OS from bookworm (Debian 12) on.
+# Pi OS (arm64) and 32-bit Raspberry Pi OS (armhf), built on Debian 12 so
+# they install on Raspberry Pi OS from bookworm (Debian 12) on; a Windows
+# zip and a Mac app (tray / menu bar apps).
 name: Server
 on:
   push:
     branches: [main]
-    paths: ["server/**", "app/src/main/assets/roms/**", "app/src/main/cpp/core/**", "app/src/main/cpp/machines/bbc/**", "app/src/main/cpp/machines/mdfs/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "app/src/main/assets/roms/**", "app/src/main/cpp/core/**", "app/src/main/cpp/machines/bbc/**", "app/src/main/cpp/machines/mdfs/**", "desktop/products/retrobeeb/**", "desktop/cmake/**", ".github/workflows/server.yml"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -84,8 +85,112 @@ jobs:
         if: always()
         run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
 
+  windows:
+    runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '"ubuntu-24.04"') }}
+    container: ubuntu:24.04
+    steps:
+      - name: Tools
+        run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mingw-w64 cmake make zip git ca-certificates python3
+      - name: Checkout
+        # (git itself: actions/checkout can't start git inside a container on some Docker setups)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf .git && git init -q .      # (afresh: no settings left by an earlier job)
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$TOKEN"; }; f' \
+            fetch -q --depth 1 "https://github.com/${{ github.repository }}" "$GITHUB_SHA"
+          git checkout -q -f FETCH_HEAD
+          git clean -ffdxq
+      - name: Build
+        run: |
+          cmake -S server -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$PWD/desktop/cmake/mingw-w64.cmake
+          cmake --build build -j "$(nproc)"
+          sh server/packaging/make-win.sh build out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-windows
+          path: out/RetroBeeb-Server-Windows-x64.zip
+          retention-days: 3
+      - name: Give the workspace back
+        # (the container works as root: the runner's own user must be able to clear it for the next job)
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
+
+  windows-test:
+    # on a real Windows: it starts, answers on its admin page, and sets up the file servers
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-windows
+      - name: Start it
+        shell: bash
+        run: |
+          python -m zipfile -e RetroBeeb-Server-Windows-x64.zip .
+          "./RetroBeeb Server/RetroBeeb Server.exe" --console --data "$RUNNER_TEMP/rbdata" --web 8099 &
+          sleep 5
+          curl -sf http://localhost:8099/api/whoami
+          curl -sf http://localhost:8099/ | grep -q "RetroBeeb"
+          curl -sf -H 'X-RetroBeeb: 1' -X POST -d '{"server":"all"}' http://localhost:8099/api/setup | tee setup.json
+          grep -q '"ok":true' setup.json
+          sleep 10
+          curl -sf http://localhost:8099/api/status | python -c "import json,sys; d=json.load(sys.stdin); print(d['mdfs']['state'], d['level3']['state'])"
+          taskkill //F //IM "RetroBeeb Server.exe" || true
+      - name: Onto the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/.*SERVER_VERSION "\([^"]*\)".*/\1/p' server/CMakeLists.txt)
+          python tools/retrobeeb/release-upload.py "server-v$VERSION" --target "$GITHUB_SHA" RetroBeeb-Server-Windows-x64.zip
+
+  macos:
+    # GitHub's Macs: free for a public repository
+    runs-on: ${{ fromJSON(vars.MAC_RUNNER || '"macos-latest"') }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: CMake
+        # A runner started as a service doesn't get Homebrew's PATH; and a Mac without
+        # CMake gets one of its own, kept in the runner's tool cache.
+        run: |
+          for d in /opt/homebrew/bin /usr/local/bin; do [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"; done
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          command -v cmake && exit 0
+          V=3.31.6
+          C="${RUNNER_TOOL_CACHE:-$HOME/.cache}/cmake-$V"
+          if [ ! -x "$C/CMake.app/Contents/bin/cmake" ]; then
+            mkdir -p "$C"
+            curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$V/cmake-$V-macos-universal.tar.gz" \
+              | tar -xz -C "$C" --strip-components 1
+          fi
+          echo "$C/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          VERSION=$(sed -n 's/.*SERVER_VERSION "\([^"]*\)".*/\1/p' server/CMakeLists.txt)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cmake -S server -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build -j "$(sysctl -n hw.ncpu)"
+          sh server/packaging/make-mac.sh build "$VERSION" out
+      - name: Start it
+        run: |
+          "out/RetroBeeb Server.app/Contents/MacOS/retrobeeb-server" --console --data "$RUNNER_TEMP/rbdata" --web 8099 &
+          PID=$!
+          sleep 5
+          curl -sf http://localhost:8099/api/whoami
+          curl -sf -H 'X-RetroBeeb: 1' -X POST -d '{"server":"all"}' http://localhost:8099/api/setup | tee setup.json
+          grep -q '"ok":true' setup.json
+          kill $PID
+      - name: Onto the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/retrobeeb/release-upload.py "server-v$VERSION" --target "$GITHUB_SHA" out/RetroBeeb-Server-macOS.zip
+
   release:
-    needs: build
+    needs: [build, windows-test, macos]
     runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '"ubuntu-latest"') }}
     container: ubuntu:24.04
     permissions:

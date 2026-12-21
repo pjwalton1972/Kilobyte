@@ -2427,6 +2427,7 @@ class MainActivity : Activity() {
         "An emulator of the BBC Micro and the computers built round it.\n" +
             "© 2026 Pete Walton\n" +
             "Free software under the GNU GPL v3 or later: ${Product.SITE}\n" +
+            "On Google Play: https://play.google.com/store/apps/details?id=uk.retrobeeb\n" +
             "On iPhone and iPad: https://apps.apple.com/app/retrobeeb/id6848874536\n" +
             "Made using AI from Claude\n\n" +
             "COMPUTERS\n" +

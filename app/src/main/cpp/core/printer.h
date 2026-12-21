@@ -17,6 +17,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <functional>
 #include <vector>
 
 class Printer {
@@ -44,6 +45,8 @@ public:
     void reset();
     // A carriage return alone also feeds a line (the printer's auto line feed switch).
     bool autoLineFeed = true;
+    // Given every byte put() gets, as sent (the RetroBeeb Server keeps a file of them).
+    std::function<void(uint8_t)> tap;
 
 private:
     // Positions in points (1/72 inch) from the top left of the page.

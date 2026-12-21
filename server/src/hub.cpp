@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "hub.h"
+#include "platform.h"
 #include "wire.h"
 #include "../../app/src/main/cpp/core/sockets.h"
 #include <cstdlib>
@@ -39,7 +40,7 @@ NetHub::~NetHub() {
 void NetHub::note(const std::string& e) {
     time_t t = time(nullptr);
     struct tm lt;
-    localtime_r(&t, &lt);
+    plat::localTime(t, lt);
     char b[16];
     strftime(b, sizeof b, "%H:%M:%S ", &lt);
     events.push_back(b + e);

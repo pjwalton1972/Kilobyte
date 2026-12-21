@@ -255,6 +255,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/retrobeeb/release-upload.py "app-v$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)" RetroBeeb-macOS.zip
 
+  switch:
+    # the Nintendo Switch (homebrew): the website's link wants it on every release
+    uses: ./.github/workflows/switch.yml
+    with:
+      release: true
+
   release:
     needs: [android, windows, windows-test, linux, macos]
     if: always() && needs.android.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.windows-test.result == 'success' || needs.windows-test.result == 'skipped')

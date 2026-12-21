@@ -47,5 +47,7 @@ private:
     uint8_t t2latchLo = 0xFF;
     bool t1armed = false, t2armed = false, ca1 = false, ca2 = false, cb1 = false, cb2 = false;
     bool ca2Out = true, cb2Out = true;
+    // The cycle between 0 and the count loaded again reads as FFFF.
+    int t1Count() const { return t1 == t1latch + 1 ? 0xFFFF : t1; }
     void portAHandshake() { int m = (pcr >> 1) & 7; if (m == 4 || m == 5) ca2Out = false; }
 };

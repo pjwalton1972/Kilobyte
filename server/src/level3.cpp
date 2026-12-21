@@ -5,7 +5,7 @@
 #include "../../app/src/main/cpp/machines/bbc/bbc.h"
 #include <cstdio>
 #include <ctime>
-#include <sys/stat.h>
+#include "platform.h"
 
 // The BBC's ROM set, in the order the Bbc class takes them (missing ones are
 // left blank: only the Model B's, ADFS, DNFS and the Tube OS are needed here).
@@ -32,7 +32,7 @@ static bool readFile(const std::string& p, std::vector<uint8_t>& out) {
     return ok;
 }
 
-static bool exists(const std::string& p) { struct stat s; return stat(p.c_str(), &s) == 0; }
+static bool exists(const std::string& p) { return plat::exists(p); }
 
 Level3::Level3(const std::string& dataDir) : dir(dataDir) {}
 Level3::~Level3() { stop(); }
@@ -92,7 +92,7 @@ bool Level3::makeDisc() {
         std::vector<uint8_t> d;
         if (readFile(dir + "/level3/" + f, d)) files.push_back(adfshd::basicOr(f, d, 0xFFFF0000, 0xFFFF0000));
     }
-    if (exists(disc())) rename(disc().c_str(), (disc() + ".old").c_str());
+    if (exists(disc())) plat::replace(disc(), disc() + ".old");
     if (!adfshd::make(disc(), 306, 4, files)) { msg = "The hard disc can't be written"; return false; }
     return true;
 }
@@ -102,14 +102,14 @@ static std::string two(int n) { char b[4]; snprintf(b, sizeof b, "%02d", n % 100
 static std::string today() {
     time_t t = time(nullptr);
     struct tm lt;
-    localtime_r(&t, &lt);
+    plat::localTime(t, lt);
     return two(lt.tm_mday) + "/" + two(lt.tm_mon + 1) + "/" + two(lt.tm_year);
 }
 
 static std::string now() {
     time_t t = time(nullptr);
     struct tm lt;
-    localtime_r(&t, &lt);
+    plat::localTime(t, lt);
     return two(lt.tm_hour) + ":" + two(lt.tm_min) + ":" + two(lt.tm_sec);
 }
 

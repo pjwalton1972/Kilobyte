@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "http.h"
-#include <arpa/inet.h>
+#include "../../app/src/main/cpp/core/sockets.h"
 #include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 static constexpr size_t MAX_BODY = 64u << 20;
 
@@ -53,33 +49,46 @@ std::string HttpRequest::cookie(const std::string& n) const {
 
 bool HttpServer::start(int port, Handler h, std::string& err) {
     handler = std::move(h);
-    int fd = socket(AF_INET6, SOCK_STREAM, 0);
+    int fd = sock::open(AF_INET6, SOCK_STREAM, 0);
     bool v6 = fd >= 0;
-    if (!v6) fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (!v6) fd = sock::open(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) { err = strerror(errno); return false; }
-    int one = 1, zero = 0;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#ifndef _WIN32
+    sock::setOpt(fd, SOL_SOCKET, SO_REUSEADDR, 1);       // (on Windows this would let a second server share the port)
+#endif
     int rc;
     if (v6) {
-        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof zero);    // IPv4 too
+        sock::setOpt(fd, IPPROTO_IPV6, IPV6_V6ONLY, 0);    // IPv4 too
         sockaddr_in6 a{};
         a.sin6_family = AF_INET6; a.sin6_port = htons(uint16_t(port)); a.sin6_addr = in6addr_any;
-        rc = bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        rc = sock::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
     } else {
         sockaddr_in a{};
         a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port)); a.sin_addr.s_addr = htonl(INADDR_ANY);
-        rc = bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        rc = sock::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
     }
-    if (rc != 0 || listen(fd, 16) != 0) { err = "port " + std::to_string(port) + ": " + strerror(errno); close(fd); return false; }
+    if (rc != 0 || sock::listen(fd, 16) != 0) {
+        err = "port " + std::to_string(port) + " is in use";
+#ifndef _WIN32
+        if (errno != EADDRINUSE) err = "port " + std::to_string(port) + ": " + strerror(errno);
+#endif
+        sock::close(fd);
+        return false;
+    }
     listenFd = fd;
     quit = false;
     th = std::thread([this] {
         while (!quit) {
             pollfd p = {listenFd, POLLIN, 0};
-            if (::poll(&p, 1, 250) <= 0) continue;
+            if (sock::poll(&p, 1, 250) <= 0) continue;
             sockaddr_storage peer{};
             socklen_t pl = sizeof peer;
-            int c = accept(listenFd, reinterpret_cast<sockaddr*>(&peer), &pl);
+#ifdef _WIN32
+            SOCKET cs = ::accept(SOCKET(listenFd), reinterpret_cast<sockaddr*>(&peer), &pl);
+            int c = cs == INVALID_SOCKET ? -1 : int(cs);
+#else
+            int c = ::accept(listenFd, reinterpret_cast<sockaddr*>(&peer), &pl);
+#endif
             if (c < 0) continue;
             char name[INET6_ADDRSTRLEN] = "";
             if (peer.ss_family == AF_INET6) inet_ntop(AF_INET6, &reinterpret_cast<sockaddr_in6*>(&peer)->sin6_addr, name, sizeof name);
@@ -95,15 +104,15 @@ bool HttpServer::start(int port, Handler h, std::string& err) {
 void HttpServer::stop() {
     quit = true;
     if (th.joinable()) th.join();
-    if (listenFd >= 0) close(listenFd);
+    if (listenFd >= 0) sock::close(listenFd);
     listenFd = -1;
 }
 
 static bool readSome(int fd, std::string& buf) {
     pollfd p = {fd, POLLIN, 0};
-    if (::poll(&p, 1, 15000) <= 0) return false;
+    if (sock::poll(&p, 1, 15000) <= 0) return false;
     char b[65536];
-    long n = recv(fd, b, sizeof b, 0);
+    long n = sock::recv(fd, b, sizeof b);
     if (n <= 0) return false;
     buf.append(b, size_t(n));
     return true;
@@ -122,7 +131,7 @@ void HttpServer::serve(int fd, std::string peer) {
     for (int requests = 0; requests < 100; requests++) {
         size_t end;
         while ((end = buf.find("\r\n\r\n")) == std::string::npos) {
-            if (buf.size() > 65536 || !readSome(fd, buf)) { close(fd); return; }
+            if (buf.size() > 65536 || !readSome(fd, buf)) { sock::close(fd); return; }
         }
         HttpRequest rq;
         rq.peer = peer;
@@ -131,7 +140,7 @@ void HttpServer::serve(int fd, std::string peer) {
         size_t le = head.find("\r\n");
         std::string first = head.substr(0, le);
         size_t s1 = first.find(' '), s2 = first.rfind(' ');
-        if (s1 == std::string::npos || s2 == s1) { close(fd); return; }
+        if (s1 == std::string::npos || s2 == s1) { sock::close(fd); return; }
         rq.method = first.substr(0, s1);
         std::string target = first.substr(s1 + 1, s2 - s1 - 1);
         size_t q = target.find('?');
@@ -155,7 +164,7 @@ void HttpServer::serve(int fd, std::string peer) {
         HttpResponse rs;
         if (len > MAX_BODY) { rs.status = 413; rs.body = "{\"error\":\"too big\"}"; }
         else {
-            while (buf.size() < len) if (!readSome(fd, buf)) { close(fd); return; }
+            while (buf.size() < len) if (!readSome(fd, buf)) { sock::close(fd); return; }
             rq.body = buf.substr(0, len);
             buf.erase(0, len);
             try { handler(rq, rs); } catch (...) { rs.status = 500; rs.body = "{\"error\":\"internal\"}"; }
@@ -169,11 +178,11 @@ void HttpServer::serve(int fd, std::string peer) {
         out += rs.body;
         size_t sent = 0;
         while (sent < out.size()) {
-            long n = send(fd, out.data() + sent, out.size() - sent, MSG_NOSIGNAL);
-            if (n <= 0) { close(fd); return; }
+            long n = sock::send(fd, out.data() + sent, out.size() - sent);
+            if (n <= 0) { sock::close(fd); return; }
             sent += size_t(n);
         }
         if (!keep) break;
     }
-    close(fd);
+    sock::close(fd);
 }

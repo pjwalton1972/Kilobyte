@@ -14,9 +14,9 @@
 //   &FC11  write: row (0-15), and back to the row's first byte
 //   &FC12  read/write: the next byte of the row (64 to a row; the first is
 //          the framing byte &27, then the packet's 42)
-//   &FC13  read or write: clears INT, DOR and FSYNC
+//   &FC13  read or write: clears INT, DOR and FIELD_SYNC
 //
-// Status: bits 0-3 the adapter's links, 4 FSYNC (a field has begun), 5 DEW
+// Status: bits 0-3 the adapter's links, 4 FIELD_SYNC (a field has begun), 5 DEW
 // (teletext lines now), 6 DOR (the last field's data wasn't read in time),
 // 7 INT (the field's packets are in).
 //
@@ -66,7 +66,7 @@ public:
     size_t load(const uint8_t* p, size_t n);   // bytes taken, 0 if too short
 
 private:
-    enum State : uint8_t { FIELD, FSYNC, DEW };
+    enum State : uint8_t { FIELD, FIELD_SYNC, DEW };
     uint8_t status = 0x0F, control = 0;
     bool ints = false, enable = false;
     uint8_t channel = 0, row = 0, col = 0;

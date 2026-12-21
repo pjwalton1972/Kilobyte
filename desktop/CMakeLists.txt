@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Kilobyte for desktop computers: macOS, Windows and Linux; and iPad and iPhone.
+# Kilobyte for desktop computers: macOS, Windows and Linux; and iPad and iPhone;
+# and the Nintendo Switch (homebrew, with devkitPro's tools).
 #   cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 #   cmake -S desktop -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS   (then xcodebuild)
+#   $DEVKITPRO/portlibs/switch/bin/aarch64-none-elf-cmake -S desktop -B build-switch -DCMAKE_BUILD_TYPE=Release
 # -DKILOBYTE_DEV_ROMS=ON also bundles app/src/personal/assets/roms (developer
 # builds only).
 cmake_minimum_required(VERSION 3.22)
@@ -65,7 +67,14 @@ set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.22 GIT_SHALLOW TRUE)
+if(NINTENDO_SWITCH)
+    # devkitPro's SDL 3.4 for the Switch, with what it gets wrong put right:
+    # touches, the screen's size in and out of the dock, the system keyboard
+    FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/devkitPro/SDL.git GIT_TAG c329016c0e338ab4397ad930f83330c9fe058348
+        PATCH_COMMAND git checkout -q -- . COMMAND git apply ${CMAKE_CURRENT_SOURCE_DIR}/switch/sdl-switch.patch)
+else()
+    FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.22 GIT_SHALLOW TRUE)
+endif()
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.93.1 GIT_SHALLOW TRUE)
 # stb_image: the JPEG and PNG covers in the games library
 FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE)
@@ -153,7 +162,7 @@ else()
     set(APP_ICON ${PRODUCT_MAC_ICON})
 endif()
 add_executable(Kilobyte MACOSX_BUNDLE
-    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/ttxservices.cpp src/platform.cpp src/boxart.cpp src/library.cpp
+    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/ttxservices.cpp src/platform.cpp src/platform_switch.cpp src/filebrowser.cpp src/boxart.cpp src/library.cpp
     ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${INCLUDED_DISCS} ${LICENCE_FILES} ${FONT_FILES} ${APP_ICON})
 target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${stb_SOURCE_DIR})
 target_link_libraries(Kilobyte PRIVATE Threads::Threads)
@@ -245,27 +254,45 @@ elseif(APPLE)
         MACOSX_BUNDLE_COPYRIGHT "(c) 2026 Pete Walton. GNU GPL v3 or later."
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist.in)
 else()
-    # beside the program: roms/ and licenses/
+    # beside the program: roms/ and licenses/ (on the Switch, in the .nro's own file system)
+    set(DATA_DIR $<TARGET_FILE_DIR:Kilobyte>)
+    if(NINTENDO_SWITCH)
+        set(DATA_DIR ${CMAKE_BINARY_DIR}/romfs)
+        file(MAKE_DIRECTORY ${DATA_DIR})
+        list(APPEND LICENCE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/switch/switch-libraries.txt)
+    endif()
     add_custom_command(TARGET Kilobyte POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Kilobyte>/roms $<TARGET_FILE_DIR:Kilobyte>/licenses $<TARGET_FILE_DIR:Kilobyte>/fonts
-        COMMAND ${CMAKE_COMMAND} -E copy ${FONT_FILES} $<TARGET_FILE_DIR:Kilobyte>/fonts)
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${DATA_DIR}/roms ${DATA_DIR}/licenses ${DATA_DIR}/fonts
+        COMMAND ${CMAKE_COMMAND} -E copy ${FONT_FILES} ${DATA_DIR}/fonts)
     # (either list can be empty: RetroBeeb without the BBC's ROMs, say)
     if(ROM_FILES)
         add_custom_command(TARGET Kilobyte POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy ${ROM_FILES} $<TARGET_FILE_DIR:Kilobyte>/roms)
+            COMMAND ${CMAKE_COMMAND} -E copy ${ROM_FILES} ${DATA_DIR}/roms)
     endif()
     if(LICENCE_FILES)
         add_custom_command(TARGET Kilobyte POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy ${LICENCE_FILES} $<TARGET_FILE_DIR:Kilobyte>/licenses)
+            COMMAND ${CMAKE_COMMAND} -E copy ${LICENCE_FILES} ${DATA_DIR}/licenses)
     endif()
     if(DISK_FILES)
         add_custom_command(TARGET Kilobyte POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Kilobyte>/disks
-            COMMAND ${CMAKE_COMMAND} -E copy ${DISK_FILES} $<TARGET_FILE_DIR:Kilobyte>/disks)
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${DATA_DIR}/disks
+            COMMAND ${CMAKE_COMMAND} -E copy ${DISK_FILES} ${DATA_DIR}/disks)
     endif()
     if(INCLUDED_DISCS)
         add_custom_command(TARGET Kilobyte POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Kilobyte>/discs
-            COMMAND ${CMAKE_COMMAND} -E copy ${INCLUDED_DISCS} $<TARGET_FILE_DIR:Kilobyte>/discs)
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${DATA_DIR}/discs
+            COMMAND ${CMAKE_COMMAND} -E copy ${INCLUDED_DISCS} ${DATA_DIR}/discs)
+    endif()
+    if(NINTENDO_SWITCH)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(NXCURL REQUIRED libcurl)
+        target_compile_definitions(Kilobyte PRIVATE IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)     # (no programs to start)
+        target_include_directories(Kilobyte PRIVATE ${NXCURL_INCLUDE_DIRS})
+        target_link_libraries(Kilobyte PRIVATE ${NXCURL_LINK_LIBRARIES} ZLIB::ZLIB)
+        string(TIMESTAMP BUILT "%s" UTC)          # (a clock behind this is wrong)
+        target_compile_definitions(Kilobyte PRIVATE KB_BUILT=${BUILT})
+        nx_generate_nacp(OUTPUT ${PRODUCT_NAME}.nacp NAME "${PRODUCT_NAME}" AUTHOR "Pete Walton" VERSION "${KILOBYTE_VERSION}")
+        nx_create_nro(Kilobyte OUTPUT ${PRODUCT_NAME}.nro ICON ${CMAKE_CURRENT_SOURCE_DIR}/switch/${PRODUCT_LOWER}.jpg
+            NACP ${PRODUCT_NAME}.nacp ROMFS ${DATA_DIR})
     endif()
 endif()

@@ -282,11 +282,7 @@ struct Rtc146818 {
         g.tm_hour = h; g.tm_mday = unbcd(ram[7]); g.tm_mon = unbcd(ram[8]) - 1;
         int century = unbcd(ram[0x32]); if (century < 19) century = 20;
         g.tm_year = (century - 19) * 100 + unbcd(ram[9]);
-#ifdef _WIN32
-        seconds = int64_t(_mkgmtime(&g));
-#else
-        seconds = int64_t(timegm(&g));
-#endif
+        seconds = int64_t(utcSeconds(g));
     }
     // Advance by dt seconds; returns true if the IRQ line rises.
     bool advance(double dt) {

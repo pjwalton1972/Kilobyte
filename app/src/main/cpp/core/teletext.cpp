@@ -256,11 +256,11 @@ void TeletextAdapter::tick(int cycles) {
     while (timer <= 0) {
         switch (state) {
             case FIELD:
-                state = FSYNC;
+                state = FIELD_SYNC;
                 if (teletext::tuned(channel)) status |= 0x10;
                 timer += even ? 580 : 640;
                 break;
-            case FSYNC: {
+            case FIELD_SYNC: {
                 state = DEW;
                 if (teletext::tuned(channel)) status = uint8_t((status & ~0x40) | ((status & 0x80) >> 1));   // INT still set: overrun
                 timer += 17 * 128;

@@ -117,6 +117,7 @@ int main(int argc, char** argv) {
             for (int q = 0; q < Bbc::W * Bbc::H; q++) { uint8_t b[3] = {uint8_t(px[q] >> 16), uint8_t(px[q] >> 8), uint8_t(px[q])}; fwrite(b, 1, 3, f); }
             fclose(f);
         }
+        else if (cmd == "printout") { printf("%s\n", m.printer.text().c_str()); }
         else if (cmd == "status") {
             const uint8_t* c = m.crtcForTest();
             printf("pc=%04X ula=%02X crtc=", m.pcForTest(), m.ulaForTest()); for (int q = 0; q < 16; q++) printf("%02X ", c[q]);

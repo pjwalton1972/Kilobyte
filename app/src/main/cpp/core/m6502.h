@@ -68,6 +68,12 @@ private:
     inline uint8_t pop() { S++; return rd(0x100 | S); }
     inline void setNZ(uint8_t v) { P = (P & ~(FN | FZ)) | (v & FN) | (v ? 0 : FZ); }
 
+    // The cycle that carries into the high byte. The NMOS 6502 reads from the
+    // address as it stands (the wrong page if it crosses one: a device there
+    // sees the access, and a slow one stretches it); the CMOS ones read the
+    // instruction's last byte again.
+    void fixUp(uint16_t wrong, uint16_t right) { rd(cmos && wrong != right ? uint16_t(PC - 1) : wrong); }
+
     // Addressing: each returns the effective address after the cycles that
     // precede the data access. `wrMode` forces the dummy read of indexed
     // modes (writes and read-modify-write never shortcut a page crossing).
@@ -78,7 +84,7 @@ private:
         uint16_t lo = fetch(), hi = fetch() << 8;
         uint16_t a = (hi | lo) + i;
         uint16_t wrong = hi | ((lo + i) & 0xFF);
-        if (wrMode || wrong != a) rd(wrong);
+        if (wrMode || wrong != a) fixUp(wrong, a);
         return a;
     }
     uint16_t indx() {
@@ -91,7 +97,7 @@ private:
         uint16_t lo = rd(z), hi = rd(uint8_t(z + 1)) << 8;
         uint16_t a = (hi | lo) + Y;
         uint16_t wrong = hi | ((lo + Y) & 0xFF);
-        if (wrMode || wrong != a) rd(wrong);
+        if (wrMode || wrong != a) fixUp(wrong, a);
         return a;
     }
     // The unstable "SH?" stores: the high byte written is ANDed with H+1, and

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // Virtual LAN and router (see netstack.h).
+#include "background.h"
 #include "netstack.h"
 #include "sockets.h"
 #include <algorithm>
@@ -299,7 +300,7 @@ void NetStack::dns(uint32_t, uint16_t sport, const uint8_t* p, size_t n) {
     if (qtype != 1 || name.empty()) { d->done = true; }
     else {
         sock::init();
-        std::thread([d, name]() {
+        background::run([d, name]() {
             addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
             addrinfo* res = nullptr;
             if (getaddrinfo(name.c_str(), nullptr, &hints, &res) == 0) {
@@ -308,7 +309,7 @@ void NetStack::dns(uint32_t, uint16_t sport, const uint8_t* p, size_t n) {
                 freeaddrinfo(res);
             } else d->failed = true;
             d->done = true;
-        }).detach();
+        });
     }
     dnss.push_back(d);
 }

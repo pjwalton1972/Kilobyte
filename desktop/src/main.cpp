@@ -4,9 +4,11 @@
 // app, in an SDL3 window with a Dear ImGui menu bar.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include "core/background.h"
 #include "platform.h"
 #include "library.h"
 #include "imgui.h"
+#include "filebrowser.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_internal.h"
 #include "imgui_impl_sdlrenderer3.h"
@@ -111,7 +113,7 @@ bool writeFileAtomic(const std::string& path, const Bytes& data) {
         f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
         if (!f) return false;
     }
-    if (!SDL_RenamePath(tmp.c_str(), path.c_str())) { SDL_RemovePath(tmp.c_str()); return false; }
+    if (!kbReplaceFile(tmp, path)) { SDL_RemovePath(tmp.c_str()); return false; }
     return true;
 }
 
@@ -420,6 +422,26 @@ private:
     void drawSheet();
     bool sheetGesture(const SDL_Event& e);   // true: the event was the swipe, not for the game
     void openSheet(bool open);
+    // Played with a controller alone (kbPadUi): + opens the panel, - the
+    // keyboard. While the panel or a window is up the controller works that,
+    // and while the keyboard has it the d-pad moves over the keys.
+    bool padInUi = false;                    // the controller has the panel or a window (last frame)
+    bool kbPad = false;                      // ...or the on-screen keyboard
+    int kbCursor = -1, kbPadHeld = -1;       // the key the d-pad is on; the button holding a key down
+    float kbCursorX = 0;                     // where it is across the keyboard, for up and down
+    uint64_t kbMoveAt = 0;
+    int kbMoveDir = -1;
+    std::vector<std::pair<int, int>> kbPadPresses;    // {button, Android key (-1: the one under the cursor)}
+    bool sheetLand = false;                  // put the d-pad on the panel's first row
+    std::string sheetLandOn;                 // ...or on this one
+    float uiScale = 1;
+    void setUiScale(float k);
+    // (720 lines in the hand, 1080 in the dock)
+    float screenScale() { int w = 0, h = 0; SDL_GetWindowSize(win, &w, &h); return h >= 1000 ? 2.4f : 1.6f; }
+    bool windowOpen();
+    void closeWindows();
+    void padNavigate();
+    bool padEvent(const SDL_GamepadButtonEvent& e);   // true: it was for the panel, a window or the keyboard
     bool sheetOpen = false, sheetWasPaused = false, sheetShown = false;
     int sheetTab = 0;
     std::vector<std::string> sheetPath;      // the submenus opened, by label
@@ -623,7 +645,7 @@ void App::ttxRefresh() {
     if (want.empty()) return;
     ttxBusy = true;
     std::string root = ttxRoot();
-    std::thread([this, want, root] {
+    background::run([this, want, root] {
         std::vector<std::string> changed, failed;
         for (auto* t : want) {
             bool ch = false;
@@ -645,7 +667,7 @@ void App::ttxRefresh() {
                 toast(m);
             }
         });
-    }).detach();
+    });
 }
 
 void App::switchTo(const GenProfile* p, int mdl) {
@@ -764,7 +786,7 @@ void App::printoutAction(int what) {
     if (what == 2) { std::string t = m->printer.text(); data.assign(t.begin(), t.end()); }
     else data = m->printer.pdf();
     if (!writeFileAtomic(path, data)) { toast("Couldn't save the printout"); return; }
-    if (what == 0) kbPrintPdf(path, name);
+    if (what == 0 && !kbPadUi()) kbPrintPdf(path, name);
     else toast("Saved " + baseName(path) + " in Printouts");
 }
 
@@ -1037,7 +1059,7 @@ void App::installIncludedDiscs() {
 
 std::string App::documentsDir(const std::string& sub) {
     const char* d = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
-#ifdef KB_IOS
+#if defined(KB_IOS) || defined(KB_SWITCH)
     std::string dir = std::string(d ? d : prefDir.c_str()) + sub + "/";
 #else
     std::string dir = std::string(d ? d : prefDir.c_str()) + APP_NAME "/" + sub + "/";
@@ -1583,7 +1605,11 @@ void App::keyEvent(const SDL_KeyboardEvent& k, bool down) {
     held[k.scancode] = codes;
 }
 
+#ifdef KB_SWITCH
+const char* const PAD_NAMES[12] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "Left Stick (Click)", "Right Stick (Click)", "+", "-"};
+#else
 const char* const PAD_NAMES[12] = {"A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3 (Stick Click)", "R3 (Stick Click)", "Start", "Select"};
+#endif
 const char* const FIXED_ACTIONS[][2] = {
     {"fire", "Joystick Fire"}, {"menu", "Pause"}, {"save", "Save State"}, {"load", "Load State"}, {"ff", "Fast Forward (Hold)"},
     {"mouseL", "Mouse Left Button"}, {"mouseR", "Mouse Right Button"}, {"mouseM", "Mouse Middle Button"},
@@ -1650,7 +1676,7 @@ void App::padButton(int b, bool down) {
 // machine's own port or the keys of the chosen joystick interface.
 void App::updateJoystick() {
     uint8_t bits = 0;
-    if (pad) {
+    if (pad && !padInUi && !kbPad) {
         const int dz = 12000;
         int x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
         if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > dz) bits |= JOY_RIGHT;
@@ -1732,13 +1758,20 @@ void App::handleEvent(const SDL_Event& e) {
         case SDL_EVENT_KEY_UP: keyEvent(e.key, false); break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+            if (kbPadUi() && padEvent(e.gbutton)) break;
+#ifdef KB_SWITCH
+            // Nintendo's A is on the right and its X at the top
+            static const int order[] = {SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST,
+#else
             static const int order[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+#endif
                 SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, -1, -1,
                 SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK};
             for (int b = 0; b < 12; b++) if (order[b] == e.gbutton.button) padButton(b, e.gbutton.down);
             break;
         }
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if (padInUi || kbPad) break;
             if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) padButton(6, e.gaxis.value > 16000);
             if (e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) padButton(7, e.gaxis.value > 16000);
             break;
@@ -2022,8 +2055,8 @@ std::vector<MenuNode> App::buildMenus() {
         if (!nd.empty()) file.push_back(N::sub("New Blank Disk", nd));
 #ifdef KB_RETROBEEB
         if (fam == "bbc") {
-#ifndef KB_IOS
-            file.push_back(greaseweazleMenu());   // no USB serial for it on an iPhone or iPad
+#if !defined(KB_IOS) && !defined(KB_SWITCH)
+            file.push_back(greaseweazleMenu());   // no USB serial for it on an iPhone, iPad or Switch
 #endif
             file.push_back(laserDiscMenu());
         }
@@ -2460,7 +2493,7 @@ std::vector<MenuNode> App::buildMenus() {
         view.push_back(N::sub(std::string("Monitor Colour (") + prof->familyName + ")", mons));
     }
     view.push_back(N::item("Show Border", [this, border] { settings.seti("border", !border); }, 0, border));
-    int osk = settings.geti("osk", 2);
+    int osk = settings.geti("osk", kbPadUi() ? 0 : 2);        // (with a controller: until - is pressed)
     std::vector<N> kb;
     kb.push_back(N::item("Automatic (when there's no keyboard)", [this] { kbRelease(); settings.seti("osk", 2); }, 0, osk == 2));
     kb.push_back(N::item("Always", [this] { settings.seti("osk", 1); }, 0, osk == 1));
@@ -2571,7 +2604,7 @@ bool App::shortcut(const SDL_KeyboardEvent& k) {
 void App::drawWindows() {
     if (showGames && prof) {
         ImGuiIO& io = ImGui::GetIO();
-        float top = insetT + ImGui::GetFrameHeight();
+        float top = insetT + (kbPadUi() ? 0 : ImGui::GetFrameHeight());
         library.area[0] = insetL; library.area[1] = top;
         library.area[2] = io.DisplaySize.x - insetL - insetR; library.area[3] = io.DisplaySize.y - top - insetB;
         library.draw(&showGames, prof->family, prof->familyName, prof->fileTypes);
@@ -2634,10 +2667,11 @@ void App::drawWindows() {
         std::string title = std::string("Controller Buttons (") + prof->familyName + ")###buttons";
         if (ImGui::Begin(title.c_str(), &showButtons, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextDisabled("The d-pad and left stick are the joystick. Each computer keeps its own buttons.");
+            if (kbPadUi()) ImGui::TextDisabled("+ is always the menu, and - the keyboard.");
             static std::vector<std::string> acts;
             if (ImGui::IsWindowAppearing() || acts.empty()) acts = allActions();
             if (ImGui::BeginTable("btns", 2, ImGuiTableFlags_SizingFixedFit)) {
-                for (int b = 0; b < 12; b++) {
+                for (int b = 0; b < (kbPadUi() ? 10 : 12); b++) {       // (+ and - are the menu and the keyboard)
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
                     ImGui::TextUnformatted(PAD_NAMES[b]);
@@ -2910,6 +2944,9 @@ void App::drawWindows() {
             ImGui::Text("%s", APP_SITE);
 #ifdef KB_RETROBEEB
             ImGui::Text("On iPhone and iPad: https://apps.apple.com/app/retrobeeb/id6848874536");
+#ifndef KB_IOS
+            ImGui::Text("On Android: https://play.google.com/store/apps/details?id=uk.retrobeeb");      // (Apple doesn't allow other shops' names in an app)
+#endif
 #endif
         }
         ImGui::End();
@@ -2935,7 +2972,7 @@ void App::drawWindows() {
 // ------------------------------------------------------------------ on-screen keyboard
 
 bool App::keyboardShown() {
-    int osk = settings.geti("osk", 2);
+    int osk = settings.geti("osk", kbPadUi() ? 0 : 2);
     return prof && (osk == 1 || (osk == 2 && !SDL_HasKeyboard()));
 }
 
@@ -3048,6 +3085,8 @@ void App::openSheet(bool open) {
         kbRelease(); releaseKeys();
         sheetWasPaused = paused; paused = true;
         sheetPath.clear();
+        sheetLand = true; sheetLandOn.clear();
+        kbPad = false;
     } else {
         paused = sheetWasPaused;
     }
@@ -3078,6 +3117,125 @@ bool App::sheetGesture(const SDL_Event& e) {
     default:
         return false;
     }
+}
+
+// ---- the whole app from a controller (the Switch, in its dock) ----
+
+// Sizes for the screen: text and buttons grow with it.
+void App::setUiScale(float k) {
+    uiScale = k;
+    ImGui::GetStyle() = ImGuiStyle();
+    applyLook(settings.geti("appLook", APP_FIRST_LOOK));
+    ImGui::GetStyle().ScaleAllSizes(k);
+    ImGui::GetStyle().FontScaleDpi = k;
+}
+
+// Is one of the app's windows (or a pop-up) up? The rows, panel and messages
+// that are part of the main screen have names starting ##.
+bool App::windowOpen() {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (filebrowser::isOpen() || !g.OpenPopupStack.empty()) return true;
+    for (ImGuiWindow* w : g.Windows)
+        if (w->Active && !w->ParentWindow && !(w->Flags & (ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_ChildWindow)) &&
+            std::strncmp(w->Name, "##", 2) != 0 && std::strncmp(w->Name, "Debug##", 7) != 0) return true;
+    return false;
+}
+
+void App::closeWindows() {
+    showRoms = showAbout = showLicences = showGames = showButtons = showCatalog = showType = showModemHelp = showAddEntry =
+        showTtx = showAun = showMdfsTerm = showEnetNew = false;
+}
+
+// + (Start) is the panel, - (Select) the keyboard; B goes back a step.
+bool App::padEvent(const SDL_GamepadButtonEvent& e) {
+#ifdef KB_SWITCH
+    const int A = SDL_GAMEPAD_BUTTON_EAST, B = SDL_GAMEPAD_BUTTON_SOUTH, X = SDL_GAMEPAD_BUTTON_NORTH, Y = SDL_GAMEPAD_BUTTON_WEST;
+#else
+    const int A = SDL_GAMEPAD_BUTTON_SOUTH, B = SDL_GAMEPAD_BUTTON_EAST, X = SDL_GAMEPAD_BUTTON_WEST, Y = SDL_GAMEPAD_BUTTON_NORTH;
+#endif
+    int b = e.button;
+    if (!e.down) {
+        if (kbPadHeld == b) kbPadHeld = -1;
+        return b == SDL_GAMEPAD_BUTTON_START || b == SDL_GAMEPAD_BUTTON_BACK;     // (the rest: let go of whatever it held)
+    }
+    bool window = windowOpen();
+    if (b == SDL_GAMEPAD_BUTTON_START) {
+        if (filebrowser::isOpen()) return true;
+        if (window) closeWindows(); else openSheet(!sheetOpen);
+        return true;
+    }
+    if (window) {
+        if (b == B) {
+            if (filebrowser::isOpen()) filebrowser::back();
+            else if (showGames && ImGui::GetCurrentContext()->OpenPopupStack.empty() && library.back()) {}
+            else if (ImGui::GetCurrentContext()->OpenPopupStack.empty()) closeWindows();     // (a pop-up closes itself)
+        }
+        return true;
+    }
+    if (sheetOpen) {
+        sheetDrag = 0;
+        if (b == B) {
+            if (sheetPath.empty()) openSheet(false);
+            else { sheetLandOn = sheetPath.back(); sheetPath.pop_back(); sheetLand = true; }
+        } else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+            sheetTab = std::max(0, sheetTab + (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : 1));      // (kept in range as it's drawn)
+            sheetPath.clear();
+            sheetLand = true; sheetLandOn.clear();
+        }
+        return true;
+    }
+    if (b == SDL_GAMEPAD_BUTTON_BACK) {
+        if (kbPad) { kbPad = false; kbRelease(); settings.seti("osk", 0); }
+        else {
+            for (int i = 0; i < 12; i++) if (padHeld[i]) padButton(i, false);
+            if (machineMouse()) settings.seti("trackpad_" + std::string(prof->family), 0);
+            settings.seti("osk", 1);
+            kbPad = true;
+            kbPadPresses.clear(); kbPadHeld = -1; kbMoveDir = -1;
+        }
+        return true;
+    }
+    if (kbPad) {
+        const int AKEY_ENTER = 66, AKEY_DEL = 67, AKEY_SPACE = 62, AKEY_SHIFT = 59;
+        if (b == A) kbPadPresses.push_back({b, -1});
+        else if (b == B) { kbPad = false; kbRelease(); }           // the keyboard stays, the controller is the joystick again
+        else if (b == X) kbPadPresses.push_back({b, AKEY_DEL});
+        else if (b == Y) kbPadPresses.push_back({b, AKEY_SPACE});
+        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) kbPadPresses.push_back({b, AKEY_ENTER});
+        else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) kbPadPresses.push_back({b, AKEY_SHIFT});
+        return true;
+    }
+    return false;
+}
+
+// Before each frame: the controller to ImGui's own navigation while the panel
+// or a window is up, and to nothing of ImGui's while a game has it.
+void App::padNavigate() {
+    ImGuiIO& io = ImGui::GetIO();
+    bool ui = sheetOpen || windowOpen();
+    if (ui != padInUi) {
+        padInUi = ui;
+        if (ui) ImGui::SetNavCursorVisible(true);
+        if (ui) for (int i = 0; i < 12; i++) if (padHeld[i]) padButton(i, false);
+        if (ui) io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad; else io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+    }
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    auto button = [&](int b) { return ui && pad && SDL_GetGamepadButton(pad, SDL_GamepadButton(b)); };
+    auto axis = [&](int a) { return ui && pad ? float(SDL_GetGamepadAxis(pad, SDL_GamepadAxis(a))) / 32767.0f : 0.0f; };
+#ifdef KB_SWITCH
+    const int A = SDL_GAMEPAD_BUTTON_EAST, B = SDL_GAMEPAD_BUTTON_SOUTH;
+#else
+    const int A = SDL_GAMEPAD_BUTTON_SOUTH, B = SDL_GAMEPAD_BUTTON_EAST;
+#endif
+    float x = axis(SDL_GAMEPAD_AXIS_LEFTX), y = axis(SDL_GAMEPAD_AXIS_LEFTY), ry = axis(SDL_GAMEPAD_AXIS_RIGHTY);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceDown, button(A));          // choose
+    io.AddKeyEvent(ImGuiKey_GamepadFaceRight, button(B));         // back
+    io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -0.5f);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadRight, button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > 0.5f);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadUp, button(SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -0.5f);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadDown, button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > 0.5f);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, ry < -0.2f, std::max(0.0f, -ry));       // the right stick scrolls
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, ry > 0.2f, std::max(0.0f, ry));
 }
 
 void App::drawSwitchRow() {
@@ -3121,6 +3279,7 @@ void App::drawSwitchRow() {
         if (charging) info += " charging";
         else if (mins > 0) info += "  " + std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " min";
     }
+    if (kbPad) info += std::string(info.empty() ? "" : "    ") + "A: press   B: done   X: DELETE   Y: SPACE   R: RETURN   L: SHIFT";
     if (m && m->tapeLoaded() && m->tapePlaying()) info += info.empty() ? "Tape playing" : "   Tape playing";
     // the switch: the keyboards this computer has, and the trackpad
     struct C { const char* label; int id; };
@@ -3223,6 +3382,7 @@ void App::drawSheet() {
     ImGui::Begin("##sheet", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     if (appearing) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    if (kbPadUi() && appearing) ImGui::SetWindowFocus();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(ImVec2(x, 0), ImVec2(x + sw, H), paper, fs * 1.2f, ImDrawFlags_RoundCornersLeft);
     float innerW = sw - insetR - fs * 2.2f;
@@ -3245,6 +3405,7 @@ void App::drawSheet() {
         std::vector<MenuNode> app;
         app.push_back(MenuNode::item("About " APP_NAME, [this] { showAbout = true; }));
         app.push_back(MenuNode::item("Open-source licences", [this] { openLicences(); }));
+        if (kbPadUi()) app.push_back(MenuNode::item("Quit " APP_NAME, [this] { quit = true; }));
         auto help = std::find_if(tabs.begin(), tabs.end(), [](const MenuNode& n) { return n.label == "Help"; });
         if (help != tabs.end()) { help->children.push_back(MenuNode::sep()); for (auto& a : app) help->children.push_back(a); }
         else tabs.push_back(MenuNode::sub("About", app));
@@ -3256,7 +3417,7 @@ void App::drawSheet() {
     if (io.MouseDown[0]) sheetDrag += std::fabs(io.MouseDelta.x) + std::fabs(io.MouseDelta.y);
     ImGui::Dummy(ImVec2(0, fs * 0.3f));
     float tabH = fs * 2.4f;
-    ImGui::BeginChild("##tabs", ImVec2(innerW, tabH + fs * 0.2f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::BeginChild("##tabs", ImVec2(innerW, tabH + fs * 0.2f), kbPadUi() ? ImGuiChildFlags_NavFlattened : ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, fs * 0.4f);
     for (int i = 0; i < int(tabs.size()); i++) {
         if (i) ImGui::SameLine(0, fs * 0.4f);
@@ -3267,6 +3428,8 @@ void App::drawSheet() {
         ImGui::PushStyleColor(ImGuiCol_Text, tabInk);
         ImGui::PushID(i);
         if (ImGui::Button(tabs[size_t(i)].label.c_str(), ImVec2(0, tabH)) && sheetDrag < fs) { sheetTab = i; sheetPath.clear(); }
+        if (on && kbPadUi() && ImGui::IsWindowAppearing()) ImGui::SetScrollHereX();
+        if (on && sheetLand) ImGui::SetScrollHereX();
         ImGui::PopID();
         ImGui::PopStyleColor(4);
     }
@@ -3283,11 +3446,12 @@ void App::drawSheet() {
         list = &it->children;
         where = it->label;
     }
-    ImGui::BeginChild("##rows", ImVec2(innerW, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##rows", ImVec2(innerW, 0), kbPadUi() ? ImGuiChildFlags_NavFlattened : ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     float rowH = fs * 2.6f;
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, fs * 0.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0, 0.5f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(fs * 0.9f, 0));
+    bool anyRow = std::any_of(list->begin(), list->end(), [](const MenuNode& n) { return !n.separator && n.enabled; });
     auto row = [&](const std::string& label, bool enabled, int mark) {
         // mark: 0 none, 1 a tick, 2 opens a submenu
         ImGui::PushStyleColor(ImGuiCol_Button, rowBg);
@@ -3296,6 +3460,12 @@ void App::drawSheet() {
         ImGui::PushStyleColor(ImGuiCol_Text, enabled ? ink : dim);
         ImGui::BeginDisabled(!enabled);
         bool hit = ImGui::Button(label.c_str(), ImVec2(innerW, rowH)) && sheetDrag < fs;
+        if (sheetLand && enabled && kbPadUi() && (sheetLandOn.empty() ? (label.rfind("< ", 0) != 0 || !anyRow) : label == sheetLandOn)) {
+            ImGui::FocusItem();
+            ImGui::SetNavCursorVisible(true);
+            ImGui::SetScrollHereY(0.5f);
+            sheetLand = false;
+        }
         ImGui::EndDisabled();
         ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
         float mx = b.x - fs * 1.4f, my = (a.y + b.y) / 2;
@@ -3306,21 +3476,23 @@ void App::drawSheet() {
         return hit;
     };
     if (!sheetPath.empty()) {
-        if (row("< " + where, true, 0)) sheetPath.pop_back();
+        if (row("< " + where, true, 0)) { sheetLandOn = sheetPath.back(); sheetPath.pop_back(); sheetLand = true; }
         ImGui::Dummy(ImVec2(0, fs * 0.2f));
     }
     int id = 0;
     for (const MenuNode& n : *list) {
         ImGui::PushID(id++);
         if (n.separator) ImGui::Dummy(ImVec2(0, fs * 0.5f));
-        else if (!n.children.empty()) { if (row(n.label, n.enabled, 2)) sheetPath.push_back(n.label); }
+        else if (!n.children.empty()) { if (row(n.label, n.enabled, 2)) { sheetPath.push_back(n.label); sheetLand = true; sheetLandOn.clear(); } }
         else if (row(n.label, n.enabled, n.checked ? 1 : 0) && n.action) {
             n.action();
             // what opens a window of its own (a file to choose, a dialog) closes the panel
             if (!n.label.empty() && (n.label.back() == '.' || n.label.find("\xe2\x80\xa6") != std::string::npos)) openSheet(false);
+            else if (kbPadUi() && (showAbout || showLicences || showRoms || showButtons || showCatalog || showType)) openSheet(false);
         }
         ImGui::PopID();
     }
+    if (sheetLand && !sheetLandOn.empty()) sheetLandOn.clear();     // (that row has gone: the first, next frame)
     ImGui::PopStyleVar(3);
     // a finger drags the list
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0, fs * 0.4f)) ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
@@ -3392,9 +3564,10 @@ void App::drawKeyboard(float top) {
         drawTrackpad(io.DisplaySize.y - h, h - insetB);
         return;
     }
-    if (!keyboardShown()) { if (kbPressed >= 0 || !kbLatched.empty()) kbRelease(); return; }
+    if (!keyboardShown()) { kbPad = false; if (kbPressed >= 0 || !kbLatched.empty()) kbRelease(); return; }
     const GenLayout* l = keyboardLayout();
     if (!l || !m) return;
+    SDL_Gamepad* pad_ = pad;
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     float W = io.DisplaySize.x - insetL - insetR;
@@ -3407,7 +3580,7 @@ void App::drawKeyboard(float top) {
     for (int r = 0; r < l->rows && l->rowHeights[r] > 0; r++) rowH[size_t(r)] = l->rowHeights[r];
     float rowsTotal = 0;
     for (float h : rowH) rowsTotal += h;
-    float pad = 6, brandH = 18;
+    float pad = 6, brandH = kbPadUi() ? ImGui::GetFontSize() * 1.1f : 18;
     float unit = (W - 2 * pad) / maxTotal;
     float keyH = std::min(unit * 0.95f, (io.DisplaySize.y * 0.42f - brandH - 2 * pad) / rowsTotal);
     kbHeight = rowsTotal * keyH + brandH + 2 * pad + insetB;
@@ -3462,16 +3635,79 @@ void App::drawKeyboard(float top) {
         }
     }
 
+    // the controller on the keys: the d-pad (or left stick) moves, A presses,
+    // and the other buttons are the keys most often wanted
+    int pressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left) ? hover : -1;
+    if (kbPad && !placed.empty()) {
+        if (kbCursor < 0 || kbCursor >= int(placed.size())) {      // start in the middle
+            float best = 1e9f;
+            for (size_t i = 0; i < placed.size(); i++) {
+                float d = std::fabs((placed[i].a.x + placed[i].b.x) / 2 - io.DisplaySize.x / 2) + std::fabs((placed[i].a.y + placed[i].b.y) / 2 - (y0 + io.DisplaySize.y) / 2);
+                if (d < best) { best = d; kbCursor = int(i); }
+            }
+            kbCursorX = (placed[size_t(kbCursor)].a.x + placed[size_t(kbCursor)].b.x) / 2;
+        }
+        int dir = -1;      // 0 left, 1 right, 2 up, 3 down
+        if (pad_) {
+            const int dz = 16000;
+            int sx = SDL_GetGamepadAxis(pad_, SDL_GAMEPAD_AXIS_LEFTX), sy = SDL_GetGamepadAxis(pad_, SDL_GAMEPAD_AXIS_LEFTY);
+            bool sideways = std::abs(sx) > std::abs(sy);
+            if (SDL_GetGamepadButton(pad_, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || (sideways && sx < -dz)) dir = 0;
+            else if (SDL_GetGamepadButton(pad_, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || (sideways && sx > dz)) dir = 1;
+            else if (SDL_GetGamepadButton(pad_, SDL_GAMEPAD_BUTTON_DPAD_UP) || (!sideways && sy < -dz)) dir = 2;
+            else if (SDL_GetGamepadButton(pad_, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || (!sideways && sy > dz)) dir = 3;
+        }
+        uint64_t now = SDL_GetTicks();
+        bool step = dir >= 0 && (dir != kbMoveDir || now >= kbMoveAt);
+        if (step) kbMoveAt = now + (dir != kbMoveDir ? 320 : 90);
+        kbMoveDir = dir;
+        if (step) {
+            const Placed& at = placed[size_t(kbCursor)];
+            int to = -1;
+            if (dir < 2) {       // along the row, and round to its other end
+                int first = kbCursor, lastOne = kbCursor;
+                while (first > 0 && placed[size_t(first) - 1].k->row == at.k->row) first--;
+                while (lastOne + 1 < int(placed.size()) && placed[size_t(lastOne) + 1].k->row == at.k->row) lastOne++;
+                to = dir == 0 ? (kbCursor > first ? kbCursor - 1 : lastOne) : (kbCursor < lastOne ? kbCursor + 1 : first);
+                kbCursorX = (placed[size_t(to)].a.x + placed[size_t(to)].b.x) / 2;
+            } else {             // the next row with keys, to the one nearest above or below
+                int row = -1;
+                for (auto& q : placed) {
+                    if (dir == 2 && q.k->row < at.k->row && q.k->row > row) row = q.k->row;
+                    if (dir == 3 && q.k->row > at.k->row && (row < 0 || q.k->row < row)) row = q.k->row;
+                }
+                float best = 1e9f;
+                for (size_t i = 0; row >= 0 && i < placed.size(); i++) {
+                    if (placed[i].k->row != row) continue;
+                    float d = std::max({placed[i].a.x - kbCursorX, 0.0f, kbCursorX - placed[i].b.x});
+                    if (d < best) { best = d; to = int(i); }
+                }
+            }
+            if (to >= 0) kbCursor = to;
+        }
+        if (!kbPadPresses.empty()) {
+            auto [button, key] = kbPadPresses.front();
+            kbPadPresses.erase(kbPadPresses.begin());
+            int at = kbCursor;
+            if (key >= 0) {
+                at = -1;
+                if (const GenKey* g = findKey(prof, model, key); g && g->count)
+                    for (size_t i = 0; i < placed.size() && at < 0; i++) if (placed[i].k->code == g->codes[g->count - 1]) at = int(i);
+            }
+            if (at >= 0) { pressed = at; kbPadHeld = placed[size_t(at)].k->modifier ? -1 : button; }
+        }
+    }
+
     // press and release
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hover >= 0) {
-        const GenKeyDef* k = placed[size_t(hover)].k;
+    if (pressed >= 0) {
+        const GenKeyDef* k = placed[size_t(pressed)].k;
         if (k->modifier) {
             if (!kbLatched.count(k->code)) { kbLatched.insert(k->code); netsvc::setKey(m, k->code, true); }
             else if (!kbLocked.count(k->code)) kbLocked.insert(k->code);
             else { kbLatched.erase(k->code); kbLocked.erase(k->code); netsvc::setKey(m, k->code, false); }
         } else {
             for (auto it = kbHeldCodes.rbegin(); it != kbHeldCodes.rend(); ++it) netsvc::setKey(m, *it, false);   // (one still held)
-            kbPressed = hover;
+            kbPressed = pressed;
             kbPressedAt = SDL_GetTicks();
             kbHeldCodes.clear();
             if (k->shift >= 0) kbHeldCodes.push_back(k->shift);
@@ -3481,7 +3717,7 @@ void App::drawKeyboard(float top) {
     }
     // (held at least a few frames: at the screen's edges iOS can hand over a touch together
     // with its lift, and a key down for a single frame can be missed by the computer)
-    if (kbPressed >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && SDL_GetTicks() - kbPressedAt >= 80) {
+    if (kbPressed >= 0 && kbPadHeld < 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && SDL_GetTicks() - kbPressedAt >= 80) {
         for (auto it = kbHeldCodes.rbegin(); it != kbHeldCodes.rend(); ++it) netsvc::setKey(m, *it, false);
         kbHeldCodes.clear();
         kbPressed = -1;
@@ -3493,7 +3729,7 @@ void App::drawKeyboard(float top) {
         }
     }
 
-    float fontSize = std::clamp(keyH * 0.30f, 9.0f, 22.0f);
+    float fontSize = std::clamp(keyH * 0.30f, 9.0f, kbPadUi() ? 33.0f : 22.0f);
     ImFont* font = ImGui::GetFont();
     for (size_t i = 0; i < placed.size(); i++) {
         const Placed& p = placed[i];
@@ -3523,6 +3759,11 @@ void App::drawKeyboard(float top) {
             ImVec2 ssz = font->CalcTextSizeA(ss, FLT_MAX, 0, k->symbol);
             dl->AddText(font, ss, ImVec2(p.b.x - ssz.x - 3, p.a.y + 2), argb(t.symbol), k->symbol);
         }
+    }
+    if (kbPad && kbCursor >= 0 && kbCursor < int(placed.size())) {
+        const Placed& p = placed[size_t(kbCursor)];
+        dl->AddRect(ImVec2(p.a.x - 3, p.a.y - 3), ImVec2(p.b.x + 3, p.b.y + 3), IM_COL32(0, 0, 0, 255), 6.0f, ImDrawFlags_None, 7.0f);
+        dl->AddRect(ImVec2(p.a.x - 3, p.a.y - 3), ImVec2(p.b.x + 3, p.b.y + 3), IM_COL32(255, 220, 40, 255), 6.0f, ImDrawFlags_None, 4.0f);
     }
 }
 
@@ -3761,15 +4002,29 @@ static bool fatal(const char* what) {
     std::string msg = std::string(what) + ": " + SDL_GetError();
     SDL_Log("%s", msg.c_str());
     fprintf(stderr, APP_NAME ": %s\n", msg.c_str());
+#ifdef KB_SWITCH
+    kbFatal(msg.c_str());
+    return false;
+#endif
     if (!SDL_getenv("KILOBYTE_TEST")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME " couldn't start", msg.c_str(), nullptr);
     return false;
 }
 
 bool App::init() {
+    kbSystemStart();
+#ifdef KB_SWITCH
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");      // (this SDL turns it off: the touch controls here work from it)
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
+#endif
     SDL_SetAppMetadata(APP_NAME, KILOBYTE_VERSION, APP_ID);
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return fatal("SDL_Init");
+    kbStartLog("SDL started");
     const char* pref = SDL_GetPrefPath(APP_NAME, APP_NAME);
     prefDir = pref ? pref : "./";
+#ifdef KB_SWITCH
+    prefDir = "sdmc:/switch/" APP_NAME "/";             // wherever the .nro itself is
+    SDL_CreateDirectory(prefDir.c_str());
+#endif
     userRomDir = prefDir + "roms/";
 #ifdef KB_IOS
     // where people can put ROMs from the Files app
@@ -3790,8 +4045,15 @@ bool App::init() {
 #ifdef KB_IOS
     scale = 1.4f;  // fingers, not a mouse pointer (sizes are in points)
 #endif
+#ifdef KB_SWITCH
+    // the whole screen: 720p in the hand, 1080p in the dock (SDL changes it between them)
+    scale = kbDocked() ? 2.4f : 1.6f;
+    win = SDL_CreateWindow(APP_NAME, kbDocked() ? 1920 : 1280, kbDocked() ? 1080 : 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+#else
     win = SDL_CreateWindow(APP_NAME, int(960 * scale), int(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+#endif
     if (!win) return fatal("SDL_CreateWindow");
+    kbStartLog("window made");
     if (const char* ws = SDL_getenv("KILOBYTE_WINDOW")) {     // tests: a window of this size in points ("756x1158")
         int tw = 0, th = 0;
         if (sscanf(ws, "%dx%d", &tw, &th) == 2 && tw > 0 && th > 0) SDL_SetWindowSize(win, tw, th);
@@ -3805,12 +4067,14 @@ bool App::init() {
 #endif
     ren = SDL_CreateRenderer(win, nullptr);
     if (!ren) return fatal("SDL_CreateRenderer");
+    kbStartLog("graphics started");
     SDL_SetRenderVSync(ren, 1);
 
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 1, Machine::SAMPLE_RATE};
     audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (audio) SDL_ResumeAudioStreamDevice(audio);
     else SDL_Log("No sound: %s", SDL_GetError());
+    kbStartLog("sound started");
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -3850,18 +4114,26 @@ bool App::init() {
 #endif
     };
     library.setFolder = [this](const std::string& fam, const std::string& f) { settings.set("games_" + fam, f); };
+    kbStartLog("copying the included discs, the first time");
     installIncludedDiscs();
     library.geti = [this](const std::string& k, int d) { return settings.geti(k, d); };
     library.seti = [this](const std::string& k, int v) { settings.seti(k, v); };
     ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer3_Init(ren);
+    if (kbPadUi()) {
+        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);     // (padNavigate gives it the controller)
+        if (!settings.geti("padHint", 0)) { settings.seti("padHint", 1); toast("Press + for the menu and - for the keyboard"); }
+    }
+    uiScale = scale;
 
 #ifdef KB_MACOS
     macInstallMenus([this] { return buildMenus(); }, [this] { showAbout = true; }, [this] { openLicences(); }, [this] { quit = true; });
 #endif
     const GenProfile* p = findProfile(settings.get("family", APP_FIRST_FAMILY));
     if (!p) p = findProfile(APP_FIRST_FAMILY);
+    kbStartLog("starting the computer");
     switchTo(p, settings.geti("model_" + std::string(p->family), defaultModel(p)));
+    kbStartLog("ready");
     return true;
 }
 
@@ -3902,6 +4174,31 @@ static void pushKey(char c, bool down) {
     else if (c == '~') { e.key.key = SDLK_ESCAPE; e.key.scancode = SDL_SCANCODE_ESCAPE; } // tests: Escape
     else return;
     SDL_PushEvent(&e);
+}
+
+// Tests: a pretend controller, pressing "frame:button[:frames held],..." from KILOBYTE_PAD.
+static void testPad(int frame) {
+    static const char* script = SDL_getenv("KILOBYTE_PAD");
+    static SDL_Joystick* joy = nullptr;
+    if (!script) return;
+    if (!joy) {
+        SDL_VirtualJoystickDesc d;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD; d.naxes = SDL_GAMEPAD_AXIS_COUNT; d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT; d.name = "Test pad";
+        joy = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&d));
+        if (!joy) { SDL_Log("test: no pad: %s", SDL_GetError()); script = nullptr; return; }
+    }
+    std::stringstream ss(script);
+    std::string one;
+    while (std::getline(ss, one, ',')) {
+        std::stringstream os(one);
+        std::string f, b, n;
+        std::getline(os, f, ':'); std::getline(os, b, ':'); std::getline(os, n, ':');
+        int at = atoi(f.c_str()), len = n.empty() ? 4 : atoi(n.c_str());
+        SDL_GamepadButton button = SDL_GetGamepadButtonFromString(b.c_str());
+        if (button == SDL_GAMEPAD_BUTTON_INVALID) continue;
+        if (frame == at || frame == at + len) SDL_SetJoystickVirtualButton(joy, button, frame == at);
+    }
 }
 
 void App::run() {
@@ -4000,6 +4297,7 @@ void App::run() {
                 quit = true;
             }
         }
+        if (test.at >= 0) testPad(test.frame);
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (touchUi() && sheetGesture(e)) continue;
@@ -4048,6 +4346,11 @@ void App::run() {
 
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
+        if (kbPadUi()) {
+            float k = screenScale();
+            if (std::fabs(k - uiScale) > 0.01f) setUiScale(k);         // into or out of the dock
+            padNavigate();
+        }
         updateInsets();
         kbRunMainThreadWork();     // downloads finished, box art matched
         if (settings.geti("bbcTeletext", 0) && SDL_GetTicks() >= ttxNext && std::string(prof->family) == "bbc") {
@@ -4070,6 +4373,7 @@ void App::run() {
         drawKeyboard(top);
         if (touchUi()) { drawSwitchRow(); drawSheet(); } else drawToolbar();
         drawWindows();
+        filebrowser::draw();
         ImGui::Render();
         ImGuiIO& io = ImGui::GetIO();
         SDL_SetRenderScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
@@ -4078,10 +4382,12 @@ void App::run() {
         drawScreen(top);
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ren);
         SDL_RenderPresent(ren);
+        if (int n = ImGui::GetFrameCount(); n == 1 || n == 60) kbStartLog(n == 1 ? "first picture shown" : "60 pictures shown");
     }
 }
 
 void App::shutdown() {
+    modem.hangUp();                 // (its thread ends with the call)
     writeBackDisk(true);
     saveSession();
     writeBackTape(true);
@@ -4101,13 +4407,14 @@ void App::shutdown() {
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
+    kbSystemEnd();
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    App app;
-    if (!app.init()) return 1;
+    static App app;                     // (static: it's large for the Switch's stack)
+    if (!app.init()) { kbSystemEnd(); return 1; }
     if (argc > 1) app.openPath(argv[1]);
     app.run();
     app.shutdown();

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // RetroBeeb Server: an Econet server for a Raspberry Pi (with or without a
-// Pi Econet Bridge HAT) or any Linux machine. It runs Acorn's Level 3 file
+// Pi Econet Bridge HAT), any Linux machine, a Mac or a Windows PC. It runs Acorn's Level 3 file
 // server on an emulated BBC, a built-in file server, and joins them, AUN
 // stations and the real Econet into one network; a web page runs it all.
-//   retrobeeb-server [--data DIR] [--web PORT]
+//   retrobeeb-server [--data DIR] [--web PORT] [--bundled DIR] [--console]
+// (on a Mac or a PC it's a menu bar / tray app unless --console is given)
 #include "hub.h"
 #include "http.h"
 #include "json.h"
 #include "level3.h"
 #include "mdfsbox.h"
 #include "enet.h"
+#include "platform.h"
 #include "../../app/src/main/cpp/core/econetfs.h"
 #include <atomic>
 #include <chrono>
@@ -22,8 +24,6 @@
 #include <mutex>
 #include <random>
 #include <sstream>
-#include <sys/stat.h>
-#include <dirent.h>
 #include <thread>
 
 #ifndef SERVER_VERSION
@@ -32,9 +32,9 @@
 
 extern const char PANEL_HTML[];
 
-static std::string dataDir = "/var/lib/retrobeeb-server";
+static std::string dataDir = plat::defaultDataDir();
 // The ROMs and software that come with the server, laid out as in dataDir.
-static std::string bundleDir = "/usr/share/retrobeeb-server/bundled";
+static std::string bundleDir = plat::defaultBundleDir();
 static std::atomic<bool> quitting{false};
 static std::mutex cfgLock;
 static Json cfg;
@@ -62,10 +62,10 @@ static bool writeText(const std::string& p, const std::string& t) {
     if (!f) return false;
     bool ok = fwrite(t.data(), 1, t.size(), f) == t.size();
     ok = fclose(f) == 0 && ok;
-    return ok && rename(tmp.c_str(), p.c_str()) == 0;
+    return ok && plat::replace(tmp, p);
 }
 
-static bool exists(const std::string& p) { struct stat s; return stat(p.c_str(), &s) == 0; }
+static bool exists(const std::string& p) { return plat::exists(p); }
 
 static Json defaults() {
     Json c = Json::object();
@@ -163,7 +163,7 @@ static void apply(bool restartLevel3 = false) {
     // The built-in file server
     if (fs["enabled"].boolean()) {
         std::string folder = fs["folder"].str(dataDir + "/files");
-        mkdir(folder.c_str(), 0755);
+        plat::makeDir(folder);
         if (!fileServer) fileServer = std::make_unique<EconetFileServer>();
         fileServer->serve(folder, uint8_t(clampStation(fs["station"].integer(250))));
     } else if (fileServer) fileServer->serve("");
@@ -510,16 +510,12 @@ static void handle(const HttpRequest& rq, HttpResponse& rs) {
         if (!exists(bundleDir)) { error(404, "This server came without its files"); return; }
         int n = 0;
         auto take = [&](const std::string& folder) {
-            mkdir((dataDir + "/" + folder).c_str(), 0755);
-            DIR* d = opendir((bundleDir + "/" + folder).c_str());
-            if (!d) return;
-            while (dirent* e = readdir(d)) {
-                std::string name = e->d_name;
+            plat::makeDir(dataDir + "/" + folder);
+            for (const std::string& name : plat::list(bundleDir + "/" + folder)) {
                 if (!safeName(name) || exists(dataDir + "/" + folder + "/" + name)) continue;   // (the user's own copies stay)
                 std::string body = readText(bundleDir + "/" + folder + "/" + name);
                 if (!body.empty() && writeText(dataDir + "/" + folder + "/" + name, body)) n++;
             }
-            closedir(d);
         };
         bool all = which == "all";
         if (all || which == "level3" || which == "enet") take("roms");
@@ -545,12 +541,12 @@ static void handle(const HttpRequest& rq, HttpResponse& rs) {
         std::string name = to.find('/') == std::string::npos ? "" : to.substr(to.find('/') + 1);
         if (to == "level3.hdf") {
             level3->stop();
-            if (exists(dataDir + "/level3.hdf")) rename((dataDir + "/level3.hdf").c_str(), (dataDir + "/level3.hdf.old").c_str());
+            if (exists(dataDir + "/level3.hdf")) plat::replace(dataDir + "/level3.hdf", dataDir + "/level3.hdf.old");
             remove((dataDir + "/level3.hdf.new").c_str());
             if (!writeText(dataDir + "/level3.hdf", rq.body)) { error(500, "Couldn't save it"); return; }
             apply(true);
         } else if ((folder == "roms" || folder == "level3" || folder == "mdfs" || folder == "enet") && safeName(name)) {
-            mkdir((dataDir + "/" + folder).c_str(), 0755);
+            plat::makeDir(dataDir + "/" + folder);
             if (!writeText(dataDir + "/" + folder + "/" + name, rq.body)) { error(500, "Couldn't save it"); return; }
             retryWaiting();
         } else { error(400, "Can't save a file there"); return; }
@@ -562,47 +558,11 @@ static void handle(const HttpRequest& rq, HttpResponse& rs) {
 
 // ---------------------------------------------------------------- running
 
-int main(int argc, char** argv) {
-    int webPort = 0;
-    for (int i = 1; i < argc; i++) {
-        std::string a = argv[i];
-        if (a == "--data" && i + 1 < argc) dataDir = argv[++i];
-        else if (a == "--bundled" && i + 1 < argc) bundleDir = argv[++i];
-        else if (a == "--web" && i + 1 < argc) webPort = atoi(argv[++i]);
-        else if (a == "--version") { printf("RetroBeeb Server %s\n", SERVER_VERSION); return 0; }
-        else { fprintf(stderr, "usage: retrobeeb-server [--data DIR] [--web PORT] [--bundled DIR]\n"); return 2; }
-    }
-    signal(SIGPIPE, SIG_IGN);
-    signal(SIGINT, [](int) { quitting = true; });
-    signal(SIGTERM, [](int) { quitting = true; });
-    mkdir(dataDir.c_str(), 0755);
-    {
-        char b[32];
-        time_t t = time(nullptr);
-        strftime(b, sizeof b, "%Y-%m-%d %H:%M", localtime(&t));
-        startedAt = b;
-    }
-    std::string saved = readText(dataDir + "/config.json");
-    if (saved.empty()) {
-        cfg = defaults();
-        importBridge(cfg);
-        saveConfig();
-    } else cfg = merged(Json::parse(saved));
+static HttpServer web;
 
-    level3 = std::make_unique<Level3>(dataDir);
-    mdfs = std::make_unique<MdfsBox>(dataDir + "/mdfs");
-    enet = std::make_unique<EnetServer>(dataDir);
-    hub = std::make_unique<NetHub>();
-    apply(true);
-
-    HttpServer web;
-    std::string err;
-    int port = webPort ? webPort : cfg["web"]["port"].integer(8080);
-    if (!web.start(port, handle, err)) { fprintf(stderr, "The admin page can't start: %s\n", err.c_str()); return 1; }
-    fprintf(stderr, "RetroBeeb Server %s: the admin page is on port %d\n", SERVER_VERSION, port);
-
-    // The network runs in real time: 50 frames a second of the Level 3 BBC
-    // (which keeps the virtual wire's time), or the wire's time alone.
+// The network runs in real time: 50 frames a second of the Level 3 BBC
+// (which keeps the virtual wire's time), or the wire's time alone.
+static int runServer() {
     using clock = std::chrono::steady_clock;
     auto next = clock::now();
     while (!quitting) {
@@ -635,4 +595,64 @@ int main(int argc, char** argv) {
     enet->stop();
     hub.reset();
     return 0;
+}
+
+static void stopServer() { quitting = true; }
+
+int main(int argc, char** argv) {
+    int webPort = 0;
+    bool console = false;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        if (a == "--data" && i + 1 < argc) dataDir = argv[++i];
+        else if (a == "--bundled" && i + 1 < argc) bundleDir = argv[++i];
+        else if (a == "--web" && i + 1 < argc) webPort = atoi(argv[++i]);
+        else if (a == "--console") console = true;
+        else if (a.rfind("-psn_", 0) == 0) {}          // (macOS, started from the Finder on old systems)
+        else if (a == "--version") { printf("RetroBeeb Server %s\n", SERVER_VERSION); return 0; }
+        else { fprintf(stderr, "usage: retrobeeb-server [--data DIR] [--web PORT] [--bundled DIR] [--console]\n"); return 2; }
+    }
+#ifdef SIGPIPE
+    signal(SIGPIPE, SIG_IGN);
+#endif
+    signal(SIGINT, [](int) { quitting = true; });
+    signal(SIGTERM, [](int) { quitting = true; });
+    if (!plat::makeDir(dataDir)) { plat::alert("Can't make the server's folder, " + dataDir); return 1; }
+    {
+        char b[32];
+        time_t t = time(nullptr);
+        strftime(b, sizeof b, "%Y-%m-%d %H:%M", localtime(&t));
+        startedAt = b;
+    }
+    std::string saved = readText(dataDir + "/config.json");
+    bool firstStart = saved.empty();
+    if (saved.empty()) {
+        cfg = defaults();
+        importBridge(cfg);
+        saveConfig();
+    } else cfg = merged(Json::parse(saved));
+
+    level3 = std::make_unique<Level3>(dataDir);
+    mdfs = std::make_unique<MdfsBox>(dataDir + "/mdfs");
+    enet = std::make_unique<EnetServer>(dataDir);
+    hub = std::make_unique<NetHub>();
+    apply(true);
+
+    std::string err;
+    int port = webPort ? webPort : cfg["web"]["port"].integer(8080);
+    if (!web.start(port, handle, err)) {
+        plat::alert("The admin page can't start: " + err + ". Is RetroBeeb Server already running, or another program using that port?");
+        return 1;
+    }
+    fprintf(stderr, "RetroBeeb Server %s: the admin page is on port %d\n", SERVER_VERSION, port);
+    std::string url = "http://localhost:" + std::to_string(port) + "/";
+#ifdef RB_TRAY_APP
+    if (!console) {
+        if (firstStart) plat::openUrl(url);
+        return plat::trayApp(url, runServer, stopServer);
+    }
+#else
+    (void)console; (void)firstStart;
+#endif
+    return runServer();
 }

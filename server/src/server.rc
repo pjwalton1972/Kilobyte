@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// RetroBeeb Server's Windows resources: RetroBeeb's icon (the tray icon too) and Kilobyte's manifest.
+#include <winver.h>
+1 ICON "../../desktop/products/retrobeeb/retrobeeb.ico"
+1 24 "../../desktop/windows/kilobyte.manifest"
