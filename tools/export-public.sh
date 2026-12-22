@@ -42,6 +42,7 @@ open(p, 'w').write(s)
 PY
 mkdir -p "$dest/.github/workflows"
 cp tools/public/build.yml "$dest/.github/workflows/build.yml"
+cp tools/public/ios.yml "$dest/.github/workflows/ios.yml"
 rm -f "$list" "$list.personal"
 
 cd "$dest"

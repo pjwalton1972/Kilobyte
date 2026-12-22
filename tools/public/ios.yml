@@ -1,0 +1,51 @@
+# Kilobyte for iPhone and iPad, on GitHub's own Macs: a signed build sent to
+# TestFlight. Copied to the public repository by tools/export-public.sh. Run by
+# hand (Actions > iOS > Run workflow). It needs the repository secrets
+# APPSTORE_KEY_ID, APPSTORE_ISSUER_ID and APPSTORE_KEY_P8 (the .p8 file's
+# text), the same as RetroBeeb's. Build numbers start at 1001, above those
+# made before on a Mac of our own.
+name: iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PRODUCT: kilobyte
+  BUNDLE: uk.kilobyte.ios
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive, sign and upload
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+          TEAM: HKKMA3QUR2              # the Apple developer team (not a secret)
+        run: |
+          [ -n "$KEY_ID" ] && [ -n "$ISSUER" ] && [ -n "$KEY_P8" ] && [ -n "$TEAM" ] || { echo "The App Store Connect secrets aren't set"; exit 1; }
+          K="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s\n' "$KEY_P8" > "$K"
+          B="$RUNNER_TEMP/ios-device"
+          cmake -S desktop -B "$B" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DKILOBYTE_PRODUCT="$PRODUCT" \
+            -DKILOBYTE_IOS_BUNDLE_ID="$BUNDLE" -DKILOBYTE_IOS_TEAM="$TEAM" -DKILOBYTE_BUILD_NUMBER="$((1000 + ${{ github.run_number }}))"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild -project "$B/Kilobyte.xcodeproj" -scheme Kilobyte -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -archivePath "$B/Kilobyte.xcarchive" "${AUTH[@]}" -quiet archive
+          cat > "$B/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$B/Kilobyte.xcarchive" -exportOptionsPlist "$B/export.plist" -exportPath "$B/export" "${AUTH[@]}"
+          rm -f "$K"
