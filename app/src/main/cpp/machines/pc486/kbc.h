@@ -234,7 +234,7 @@ struct Kbc8042 {
 
     void mouse(int dx, int dy, int buttons) {
         mouseDx += dx; mouseDy += dy; mouseButtons = buttons;
-        if (mouseDx > 2000) mouseDx = 2000; if (mouseDx < -2000) mouseDx = -2000;
-        if (mouseDy > 2000) mouseDy = 2000; if (mouseDy < -2000) mouseDy = -2000;
+        mouseDx = mouseDx > 2000 ? 2000 : mouseDx < -2000 ? -2000 : mouseDx;
+        mouseDy = mouseDy > 2000 ? 2000 : mouseDy < -2000 ? -2000 : mouseDy;
     }
 };

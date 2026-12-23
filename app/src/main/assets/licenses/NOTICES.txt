@@ -142,6 +142,9 @@ licence (github.com/mamedev/mame):
   from MAME's victor9k_fdc.cpp (copyright holders: Curt Coder).
 - Grundy NewBrain: the COP420's instruction behaviour was checked against
   MAME's cop400.cpp (copyright holders: Curt Coder).
+- Acorn System 3 and 5: the memory map, cards and keyboard were checked
+  against MAME's acrnsys.cpp and its Acorn bus cards
+  (copyright holders: Nigel Barnes).
 - 80186 (Master 512, Nimbus): the 80186's timers, DMA and interrupt
   controller behaviour was checked against MAME's i186.cpp
   (copyright holders: Carl).
@@ -542,8 +545,8 @@ under version 3 of the GPL. The source of Minerva (GPL v2) is inside the app
 itself: About -> Open-source licences -> Save source code writes it to the
 KilobyteDuo/Sources folder.
 
-- SeaBIOS and SeaVGABIOS 1.16.3 (the 486 PC's firmware: seabios.bin,
-  vgabios-stdvga.bin), unmodified Debian build: GNU LGPL v3.
+- SeaBIOS and SeaVGABIOS 1.16.3 (the 486 and Pentium PCs' firmware: seabios.bin,
+  vgabios-stdvga.bin, vgabios-cirrus.bin), unmodified Debian build: GNU LGPL v3.
   Source: Debian source package seabios 1.16.3-2,
   https://snapshot.debian.org/package/seabios/1.16.3-2/
   Notices: seabios.txt and seabios-copyright.txt below.
@@ -565,6 +568,11 @@ KilobyteDuo/Sources folder.
 - Open ROMs (Commodore 64 BASIC, KERNAL and character set): GNU LGPL v3.
   Source: https://github.com/MEGA65/open-roms/tree/ad178dbe4d48cd6a317737a8e0e7e662f7e33d32
   Licence notes: open-roms-LICENSE below.
+- OpenCoherent 0.9.2 and its boot ROM (Commodore 900: c900.rom and the hard
+  disc c900-opencoherent.imz): BSD 3-clause licence.
+  Copyright (C) 1977-1995 Robert Swartz, and the OpenCoherent contributors.
+  Source: https://github.com/MichalPleban/commodore-900-coherent/tree/3c8fdc76d85f5723d09f900a1998f5649d27907a
+  Licence: opencoherent.txt below.
 
 If any of these addresses stops working, ask the developer (see the app's
 download page) for a copy of the source: it will be supplied, free, for at

@@ -69,6 +69,15 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 4096; i++) map[i] = RAM + i * 4096;
     TBus bus; CpuX86 cpu(&bus);
     cpu.setModel(CpuX86::M386, false);
+    // JIT=1: through the Pentium's translator (which needs memory mapped to use it)
+    const bool jit = getenv("JIT") != nullptr;
+    static uint8_t* pages[4096];
+    if (jit) {
+        for (int i = 0; i < 4096; i++) pages[i] = RAM + (size_t(i) << 12);
+        cpu.rdMap = cpu.wrMap = pages; cpu.mapPages = 4096;
+        X86Jit::threshold = 0;
+        if (!cpu.useJit(true)) { printf("no translator here\n"); return 1; }
+    }
     cpu.rdMap = map; cpu.wrMap = map; cpu.mapPages = 4096;
     std::vector<std::string> files;
     DIR* d = opendir(dir.c_str()); dirent* e;
@@ -120,7 +129,7 @@ int main(int argc, char** argv) {
             cpu.eflags = (ini.v[17] & 0x00037FD7u) | 2;
             cpu.flushTlb();
             int steps = 0;
-            while (!cpu.halted && steps < 2000) { cpu.step(); steps++; }
+            while (!cpu.halted && steps < 2000) { if (jit) cpu.run(20); else cpu.step(); steps++; }
             // Compare.
             std::string why;
             for (int i = 0; i < 20; i++) {

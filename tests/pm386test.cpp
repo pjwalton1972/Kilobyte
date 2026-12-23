@@ -32,6 +32,8 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 16384; i++) map[i] = RAM + i * 4096;
     TBus bus; CpuX86 cpu(&bus);
     cpu.setModel(CpuX86::M486, false);
+    const bool jit = getenv("JIT") != nullptr;      // through the Pentium's translator
+    if (jit) { X86Jit::threshold = 0; X86Jit::blockMax = 1; if (!cpu.useJit(true)) { printf("no translator here\n"); return 1; } }
     cpu.rdMap = map; cpu.wrMap = map; cpu.mapPages = 16384;
     FILE* f = fopen(argc > 3 ? argv[3] : "pm386.txt", "r");
     char line[512];
@@ -68,7 +70,7 @@ int main(int argc, char** argv) {
             cpu.setCpl((cpu.eflags & CpuX86::VM) ? 3 : (sg[1][0] & 3));
             cpu.flushTlb();
             cpu.lastVector = -1;
-            cpu.step();
+            if (jit) cpu.run(1); else cpu.step();
             std::string why;
             static const char* RN[10] = {"eax","ecx","edx","ebx","esp","ebp","esi","edi","eip","eflags"};
             for (auto& kv : fr) {

@@ -8,7 +8,7 @@
 #define APP_NAME "RetroBeeb"
 #define APP_ID "uk.retrobeeb.desktop"
 #define APP_SITE "github.com/pjwalton1972/RetroBeeb"
-#define APP_ONLY "bbc,electron,atom"            // the families it shows
+#define APP_ONLY "bbc,electron,atom,acornsys"            // the families it shows
 #define APP_FIRST_FAMILY "bbc"      // on the first start
 #define APP_FIRST_LOOK 6            // LOOKS[6]: BBC Micro
 #else

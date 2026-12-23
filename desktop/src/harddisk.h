@@ -13,7 +13,7 @@ struct HardDiskNew {
     std::string ext;                    // file type of the new image
     // Write the new image; asset(name) reads a file built into the app.
     std::function<bool(const std::string& path, const std::string& name, std::function<std::vector<uint8_t>(const std::string&)> asset, std::string& err)> make;
-    bool bootsFromCd = false;           // 486 PC: a blank disk, so start from the CD
+    bool bootsFromCd = false;           // 486 and Pentium PCs: a blank disk, so start from the CD
 };
 
 struct HardDiskKind {

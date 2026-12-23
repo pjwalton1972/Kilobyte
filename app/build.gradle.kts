@@ -10,8 +10,8 @@ plugins {
 // identifiers, folder and version.
 val product = (project.findProperty("product") as String?) ?: "kilobyte"
 val retrobeeb = product == "retrobeeb"
-val retrobeebVersion = "0.4.49"
-val retrobeebVersionCode = 56
+val retrobeebVersion = "0.4.50"
+val retrobeebVersionCode = 57
 
 android {
     namespace = "uk.kilobyteduo"
@@ -21,19 +21,20 @@ android {
         applicationId = "uk.kilobyteduo"
         minSdk = 30
         targetSdk = 36
-        versionCode = 263
-        versionName = "0.99.95"
+        versionCode = 264
+        versionName = "0.99.96"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
         if (retrobeeb) {
             versionCode = retrobeebVersionCode
             versionName = retrobeebVersion
+            externalNativeBuild { cmake { arguments += "-DKB_RETROBEEB=ON" } }      // without the 486 and Pentium PCs
         }
         buildConfigField("String", "APP_NAME", if (retrobeeb) "\"RetroBeeb\"" else "\"Kilobyte\"")
         buildConfigField("String", "APP_FOLDER", if (retrobeeb) "\"RetroBeeb\"" else "\"KilobyteDuo\"")
         buildConfigField("String", "APP_SITE", if (retrobeeb) "\"github.com/pjwalton1972/RetroBeeb\"" else "\"github.com/pjwalton1972/Kilobyte\"")
-        buildConfigField("String", "ONLY_MACHINES", if (retrobeeb) "\"bbc,electron,atom\"" else "\"\"")
+        buildConfigField("String", "ONLY_MACHINES", if (retrobeeb) "\"bbc,electron,atom,acornsys\"" else "\"\"")
         buildConfigField("String", "FIRST_MACHINE", if (retrobeeb) "\"bbc\"" else "\"spectrum\"")
         buildConfigField("String", "FIRST_LOOK", if (retrobeeb) "\"BBC\"" else "\"DARK\"")
     }
@@ -122,6 +123,12 @@ android {
     // RetroBeeb's discs: in every RetroBeeb, and in Kilobyte's own developer build (the BBC ROMs are in main, for every edition)
     if (retrobeeb) for (f in listOf("personal", "public", "play")) sourceSets.getByName(f).assets.srcDir("src/retrobeeb/assets")
     else sourceSets.getByName("personal").assets.srcDir("src/retrobeeb/assets")
+
+    // (and not the Commodore 900's system disc; the first line is aapt's own default list)
+    if (retrobeeb) androidResources {
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~" +
+            ":!c900*:!opencoherent.txt"
+    }
 
     buildFeatures {
         buildConfig = true

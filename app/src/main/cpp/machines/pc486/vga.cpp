@@ -9,7 +9,8 @@ enum {
     DISPI_VIRT_HEIGHT, DISPI_X_OFFSET, DISPI_Y_OFFSET, DISPI_VIDEO_MEMORY_64K
 };
 
-Vga::Vga() : fb(size_t(MAX_W) * MAX_H), mem(VRAM_SIZE) { reset(); }
+Vga::Vga(uint32_t vramBytes, int maxWidth, int maxHeight)
+    : fb(size_t(maxWidth) * maxHeight), limitW(maxWidth), limitH(maxHeight), mem(vramBytes) { Vga::reset(); }
 
 void Vga::reset() {
     std::fill(mem.begin(), mem.end(), 0);
@@ -211,7 +212,7 @@ uint8_t Vga::memRead(uint32_t addr) {
         p = (off & 1) | (gc[4] & 2); off &= ~1u;
         if (!(gc[6] & 2)) {}
     } else p = gc[4] & 3;
-    off &= 0xFFFF;
+    off &= planeOffsetMask;
     const uint8_t* q = &mem[size_t(off) * 4];
     latch[0] = q[0]; latch[1] = q[1]; latch[2] = q[2]; latch[3] = q[3];
     if (!(gc[5] & 0x08)) return latch[p & 3];
@@ -241,9 +242,18 @@ void Vga::memWrite(uint32_t addr, uint8_t v) {
     uint8_t planes = seq[2] & 0x0F;
     if (seq[4] & 0x08) { planes &= uint8_t(1 << (off & 3)); off &= ~3u; }
     else if (!(seq[4] & 0x04)) { planes &= uint8_t((off & 1) ? 0x0A : 0x05); off &= ~1u; }
-    off &= 0xFFFF;
+    off &= planeOffsetMask;
     if (!planes) return;
     uint8_t* q = &mem[size_t(off) * 4];
+    if (!(gc[5] & 3) && gc[8] == 0xFF && !(gc[3] & 0x1F) && !(gc[1] & 15)) {     // the byte as it is, to the planes chosen
+        static const uint32_t M[16] = { 0, 0xFF, 0xFF00, 0xFFFF, 0xFF0000, 0xFF00FF, 0xFFFF00, 0xFFFFFF, 0xFF000000, 0xFF0000FF, 0xFF00FF00, 0xFF00FFFF, 0xFFFF0000, 0xFFFF00FF, 0xFFFFFF00, 0xFFFFFFFF };
+        uint8_t m[4]; uint32_t w, k = M[planes], x = v * 0x01010101u;
+        for (int p = 0; p < 4; p++) m[p] = uint8_t(k >> (8 * p));
+        memcpy(&k, m, 4); memcpy(&w, q, 4);
+        w = (w & ~k) | (x & k);
+        memcpy(q, &w, 4);
+        return;
+    }
     int wm = gc[5] & 3;
     uint8_t rot = gc[3] & 7, fn = (gc[3] >> 3) & 3;
     uint8_t mask = gc[8];
@@ -361,8 +371,8 @@ void Vga::beginFrame() {
         outW = kind == CHUNKY ? hChars * 4 : hChars * 8;
         outH = vdisp / std::max(1, rep);
     }
-    outW = std::max(8, std::min(outW, MAX_W));
-    outH = std::max(8, std::min(outH, MAX_H));
+    outW = std::max(8, std::min(outW, limitW));
+    outH = std::max(8, std::min(outH, limitH));
     aspect = (4.0 / 3.0) / (double(outW) / outH);
 }
 
@@ -373,7 +383,7 @@ uint32_t Vga::memAddr(uint32_t ma, int rowScan) const {
     else a = ma;
     if (!(crtc[0x17] & 1)) a = (a & ~0x2000u) | ((rowScan & 1) << 13);
     if (!(crtc[0x17] & 2)) a = (a & ~0x4000u) | ((rowScan & 2) << 13);
-    return a & 0xFFFF;
+    return a & displayMask;
 }
 
 uint32_t Vga::colour(int index) const {
@@ -403,11 +413,11 @@ void Vga::renderLine(int y) {
 
 void Vga::renderText(int y, uint32_t* line) {
     int lc = crtc[0x18] | ((crtc[7] & 0x10) << 4) | ((crtc[9] & 0x40) << 3);
-    uint32_t start = (uint32_t(crtc[0x0C]) << 8) | crtc[0x0D];
+    uint32_t start = displayStart();
     int yy = y / ((crtc[9] & 0x80) ? 2 : 1);
     if (y > lc) { start = 0; yy = (y - lc - 1) / ((crtc[9] & 0x80) ? 2 : 1); }
     int row = yy / charH, scan = yy % charH;
-    uint32_t rowStart = start + uint32_t(row) * crtc[0x13] * 2;
+    uint32_t rowStart = start + uint32_t(row) * displayPitch();
     uint32_t cursor = (uint32_t(crtc[0x0E]) << 8) | crtc[0x0F];
     int cs = crtc[0x0A] & 31, ce = crtc[0x0B] & 31;
     bool cursorShown = !(crtc[0x0A] & 0x20) && cursorOn && scan >= cs && scan <= ce;
@@ -445,7 +455,7 @@ void Vga::renderText(int y, uint32_t* line) {
 
 void Vga::renderGraphics(int y, uint32_t* line) {
     int lc = crtc[0x18] | ((crtc[7] & 0x10) << 4) | ((crtc[9] & 0x40) << 3);
-    uint32_t start = (uint32_t(crtc[0x0C]) << 8) | crtc[0x0D];
+    uint32_t start = displayStart();
     int yy = y;
     bool split = y > lc;
     if (split) { start = 0; yy = y - lc - 1; }
@@ -453,7 +463,7 @@ void Vga::renderGraphics(int y, uint32_t* line) {
     int msl = (crtc[9] & 31) + 1;
     yy /= dbl;
     int row = yy / msl, scan = yy % msl;
-    uint32_t rowStart = start + uint32_t(row) * crtc[0x13] * 2;
+    uint32_t rowStart = start + uint32_t(row) * displayPitch();
     int pan = attr[0x13] & 7;
     if ((attr[0x10] & 0x20) && split) pan = 0;
     uint8_t enable = attr[0x12] & 0x0F;

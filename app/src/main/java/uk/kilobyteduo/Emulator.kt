@@ -66,7 +66,7 @@ class Emulator(rom: ByteArray, machineId: Int) {
     }
 
     /**
-     * Computers whose picture changes size with their video mode (the 486 PC)
+     * Computers whose picture changes size with their video mode (the 486 and Pentium PCs)
      * say so after a frame: the next frame gets buffers of the new size.
      */
     private fun followSize() {
@@ -159,7 +159,7 @@ class Emulator(rom: ByteArray, machineId: Int) {
     fun attachHardDiskFile(path: String): Int = locked { NativeMachine.nAttachHardDiskFile(handle, path) }
     /** Plexus: write the changed parts of the hard disk back into its file; 0 = done. */
     fun flushHardDiskFile(path: String): Int = locked { NativeMachine.nFlushHardDiskFile(handle, path) }
-    /** 486 PC: a CD image in the drive; null when done, else why not. */
+    /** 486 and Pentium PCs: a CD image in the drive; null when done, else why not. */
     fun attachCdFile(path: String): String? = locked { NativeMachine.nAttachCdFile(handle, path) }
     fun ejectCd() = locked { NativeMachine.nEjectCd(handle) }
     fun tapeEject() = locked { NativeMachine.nTapeEject(handle) }

@@ -53,12 +53,23 @@ object BlankDisks {
             Kind("ADFS M, 80 track (.ADF, 320K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(80, 1) },
             Kind("ADFS L, double sided (.ADL, 640K)", "adl", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(80, 2) },
         )
+        C900Profile -> listOf(Kind("1.2M floppy (.IMG)", "img", "Blank: /etc/mkfs /dev/fd1 2392 prepares it") { ByteArray(1224704) })
+        M20Profile -> listOf(
+            Kind("320K disc (.IMG)", "img", "Formatted for CP/M-8000; PCOS's VFORMAT prepares it for PCOS") { m20(35, 2) },
+            Kind("160K disc, one side (.IMG)", "img", "For the first M20s") { m20(35, 1) },
+            Kind("640K disc, 80 tracks (.IMG)", "img", "For the later drives") { m20(80, 2) })
+        TriplexProfile -> listOf(Kind("720K floppy (.IMG)", "img", "Unformatted: /etc/mkfs /dev/fdsk/0 1440 prepares it") { ByteArray(737280) })
+        SorcererProfile -> listOf(Kind("Micropolis disc (.DSK, 325K)", "dsk", "Formatted for CP/M: drive B") { sorcerer() })
+        AcornSystemProfile -> listOf(
+            Kind("Acorn DOS 40 track (.SSD, 100K)", "ssd", "SAVE \"NAME\" writes to it") { dfs(40, it) },
+            Kind("Acorn DOS 80 track (.SSD, 200K)", "ssd", "SAVE \"NAME\" writes to it") { dfs(80, it) },
+        )
         AtomProfile -> listOf(Kind("Atom DOS disk (.DSK, 100K)", "dsk", "*SAVE writes to it") { dfs(40, it) })
         MsxProfile -> listOf(
             Kind("720K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it") { fat12(1440, 2, 112, 3, 9, 2, 0xF9, msx = true) },
             Kind("360K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it") { fat12(720, 2, 112, 2, 9, 1, 0xF8, msx = true) },
         )
-        PcProfile, Pc1512Profile, Pc1640Profile -> listOf(
+        PcProfile, Pc486Profile, PentiumProfile, Pc1512Profile, Pc1640Profile -> listOf(
             Kind("1.44 MB (.IMG)", "img", "Formatted: ready to use") { fat12(2880, 1, 224, 9, 18, 2, 0xF0) },
             Kind("720K (.IMG)", "img", "Formatted: ready to use") { fat12(1440, 2, 112, 3, 9, 2, 0xF9) },
             Kind("360K (.IMG)", "img", "Formatted: ready to use") { fat12(720, 2, 112, 2, 9, 2, 0xFD) },
@@ -157,6 +168,23 @@ object BlankDisks {
         val ts = ArrayList<IntArray>()
         for (c in 0 until 40) for (h in 0 until 2) ts += intArrayOf(c, h, if (c == 0) 2 else 5)
         return imdTracks(ts, { n -> if (n < 2) (1..16).toList() else (1..9).toList() }, { n -> if (n < 2) 128 else 512 })
+    }
+
+    /** Olivetti M20: E5h throughout, but the first track's sectors are 128 bytes, each in 256. */
+    private fun m20(tracks: Int, sides: Int) = ByteArray(tracks * sides * 4096) { i -> if (i < 4096 && i and 0x80 != 0) 0 else 0xE5.toByte() }
+
+    /** The Sorcerer's Micropolis discs: 77 tracks of 16 sectors: FF, track, sector, 10 zeroes, the data, a checksum. */
+    private fun sorcerer(): ByteArray {
+        val out = ByteArray(77 * 16 * 270)
+        for (t in 0 until 77) for (s in 0 until 16) {
+            val o = (t * 16 + s) * 270
+            out[o] = 0xFF.toByte(); out[o + 1] = t.toByte(); out[o + 2] = s.toByte()
+            out.fill(0xE5.toByte(), o + 13, o + 269)
+            var sum = 0
+            for (i in 1 until 269) sum = (sum and 0xFF) + (sum shr 8) + (out[o + i].toInt() and 0xFF)
+            out[o + 269] = sum.toByte()
+        }
+        return out
     }
 
     // ---- an extended DSK of 512-byte sectors, every sector E5 (an empty CP/M

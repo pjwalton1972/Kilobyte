@@ -53,7 +53,7 @@ object MediaArt {
     private fun defaultKind(p: MachineProfile) = when (p) {
         PcProfile, Apple2Profile, BbcProfile, C64Profile, AtariProfile, PetProfile, RainbowProfile -> Kind.DISK525
         Ti99Profile -> Kind.CARTRIDGE
-        CpcProfile, AtariStProfile, MacProfile, AmigaProfile, LisaProfile -> Kind.DISK35
+        CpcProfile, AtariStProfile, MacProfile, AmigaProfile, LisaProfile, Pc486Profile, PentiumProfile -> Kind.DISK35
         else -> Kind.TAPE
     }
 

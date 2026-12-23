@@ -5,5 +5,8 @@ package uk.kilobyteduo
 object BuildConfig {
     const val HIDDEN_MACHINES = ""
     const val ONLY_MACHINES = ""
+    const val APP_NAME = "Kilobyte"
+    const val APP_FOLDER = "Kilobyte"
+    const val APP_SITE = ""
     const val FLAVOR = "personal"
 }

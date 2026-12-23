@@ -117,6 +117,76 @@ The 88-DCDD's and the North Star controllers' behaviour follows SIMH's AltairZ80
 
 Hardware details follow MAME's BSD-licensed ptcsol driver and its sol_cas tape format, SIMH's North Star controllers (s100_mdsa, s100_mdsad; MIT-style licence), and Jim Battle's Virtual Helios utilities (the .SVH and .RAW formats and the controller's behaviour), read for reference; the code is new. ROM: `sol20.rom` = SOLOS, DPMON, the 6574 and the 6575 (2K each); Processor Technology no longer trades, so it is in personal builds only. Not yet: the parallel port (Kilobyte has no printers yet), a blank Helios disc to FORMAT, the Helios's interrupts (PTDOS polls).
 
+## Torch Triple X
+
+| Feature | Status |
+|---|---|
+| Hardware | The 68010 at 8 MHz, 2 MB of RAM, the 68451 memory manager (32 segments, write protection, bus errors that restart), the 68450 DMA controller, the 5380 SCSI chip, the 8530 serial chip and the LANCE |
+| Service processor | The HD6303 at 1 MHz running Torch's own Caretaker 1.3 ROM: its self-tests, starting the 68010, the screen, keyboard, mouse, beeper, clock and power switch, and the messages the two leave each other in video memory |
+| Video | 720 x 256 in four colours, 360 in sixteen or 1440 in two, with the palette the software sets |
+| Keyboard and mouse | The whole keyboard. On a PC keyboard: F11 is HELP, F12 or Alt the diamond key. The mouse plugs into the keyboard, as on the real machine |
+| Hard disc | Torch's Manta board, unit 0: an image (.IMG) of any size, read from its file as it's needed and changed in place, so a 1 GB disc doesn't fill the memory. On Android an image that isn't in a folder Kilobyte can write to (or an IMG.GZ) is first copied to KilobyteDuo/TripleX |
+| Floppy discs | Unit 2: 720K images (.IMG), read and written, and key discs (.IMD) with their 128-byte last track |
+| Key disc and serial number | A Triple X keeps its serial number in the clock's battery-backed memory, and asks for its key disc when it's missing. Putting a key disc in sets it; a ROM file with the number after it (four bytes) needs no key disc. The settings are kept between runs |
+| Clock | Set from the device, but in the last year before 2000 with the same days of the week, as Torch's Unix doesn't know later ones |
+| Ethernet | On the virtual network the 486 PC uses. In a Shell: su, then /etc/ifconfig la0 10.0.2.15 and /etc/route add default 10.0.2.2 1. The driver is switched on in the settings memory when the serial number is set |
+| Serial | /dev/tty0 is the WiFi modem |
+| Switching off | su, then /etc/powerdown: the screen goes black when Unix has finished, and any key switches it on again. Just closing it makes Unix check its discs next time |
+| Tested | Uniplus+ System V.2 with OpenTop: the disc check, the desktop, Shells, ls, ps, df, sort, the C compiler (a loop of compiling and running programs), man, the games; a floppy made with mkfs, mounted, filled, compared and checked; ping and telnet; tty0 in and out; saved states; powering down, and starting again with the discs clean |
+
+Hardware details follow MAME's triplex driver (BSD-3-Clause) and Kokoboi and Crashedfiesta's Torch Triple X emulator, read for reference; the code is new. ROM: `triplex.rom` = Caretaker 1.3 (16K), then optionally the serial number; in personal builds only. Not yet: the second serial port, the keyboard's own processor (its codes are sent straight to the service processor), the 1 MHz bus.
+
+## Commodore 900
+
+| Feature | Status |
+|---|---|
+| Hardware | The Z8001 at 6 MHz, the Z8010 memory manager (64 segments, lengths, protection, stack warnings and traps), 1 MB of RAM, both Z8036s, the Z8030, the boot ROM and its self-tests |
+| Models | With the graphics board (1024 x 800 and a mouse) or the text board (80 x 25, with its two extra Z8030s) |
+| Keyboard and mouse | The whole keyboard. On a PC keyboard: F11 is HELP, F12 the first of its spare function keys. The mouse is on the graphics board, as on the real machine, with its three buttons |
+| Hard disc | One, an image (.IMG, .BIN or .HDD) of up to 150 MB; the usual one is 21,307,392 bytes. The controller is emulated at its command blocks in memory |
+| Floppy discs | Two drives of 1.2 MB images (1,224,704 bytes, or less with the empty end left out), read and written. The first is the one the ROM starts from: /dev/fd1 in Coherent; the second is /dev/fd0 |
+| Printer | The parallel port: /dev/lp |
+| Serial | /dev/tty51 is the WiFi modem |
+| Sound | The speaker (Coherent never uses it) |
+| Clock | The clock chip follows the device; Coherent doesn't read it, and carries on from the time on its disc |
+| Tested | OpenCoherent 0.9.2 (Michal Pleban's continuation of Commodore's sources) from a hard disc: the graphical login and desktop with its Shell, Files, Editor and Maze, the text console, ps, df, sort, the C compiler; a floppy made with mkfs, mounted, filled, compared and checked; printing; tty51 both ways; saved states. Commodore's own Coherent 0.7.3 of June 1985 from its floppies, on both displays |
+
+Hardware details follow kdedon's C900_MiSTer documents and Michal Pleban's commodore-900-emulator (MIT), read for reference; the code is new. ROM and system: the boot ROM is the one OpenCoherent builds from its published source, and both it and the system disc come with Kilobyte under the BSD licence (Hard disc → Make a new 20 MB disc with OpenCoherent). `c900.rom` = the two boot ROMs interleaved (32K), then optionally the text board's 4K character ROM (without it, a public domain font is used). Switch off with sync, then reboot, so that the disc is left tidy. Not yet: the IEEE-488 port, a second hard disc, the floppy controller's own timing and the wait states of the display boards.
+
+## Olivetti M20
+
+| Feature | Status |
+|---|---|
+| Hardware | The Z8001 at 4 MHz, segmented, with its system and normal modes, traps and vectored interrupts; the mapping PROM that keeps programs, data and stacks apart; the 8259, 8253, 8255 and both 8251s; the boot ROM and its self-tests |
+| Models | Black and white, four colours or eight colours, each with 512K; and 128K, as first sold |
+| Video | 512 x 256, drawn dot by dot, with the four-colour board's palette |
+| Keyboard | The British keyboard. On a PC keyboard: Alt is COMMAND, F1 S1, F2 or Backspace S2, Escape CTRL+[, Tab CTRL+I, F12 CTRL+RESET (which starts the system again). The d-pad presses the pad's 8, 2, 4 and 6 |
+| Discs | Two drives of .IMG images: 320K (286,720 bytes, or 284,672 without the first track's padding), 160K one-sided and 640K 80-track, read, written and formatted. The first track is single density, as on the real discs. New discs come formatted for CP/M-8000 |
+| Hard disc | Olivetti's controller (a WD1000) with one disc: an .HDD file of 180 cylinders, 6 heads and 33 sectors of 256 bytes. It's drive C in CP/M-8000, and a new one is ready for it |
+| Printer | The parallel port. In CP/M-8000, STAT LST:=LPT: first |
+| Serial | The serial port is the WiFi modem (TTY: in CP/M-8000) |
+| Processor checks | All 2,274 programs recorded on a real Z8001 give the same registers, memory, flags and bus cycles, with the same clock count in the 197 that were timed; 58,000 arithmetic cases and 83 published instruction timings agree as well (tests/z8001test) |
+| Tested | CP/M-8000 1.1 from its floppies: DIR, STAT, PIP, FORMAT, COPY (starting from the copy), printing, the serial console, a hard disc filled with the whole system, and the Wumpus game compiled and linked from its C source there and played; colour; saved states |
+
+Hardware details follow MAME's m20 driver (Christian Groessler, BSD-3-Clause) and kdedon's M20_MiSTer documents, read for reference; the code is new. ROM: `m20.rom`, 8K, or 16K with a monitor in its second half; in personal builds only. CP/M-8000 loses what's typed while it's starting or going back to its prompt after an error: that's its own. Not yet: PCOS (there was no system disc here to try), the 8086 board that runs MS-DOS and CP/M-86, the IEEE-488 and second serial boards, and the wait states while the picture is drawn (the real one is a few per cent slower).
+
+## Exidy Sorcerer
+
+| Feature | Status |
+|---|---|
+| Hardware | The Z80 at 2.106 MHz, 48K of RAM, the 4K Standard Monitor at E000h (also seen at 0000h from a reset until it runs in its place), a ROM PAC at C000h |
+| Models | With the Standard BASIC, Word Processor or Z80 Development ROM PAC, or without one (the monitor). Another ROM PAC can be opened as a .ROM file of up to 8K |
+| Video | 64 x 30 characters from F080h, 8 x 8 dots: 128 from the character ROM and 128 the program draws itself (FC00h) |
+| Keyboard | The whole keyboard with its numeric pad and GRAPHIC key. SHIFT LOCK shifts only the letters, and starts down because BASIC and the monitor want capitals. On a PC keyboard: Alt or F1 is GRAPHIC, F2 REPEAT, F3 LINE FEED, F4 STOP, Escape ESC (SEL), Home CLEAR, F12 RESET; Backspace is SHIFT+RUB, which deletes in BASIC, the monitor and CP/M. The d-pad presses the pad's 8, 2, 4 and 6 |
+| Tapes | .TAPE files, the bytes the UART receives; both recorders' motors, 300 and 1200 baud, fast loading by default. Opening a BASIC tape types CLOAD and RUN; any other goes to the monitor's LOG. What's saved is kept as a .TAPE |
+| Programs | .SNP snapshots, and .BIN programs (BASIC ones need the BASIC ROM PAC) |
+| Discs | The Micropolis controller at BE00h and its boot ROM at BC00h, with four drives of 332,640-byte .DSK images (77 tracks of 16 sectors of 270 bytes), read and written. Opening a disc starts the monitor and types GO BC00; the controller takes the RAM from BC00h, so it's only there after a start or RESET with a disc in. New discs come formatted for CP/M |
+| Printer and sound | The parallel port: a printer (SET O=L, or SET O=P for plain output), or the speaker that games drive through it |
+| Serial | The UART's RS-232 side (port FEh, bit 7; SET O=S) is the WiFi modem |
+| Tested | BASIC (a program CSAVEd and loaded back), the Word Processor and Development PACs starting, the monitor (DU, SET), the game DStar from tape; Exidy CP/M 1.42 (DIR, STAT, SAVE to another disc with the checksums checked), Chomp, Galx and DStar from disc |
+
+Hardware details follow MAME's sorcerer driver (Kevin Thacker, Robbbert) and Fruit-bat's pico-sorcerer-2 for the disc controller, read for reference; the code is new. ROM: `sorcerer.rom` = the monitor (4K), characters (1K), disc boot ROM (256 bytes, padded to 1K), then Standard BASIC, the Word Processor and the Development PAC (8K each); in personal builds only. Not yet: the S-100 expansion unit, the video/disc unit and the Dreamdisk controller.
+
 ## Grundy NewBrain
 
 | Feature | Status |
@@ -216,6 +286,20 @@ Not yet: MSX2+/turboR, V9938 interlace and page blinking, horizontal adjust, map
 | Disks | Atom DOS with the 8271 controller (interrupt on NMI); `.DSK`/`.40T` 100K images, read and write; *DOS and the first file run automatically |
 
 Not yet: the utility ROM socket at #A000, real-time tape signals (custom loaders), a second drive.
+
+## Acorn System 3 and System 5
+
+| Feature | Status |
+|---|---|
+| System 3 (1980) | A 6502 at 1 MHz, the INS8154, the 40 x 25 teletext VDU card (6845 and SAA5050: colours, graphics, double height, flashing), Acorn DOS |
+| System 5 (1982) | A 6502A at 2 MHz, a 6522 in the INS8154's place, the 80 x 25 VDU card with its own character ROM, the 80-column Acorn DOS |
+| Memory | 1K on the processor card, &2000-&BFFF and &C000-&DFFF. System BASIC and its floating point are in &C000-&DFFF at switch-on, as if loaded from disc: `GO C2B2` starts BASIC. Other programs can load over them |
+| Discs | The 8271 card, two drives, `.SSD` of 40 or 80 tracks, read and write; FORM40 and FORM80 format them. Files run by name; a disc's `!BOOT` or only program starts when it's opened |
+| Printer | On the Versatile Interface Board's 6522: CTRL-B turns it on, CTRL-C off |
+| Keyboard | The ASCII keyboard with its strobe, repeat and CAPS LOCK (on at first); SPACE held during BREAK runs the disc's BOOT file |
+| Tested | On both: CAT, INFO, System BASIC and FPRINT, SAVE and LOAD, FORM40 and its verify, printing, BREAK, saved states; teletext and 80-column programs |
+
+System BASIC is the Atom's ancestor: PRINT needs `'` for a new line, and programs finish with END. Hardware details follow MAME's BSD-licensed acrnsys driver and Acorn bus cards, read for reference; the code is new. Not yet: Econet, the System 2 and 4, the 6809 processor card, cassettes.
 
 ## Victor 9000 / ACT Sirius 1
 
@@ -428,5 +512,24 @@ A mid-1990s PC compatible: a 486DX2-66 (or DX4-100, or DX-33 for games that run 
 - The processor runs the full 386/486 instruction set in real, protected and virtual-8086 modes, with paging, task switching and the FPU: what DOS extenders, EMM386-style memory managers and protected-mode systems use. It is checked against hardware-recorded 386 test suites (see [Tests](development.md#tests)).
 - Save states (quick save and resume) include the whole machine; the hard disk itself lives in its file.
 - **Network:** an NE2000 Ethernet card at 300h, IRQ 10, on a private network with a router to the internet (like QEMU's user-mode networking): the PC gets 10.0.2.15 by DHCP, the gateway 10.0.2.2 is also the phone itself, and 10.0.2.3 answers DNS with the phone's resolver. TCP and UDP go out through ordinary sockets, so FTP, telnet, IRC, web browsers and mail work; ping works where Android allows it. Load a packet driver (NE2000.COM 0x60 10 0x300) for DOS programs such as mTCP; Windows 95/98 has its own NE2000 driver (I/O 300, IRQ 10).
+
+## Pentium PC
+
+A PC of 1997: a Pentium MMX at 233 MHz (or 75 to 200), 16 to 256 MB of RAM (64 MB as it comes), a Cirrus Logic GD5446 PCI graphics card with 4 MB, a 3dfx Voodoo Graphics card for 3D games, a Sound Blaster 16, bus-master IDE with a hard disk and a CD-ROM drive, an NE2000 network card, a floppy drive, a PS/2 mouse and a 104-key keyboard, on an Intel 440FX/PIIX3 board with SeaBIOS as its BIOS. It's a separate computer from the 486 PC (Computer → PC compatible), with its own hard disk and CD.
+
+| Feature | Status |
+|---|---|
+| Processor | The Pentium's instructions, FPU and MMX. On 64-bit x86 and ARM processors they're translated to the device's own code as they run, which is many times faster than interpreting them. iPhones and iPads don't let apps do that, so there it's interpreted and much slower. A device that can't manage the chosen speed gets a slower processor, while the clock, the sound and the picture keep time |
+| Speed and memory | In the computer's settings: 75, 90, 100, 120, 133, 150, 166, 200 or 233 MHz; 16, 32, 64, 128 or 256 MB. Changing either restarts the computer |
+| Hard disk | A new one with FreeDOS (64 to 500 MB), or blank (2, 4 or 8 GB) to install an operating system on from a CD; a blank one takes up room only as it fills. Images (.IMG, .HDD, .VHD) are used in place |
+| CD-ROM | ISO images and BIN/CUE sets with audio tracks. With no hard disk the PC starts from the CD; **Start from the CD** chooses it otherwise. An ISO opened while another kind of computer is on goes to the 486 PC, so choose the Pentium first |
+| Floppy | 360K to 2.88 MB images. The BIOS tries the floppy first, then the hard disk, then the CD |
+| Sound | Sound Blaster 16 with OPL3 FM music (BLASTER=A220 I5 D1 H5 T6). The MPU-401 answers, but nothing plays its MIDI |
+| Joystick | The analogue game port, with one stick |
+| Network, printer, modem | As on the 486 PC: NE2000 at 300h, IRQ 10; LPT1; the WiFi modem on COM1 |
+| 3dfx Voodoo | The original 4 MB card. It takes over the picture while a game that uses it runs. It can be taken out in the settings; that restarts the computer |
+| Tested | On a Linux PC only so far. FreeDOS; Doom; a Linux 6.8 kernel built for the Pentium MMX, with its hard disk, CD-ROM, network, Sound Blaster and memory protection tests; memtest86+; test programs for the PCI bus, bus-master IDE, sound and game port; saved states. The processor against recordings from real chips. Windows has not been installed on it, no 3dfx game has been run (only a test program that draws through the card), and it has not been tried on a phone or a Mac; the ARM version has run Linux and Doom under emulation |
+
+The hardware is written from the chips' documented behaviour; ROMs: `seabios.bin` and `vgabios-cirrus.bin` (SeaBIOS, LGPL v3). Not yet: a MIDI synthesiser, USB, ACPI (power management is by APM), a second hard disk.
 
 [Back to the README](../README.md)

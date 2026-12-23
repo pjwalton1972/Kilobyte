@@ -1,11 +1,12 @@
 # RetroBeeb
 
-A BBC Micro, Electron and Atom emulator, and an Econet server for Linux, the Raspberry Pi, Windows and the Mac.
+A BBC Micro, Electron, Atom and Acorn System emulator, and an Econet server for Linux, the Raspberry Pi, Windows and the Mac.
 
 ## RetroBeeb, the app
 
 The BBC Micro Models A, B, B+ and B+ 128, the BBC Master 128 and Master
-Compact, the Acorn Electron (with its Plus 1 and Plus 3) and Atom, and the
+Compact, the Acorn Electron (with its Plus 1 and Plus 3) and Atom, the Acorn
+System 3 and System 5 (the rack computers before them), and the
 Acorn Cambridge Workstation (a 32016 running Panos), with
 discs, hard discs, tapes, the 6502, 32016, Z80 and 80186 Second Processors, the Torch
 Z80, the Teletext Adapter and Econet,
@@ -38,7 +39,7 @@ games folder the first time it starts: Acorn's Welcome disc, the ARM
 Evaluation System's six discs (ARM BASIC, the assemblers, C, Lisp, Prolog,
 Fortran 77), the Z80 Second Processor's CP/M discs, the Torch's utilities,
 the Master 512's DOS Plus, the Cambridge Workstation's Panos on a Winchester,
-a teletext capture, and the Music 5000's system disc (on a Master: *EXEC
+a teletext capture, Acorn DOS and BASIC for the System 3 and 5, and the Music 5000's system disc (on a Master: *EXEC
 !BOOT, then *EXEC runner for Music Studio) with Hybrid's AMPLE Nucleus ROM.
 
 ## RetroBeeb Server

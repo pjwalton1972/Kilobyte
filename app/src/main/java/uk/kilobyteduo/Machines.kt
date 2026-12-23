@@ -417,6 +417,85 @@ object Sol20Profile : MachineProfile() {
     }
 }
 
+object SorcererProfile : MachineProfile() {
+    override val family = "sorcerer"
+    override val nativeId = NativeMachine.SORCERER
+    override val familyName = "Exidy Sorcerer"
+    // The monitor (4K), characters (1K), disc boot ROM (1K), then the BASIC, Word Processor and Development PACs (8K each).
+    override val roms = listOf("sorcerer.rom")
+    override val models = listOf(
+        ModelInfo(1, "Sorcerer (BASIC)", "Z80, 48K, 64 x 30 screen with your own characters, the BASIC ROM PAC; tapes, and CP/M from Micropolis discs"),
+        ModelInfo(2, "Sorcerer (Word Processor)", "The same computer with the Word Processor PAC"),
+        ModelInfo(3, "Sorcerer (Development PAC)", "The same computer with the Z80 Development PAC: assembler and debugger"),
+        ModelInfo(4, "Sorcerer (no ROM PAC)", "The same computer starting in its monitor"))
+    override val fileTypes = setOf("tape", "snp", "dsk", "bin", "rom")
+    /** A Micropolis disc image: 77 tracks of 16 sectors of 270 bytes. */
+    fun isDisc(size: Int) = size == 332640
+    /** A .BIN program: 7 bytes, its name, 1Ah, then where it starts and ends, which its length must agree with. */
+    fun isProgram(d: ByteArray): Boolean {
+        val i = (7 until minOf(d.size, 40)).firstOrNull { d[it] == 0x1A.toByte() } ?: return false
+        if (i + 8 > d.size) return false
+        fun w(k: Int) = (d[k].toInt() and 0xFF) or ((d[k + 1].toInt() and 0xFF) shl 8)
+        return w(i + 5) >= w(i + 3) && w(i + 5) - w(i + 3) in (d.size - i - 7 - 128)..(d.size - i - 7)
+    }
+    override fun layoutFor(model: Int) = SorcererLayout.layout
+    private val pad = mapOf(
+        KeyEvent.KEYCODE_NUMPAD_0 to 104, KeyEvent.KEYCODE_NUMPAD_1 to 105, KeyEvent.KEYCODE_NUMPAD_2 to 113, KeyEvent.KEYCODE_NUMPAD_3 to 124,
+        KeyEvent.KEYCODE_NUMPAD_4 to 106, KeyEvent.KEYCODE_NUMPAD_5 to 114, KeyEvent.KEYCODE_NUMPAD_6 to 115, KeyEvent.KEYCODE_NUMPAD_7 to 108,
+        KeyEvent.KEYCODE_NUMPAD_8 to 107, KeyEvent.KEYCODE_NUMPAD_9 to 116, KeyEvent.KEYCODE_NUMPAD_DOT to 112, KeyEvent.KEYCODE_NUMPAD_ADD to 96,
+        KeyEvent.KEYCODE_NUMPAD_SUBTRACT to 99, KeyEvent.KEYCODE_NUMPAD_MULTIPLY to 97, KeyEvent.KEYCODE_NUMPAD_DIVIDE to 98)
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(SorcererLayout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(SorcererLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(SorcererLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(SorcererLayout.CTRL)
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> intArrayOf(SorcererLayout.GRAPHIC)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(SorcererLayout.LOCK)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(SorcererLayout.SEL)
+        KeyEvent.KEYCODE_TAB -> intArrayOf(SorcererLayout.TAB)
+        KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> intArrayOf(SorcererLayout.SHIFT, SorcererLayout.RUB)     // RUB
+        KeyEvent.KEYCODE_MOVE_HOME -> intArrayOf(SorcererLayout.CLEAR)
+        KeyEvent.KEYCODE_F1 -> intArrayOf(SorcererLayout.GRAPHIC)
+        KeyEvent.KEYCODE_F2 -> intArrayOf(SorcererLayout.REPEAT)
+        KeyEvent.KEYCODE_F3 -> intArrayOf(SorcererLayout.LINEFEED)
+        KeyEvent.KEYCODE_F4 -> intArrayOf(SorcererLayout.STOP)
+        KeyEvent.KEYCODE_F12 -> intArrayOf(SorcererLayout.RESET)
+        // the numeric pad's arrows
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(107)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(113)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(106)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(115)
+        KeyEvent.KEYCODE_MINUS -> intArrayOf(92)
+        KeyEvent.KEYCODE_EQUALS -> intArrayOf(123)
+        KeyEvent.KEYCODE_LEFT_BRACKET -> intArrayOf(83)
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> intArrayOf(82)
+        KeyEvent.KEYCODE_BACKSLASH -> intArrayOf(80)
+        KeyEvent.KEYCODE_SEMICOLON -> intArrayOf(74)
+        KeyEvent.KEYCODE_APOSTROPHE -> intArrayOf(84)                                  // : and *
+        KeyEvent.KEYCODE_GRAVE -> intArrayOf(81)                                       // @
+        KeyEvent.KEYCODE_COMMA -> intArrayOf(64)
+        KeyEvent.KEYCODE_PERIOD -> intArrayOf(73)
+        KeyEvent.KEYCODE_SLASH -> intArrayOf(72)
+        else -> pad[keyCode]?.let { intArrayOf(it) } ?: byLabel(keyCode, SorcererLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${SorcererLayout.RETURN}"
+        PadButton.B -> "key:${SorcererLayout.SPACE}"
+        PadButton.X -> "key:${SorcererLayout.GRAPHIC}"
+        PadButton.Y -> "key:${SorcererLayout.SEL}"
+        else -> commonDefault(b)
+    }
+    // There's no joystick: games steer with the numeric pad's 8, 2, 4 and 6
+    override val joystickTypes = listOf(JoystickType.BBC_CURSOR)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+        if (bits and NativeMachine.JOY_UP != 0) add(107)
+        if (bits and NativeMachine.JOY_DOWN != 0) add(113)
+        if (bits and NativeMachine.JOY_LEFT != 0) add(106)
+        if (bits and NativeMachine.JOY_RIGHT != 0) add(115)
+        if (bits and NativeMachine.JOY_FIRE != 0) add(SorcererLayout.SPACE)
+    }
+}
+
 object Zx81Profile : MachineProfile() {
     override val family = "zx81"
     override val nativeId = NativeMachine.ZX81
@@ -843,6 +922,163 @@ object PlexusProfile : MachineProfile() {
         data.size >= 0x30 && data[0x1A] == 'p'.code.toByte() && data[0x1B] == 'd'.code.toByte() && data[0x20] == '/'.code.toByte()
 }
 
+object C900Profile : MachineProfile() {
+    override val family = "c900"
+    override val nativeId = NativeMachine.C900
+    override val familyName = "Commodore 900"
+    // The boot ROM (32K), then optionally the text board's character ROM (4K).
+    override val roms = listOf("c900.rom")
+    override val models = listOf(
+        ModelInfo(1, "Commodore 900 (graphics)", "Z8001 at 6 MHz, 1 MB, 1024 x 800 and a mouse: the Unix-like Coherent from a hard disc or floppies"),
+        ModelInfo(2, "Commodore 900 (text)", "The same computer with the 80 x 25 text display"))
+    override val fileTypes = setOf("img", "hdd", "bin")
+    override val hasMouse = true
+    override val stickMouseByDefault = true
+    const val HARD_DISC = 21307392
+    /** Its hard disc, or a floppy: 2392 blocks, often without the empty end. */
+    fun isDisc(size: Int) = size == HARD_DISC || size in 1180000..1224704
+    override fun layoutFor(model: Int) = C900Layout.layout
+    private val KEYS: Map<Int, Int> by lazy {
+        val m = HashMap<Int, Int>()
+        for ((row, first) in listOf("QWERTYUIOP" to 16, "ASDFGHJKL" to 30, "ZXCVBNM" to 44))
+            row.forEachIndexed { i, ch -> m[KeyEvent.KEYCODE_A + (ch - 'A')] = first + i }
+        for (d in 0..9) m[KeyEvent.KEYCODE_0 + d] = if (d == 0) 11 else d + 1
+        for (f in 0..9) m[KeyEvent.KEYCODE_F1 + f] = C900Layout.F1 + f
+        m[KeyEvent.KEYCODE_F11] = C900Layout.HELP; m[KeyEvent.KEYCODE_F12] = C900Layout.F12
+        m[KeyEvent.KEYCODE_ALT_LEFT] = C900Layout.ALT; m[KeyEvent.KEYCODE_ALT_RIGHT] = C900Layout.ALT
+        m[KeyEvent.KEYCODE_ESCAPE] = C900Layout.ESC; m[KeyEvent.KEYCODE_MINUS] = 12; m[KeyEvent.KEYCODE_EQUALS] = 13
+        m[KeyEvent.KEYCODE_DEL] = C900Layout.BACKSPACE; m[KeyEvent.KEYCODE_FORWARD_DEL] = C900Layout.DEL; m[KeyEvent.KEYCODE_TAB] = C900Layout.TAB
+        m[KeyEvent.KEYCODE_LEFT_BRACKET] = 26; m[KeyEvent.KEYCODE_RIGHT_BRACKET] = 27; m[KeyEvent.KEYCODE_ENTER] = C900Layout.RETURN
+        m[KeyEvent.KEYCODE_CTRL_LEFT] = C900Layout.CTRL; m[KeyEvent.KEYCODE_CTRL_RIGHT] = C900Layout.CTRL
+        m[KeyEvent.KEYCODE_SEMICOLON] = 39; m[KeyEvent.KEYCODE_APOSTROPHE] = 40; m[KeyEvent.KEYCODE_GRAVE] = 41; m[KeyEvent.KEYCODE_BACKSLASH] = 43
+        m[KeyEvent.KEYCODE_SHIFT_LEFT] = C900Layout.LSHIFT; m[KeyEvent.KEYCODE_SHIFT_RIGHT] = C900Layout.RSHIFT
+        m[KeyEvent.KEYCODE_COMMA] = 51; m[KeyEvent.KEYCODE_PERIOD] = 52; m[KeyEvent.KEYCODE_SLASH] = 53
+        m[KeyEvent.KEYCODE_SPACE] = C900Layout.SPACE; m[KeyEvent.KEYCODE_CAPS_LOCK] = C900Layout.CAPS
+        m[KeyEvent.KEYCODE_DPAD_UP] = C900Layout.UP; m[KeyEvent.KEYCODE_DPAD_DOWN] = C900Layout.DOWN
+        m[KeyEvent.KEYCODE_DPAD_LEFT] = C900Layout.LEFT; m[KeyEvent.KEYCODE_DPAD_RIGHT] = C900Layout.RIGHT
+        val pad = intArrayOf(82, 79, 80, 81, 75, 76, 77, 71, 72, 73)
+        for (d in 0..9) m[KeyEvent.KEYCODE_NUMPAD_0 + d] = pad[d]
+        m[KeyEvent.KEYCODE_NUMPAD_SUBTRACT] = 74; m[KeyEvent.KEYCODE_NUMPAD_ADD] = 78; m[KeyEvent.KEYCODE_NUMPAD_DOT] = 89
+        m[KeyEvent.KEYCODE_NUMPAD_ENTER] = C900Layout.ENTER; m[KeyEvent.KEYCODE_NUMPAD_MULTIPLY] = 55; m[KeyEvent.KEYCODE_NUMPAD_DIVIDE] = 90
+        m
+    }
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = KEYS[keyCode]?.let { intArrayOf(it) }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "mouseL"
+        PadButton.B -> "key:${C900Layout.RETURN}"
+        PadButton.X -> "key:${C900Layout.SPACE}"
+        PadButton.Y -> "key:${C900Layout.ESC}"
+        PadButton.L2 -> "mouse"
+        else -> commonDefault(b)
+    }
+}
+
+object M20Profile : MachineProfile() {
+    override val family = "m20"
+    override val nativeId = NativeMachine.M20
+    override val familyName = "Olivetti M20"
+    // The boot ROM (8K, or 16K with a monitor in the second half).
+    override val roms = listOf("m20.rom")
+    override val models = listOf(
+        ModelInfo(1, "Olivetti M20", "Z8001 at 4 MHz, 512K, 512 x 256 black and white: PCOS or CP/M-8000 from discs (.IMG)"),
+        ModelInfo(2, "Olivetti M20 (4 colours)", "The same with a colour display: 4 colours of 8"),
+        ModelInfo(3, "Olivetti M20 (8 colours)", "The same with a colour display: all 8"),
+        ModelInfo(4, "Olivetti M20 (128K)", "As first sold, for the first versions of PCOS"))
+    override val fileTypes = setOf("img", "hdd")
+    /** An M20 disc by its size: 35 tracks, two sides (with or without the first track's padding). */
+    fun isDisc(size: Int) = size == 286720 || size == 284672
+    const val HARD_DISC = 9123840
+    override fun layoutFor(model: Int) = M20Layout.layout
+    private val KEYS: Map<Int, IntArray> by lazy {
+        val m = HashMap<Int, IntArray>()
+        for (c in 'A'..'Z') m[KeyEvent.KEYCODE_A + (c - 'A')] = intArrayOf(M20Layout.letter(c))
+        for (d in 0..9) { m[KeyEvent.KEYCODE_0 + d] = intArrayOf(M20Layout.digit(d)); m[KeyEvent.KEYCODE_NUMPAD_0 + d] = intArrayOf(M20Layout.pad(d)) }
+        for ((k, v) in listOf(KeyEvent.KEYCODE_ENTER to M20Layout.RETURN, KeyEvent.KEYCODE_NUMPAD_ENTER to M20Layout.RETURN, KeyEvent.KEYCODE_SPACE to M20Layout.SPACE,
+            KeyEvent.KEYCODE_SHIFT_LEFT to M20Layout.SHIFT, KeyEvent.KEYCODE_SHIFT_RIGHT to M20Layout.SHIFT,
+            KeyEvent.KEYCODE_CTRL_LEFT to M20Layout.CTRL, KeyEvent.KEYCODE_CTRL_RIGHT to M20Layout.CTRL,
+            KeyEvent.KEYCODE_ALT_LEFT to M20Layout.COMMAND, KeyEvent.KEYCODE_ALT_RIGHT to M20Layout.COMMAND,
+            KeyEvent.KEYCODE_F1 to M20Layout.S1, KeyEvent.KEYCODE_F2 to M20Layout.S2, KeyEvent.KEYCODE_DEL to M20Layout.S2, KeyEvent.KEYCODE_FORWARD_DEL to M20Layout.S1,
+            KeyEvent.KEYCODE_MINUS to 38, KeyEvent.KEYCODE_EQUALS to 39, KeyEvent.KEYCODE_GRAVE to 40, KeyEvent.KEYCODE_LEFT_BRACKET to 41, KeyEvent.KEYCODE_RIGHT_BRACKET to 44,
+            KeyEvent.KEYCODE_SEMICOLON to 42, KeyEvent.KEYCODE_APOSTROPHE to 43, KeyEvent.KEYCODE_BACKSLASH to M20Layout.BACKSLASH,
+            KeyEvent.KEYCODE_COMMA to 45, KeyEvent.KEYCODE_PERIOD to 46, KeyEvent.KEYCODE_SLASH to 47,
+            KeyEvent.KEYCODE_NUMPAD_DOT to 52, KeyEvent.KEYCODE_NUMPAD_ADD to 64, KeyEvent.KEYCODE_NUMPAD_SUBTRACT to 65,
+            KeyEvent.KEYCODE_NUMPAD_MULTIPLY to 66, KeyEvent.KEYCODE_NUMPAD_DIVIDE to 67,
+            KeyEvent.KEYCODE_DPAD_UP to M20Layout.pad(8), KeyEvent.KEYCODE_DPAD_DOWN to M20Layout.pad(2),
+            KeyEvent.KEYCODE_DPAD_LEFT to M20Layout.pad(4), KeyEvent.KEYCODE_DPAD_RIGHT to M20Layout.pad(6))) m[k] = intArrayOf(v)
+        // the M20 has no ESC or TAB: CTRL and [, CTRL and I; CTRL and RESET together start the system again
+        m[KeyEvent.KEYCODE_ESCAPE] = intArrayOf(M20Layout.CTRL, 41)
+        m[KeyEvent.KEYCODE_TAB] = intArrayOf(M20Layout.CTRL, M20Layout.letter('I'))
+        m[KeyEvent.KEYCODE_F12] = intArrayOf(M20Layout.CTRL, M20Layout.RESET)
+        m
+    }
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = KEYS[keyCode]
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "key:${M20Layout.RETURN}"
+        PadButton.B -> "key:${M20Layout.SPACE}"
+        PadButton.X -> "key:${M20Layout.S1}"
+        PadButton.Y -> "key:${M20Layout.S2}"
+        else -> commonDefault(b)
+    }
+    // There's no joystick: programs steer with the numeric pad's 8, 2, 4 and 6
+    override val joystickTypes = listOf(JoystickType.BBC_CURSOR)
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = buildList {
+        if (bits and NativeMachine.JOY_UP != 0) add(M20Layout.pad(8))
+        if (bits and NativeMachine.JOY_DOWN != 0) add(M20Layout.pad(2))
+        if (bits and NativeMachine.JOY_LEFT != 0) add(M20Layout.pad(4))
+        if (bits and NativeMachine.JOY_RIGHT != 0) add(M20Layout.pad(6))
+        if (bits and NativeMachine.JOY_FIRE != 0) add(M20Layout.SPACE)
+    }
+}
+
+object TriplexProfile : MachineProfile() {
+    override val family = "triplex"
+    override val nativeId = NativeMachine.TRIPLEX
+    override val familyName = "Torch Triple X"
+    // The Caretaker ROM (16K), then a serial number (4 bytes) so that no key disc is needed.
+    override val roms = listOf("triplex.rom")
+    override val models = listOf(ModelInfo(1, "Torch Triple X", "68010, 2 MB, mouse and OpenTop desktop: Torch's Unix from a hard disc image (.IMG)"))
+    // (.imd: key discs and floppies; .img: hard discs, and floppies of up to 1.44 MB)
+    override val fileTypes = setOf("img", "imd")
+    override val hasMouse = true
+    override val stickMouseByDefault = true
+    /** A Triple X hard disc: Torch's partition table. */
+    fun isTriplexDisk(d: ByteArray) = d.size > 13 && String(d, 2, 11, Charsets.ISO_8859_1) == "XpArTiTiOnS"
+    override fun layoutFor(model: Int) = TriplexLayout.layout
+    private val KEYS: Map<Int, Int> by lazy {
+        val m = HashMap<Int, Int>()
+        for ((row, first) in listOf("QWERTYUIOP" to 16, "ASDFGHJKL" to 30, "ZXCVBNM" to 44))
+            row.forEachIndexed { i, ch -> m[KeyEvent.KEYCODE_A + (ch - 'A')] = first + i }
+        for (d in 0..9) m[KeyEvent.KEYCODE_0 + d] = if (d == 0) 11 else d + 1
+        for (f in 0..9) m[KeyEvent.KEYCODE_F1 + f] = TriplexLayout.F1 + f
+        m[KeyEvent.KEYCODE_F11] = TriplexLayout.HELP; m[KeyEvent.KEYCODE_F12] = TriplexLayout.DIAMOND
+        m[KeyEvent.KEYCODE_ALT_LEFT] = TriplexLayout.DIAMOND; m[KeyEvent.KEYCODE_ALT_RIGHT] = TriplexLayout.DIAMOND
+        m[KeyEvent.KEYCODE_ESCAPE] = TriplexLayout.ESC; m[KeyEvent.KEYCODE_MINUS] = 12; m[KeyEvent.KEYCODE_EQUALS] = 13
+        m[KeyEvent.KEYCODE_DEL] = TriplexLayout.BACKSPACE; m[KeyEvent.KEYCODE_FORWARD_DEL] = 82; m[KeyEvent.KEYCODE_TAB] = TriplexLayout.TAB
+        m[KeyEvent.KEYCODE_LEFT_BRACKET] = 26; m[KeyEvent.KEYCODE_RIGHT_BRACKET] = 27; m[KeyEvent.KEYCODE_ENTER] = TriplexLayout.RETURN
+        m[KeyEvent.KEYCODE_CTRL_LEFT] = TriplexLayout.CTRL; m[KeyEvent.KEYCODE_CTRL_RIGHT] = TriplexLayout.CTRL
+        m[KeyEvent.KEYCODE_SEMICOLON] = 39; m[KeyEvent.KEYCODE_APOSTROPHE] = 40; m[KeyEvent.KEYCODE_GRAVE] = 41; m[KeyEvent.KEYCODE_BACKSLASH] = 43
+        m[KeyEvent.KEYCODE_SHIFT_LEFT] = TriplexLayout.LSHIFT; m[KeyEvent.KEYCODE_SHIFT_RIGHT] = TriplexLayout.RSHIFT
+        m[KeyEvent.KEYCODE_COMMA] = 51; m[KeyEvent.KEYCODE_PERIOD] = 52; m[KeyEvent.KEYCODE_SLASH] = 53
+        m[KeyEvent.KEYCODE_SPACE] = TriplexLayout.SPACE; m[KeyEvent.KEYCODE_CAPS_LOCK] = TriplexLayout.CAPS
+        m[KeyEvent.KEYCODE_DPAD_UP] = TriplexLayout.UP; m[KeyEvent.KEYCODE_DPAD_DOWN] = TriplexLayout.DOWN
+        m[KeyEvent.KEYCODE_DPAD_LEFT] = TriplexLayout.LEFT; m[KeyEvent.KEYCODE_DPAD_RIGHT] = TriplexLayout.RIGHT
+        val pad = intArrayOf(83, 79, 80, 81, 75, 76, 77, 71, 72, 73)
+        for (d in 0..9) m[KeyEvent.KEYCODE_NUMPAD_0 + d] = pad[d]
+        m[KeyEvent.KEYCODE_NUMPAD_SUBTRACT] = 74; m[KeyEvent.KEYCODE_NUMPAD_ADD] = 78; m[KeyEvent.KEYCODE_NUMPAD_DOT] = 82
+        m[KeyEvent.KEYCODE_NUMPAD_ENTER] = 84; m[KeyEvent.KEYCODE_NUMPAD_MULTIPLY] = 85; m[KeyEvent.KEYCODE_NUMPAD_DIVIDE] = 86
+        m
+    }
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = KEYS[keyCode]?.let { intArrayOf(it) }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.A -> "mouseL"
+        PadButton.B -> "key:${TriplexLayout.RETURN}"
+        PadButton.X -> "key:${TriplexLayout.SPACE}"
+        PadButton.Y -> "key:${TriplexLayout.ESC}"
+        PadButton.L2 -> "mouse"
+        else -> commonDefault(b)
+    }
+}
+
 object Osborne1Profile : MachineProfile() {
     override val family = "osborne1"
     override val nativeId = NativeMachine.OSBORNE1
@@ -1231,6 +1467,49 @@ object AtomProfile : MachineProfile() {
     }
 }
 
+object AcornSystemProfile : MachineProfile() {
+    override val family = "acornsys"
+    override val nativeId = NativeMachine.ACORNSYS
+    override val familyName = "Acorn System"
+    // The System 3's DOS and the System 5's (4K each), the 80-column character ROM, System BASIC
+    // and its floating point; the teletext characters are the BBC's.
+    override val roms = listOf("acornsys-dos3.rom", "acornsys-dos5.rom", "acornsys-char80.rom", "acornsys-basic.rom", "acornsys-float.rom", "bbc-teletext.rom")
+    override val models = listOf(
+        ModelInfo(3, "Acorn System 3", "the 1980 rack computer: 6502 at 1 MHz, teletext screen, Acorn DOS (GO C2B2 for BASIC)"),
+        ModelInfo(5, "Acorn System 5", "the last of them, 1982: 6502A at 2 MHz, 80 columns, Acorn DOS (GO C2B2 for BASIC)"),
+    )
+    override val fileTypes = setOf("ssd")
+    override fun layoutFor(model: Int) = AcornSystemLayout.layout
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> intArrayOf(AcornSystemLayout.RETURN)
+        KeyEvent.KEYCODE_SPACE -> intArrayOf(AcornSystemLayout.SPACE)
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> intArrayOf(AcornSystemLayout.SHIFT)
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> intArrayOf(AcornSystemLayout.CTRL)
+        KeyEvent.KEYCODE_CAPS_LOCK -> intArrayOf(AcornSystemLayout.CAPS)
+        KeyEvent.KEYCODE_ESCAPE -> intArrayOf(AcornSystemLayout.ESC)
+        KeyEvent.KEYCODE_DEL -> intArrayOf(AcornSystemLayout.DELETE)
+        KeyEvent.KEYCODE_TAB -> intArrayOf(AcornSystemLayout.TAB)
+        KeyEvent.KEYCODE_MOVE_END -> intArrayOf(AcornSystemLayout.COPY)
+        KeyEvent.KEYCODE_DPAD_UP -> intArrayOf(AcornSystemLayout.UP)
+        KeyEvent.KEYCODE_DPAD_DOWN -> intArrayOf(AcornSystemLayout.DOWN)
+        KeyEvent.KEYCODE_DPAD_LEFT -> intArrayOf(AcornSystemLayout.LEFT)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> intArrayOf(AcornSystemLayout.RIGHT)
+        KeyEvent.KEYCODE_F12 -> intArrayOf(AcornSystemLayout.BREAK)
+        else -> byLabel(keyCode, AcornSystemLayout.layout)
+    }
+    override fun defaultAction(b: PadButton) = when (b) {
+        PadButton.B -> "key:${AcornSystemLayout.SPACE}"
+        PadButton.X -> "key:${AcornSystemLayout.RETURN}"
+        PadButton.Y -> "key:${AcornSystemLayout.ESC}"
+        else -> commonDefault(b)
+    }
+    /** An Acorn DOS disc by its catalogue: something that starts at System BASIC's entry, &C2B2. */
+    fun isSystemDisc(d: ByteArray): Boolean {
+        if (d.size < 512 || d[0x105].toInt() and 7 != 0) return false
+        return (0 until (d[0x105].toInt() and 0xFF) / 8).any { d[0x10A + it * 8] == 0xB2.toByte() && d[0x10B + it * 8] == 0xC2.toByte() }
+    }
+}
+
 object OricProfile : MachineProfile() {
     override val family = "oric"
     override val nativeId = NativeMachine.ORIC
@@ -1533,6 +1812,28 @@ object Pc486Profile : MachineProfile() {
     /** A hard disk image, by size (floppies are at most 2.88 MB). */
     fun isHardDisk(ext: String, size: Long) = ext in setOf("hdd", "vhd", "hdf") || (ext in setOf("img", "ima") && size > 2949120)
     fun isCd(ext: String) = ext == "iso" || ext == "cue"
+}
+
+/** The same board a few years on, with the 486 PC's keys, controls and disks. */
+object PentiumProfile : MachineProfile() {
+    override val family = "pentium"
+    override val nativeId = NativeMachine.PENTIUM
+    override val familyName = "Pentium PC"
+    // SeaBIOS and its video BIOS for the Cirrus card (both LGPL).
+    override val roms = listOf("seabios.bin", "vgabios-cirrus.bin")
+    override val models = listOf(
+        ModelInfo(233, "Pentium 233 MMX", "PCI graphics, Sound Blaster 16, CD-ROM, 16 to 256 MB, 75 to 233 MHz"),
+    )
+    override val fileTypes = Pc486Profile.fileTypes
+    override val hasMouse = true
+    override fun layoutFor(model: Int) = PcLayout.at104Compact
+    override fun classicLayoutFor(model: Int) = PcLayout.at104
+    override val joystickTypes = Pc486Profile.joystickTypes
+    override fun joystickKeys(type: JoystickType, bits: Int): List<Int> = Pc486Profile.joystickKeys(type, bits)
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = if (keyCode == KeyEvent.KEYCODE_MENU) intArrayOf(0x15D) else Pc486Profile.physicalKey(keyCode, 66)
+    override fun defaultAction(b: PadButton) = Pc486Profile.defaultAction(b)
+    val SPEEDS = intArrayOf(233, 200, 166, 150, 133, 120, 100, 90, 75)
+    val MEMORY = intArrayOf(16, 32, 64, 128, 256)
 }
 
 object AtariStProfile : MachineProfile() {
@@ -2486,7 +2787,7 @@ object Machines {
         return sz == 1 && (ns == 10 || ns == 16)
     }
 
-    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile, Rm380zProfile, Rm480zProfile, NimbusProfile, Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, Pc1512Profile, Pc1640Profile, PcwProfile, AltairProfile, Sol20Profile)
+    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, AcornSystemProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, TriplexProfile, M20Profile, C900Profile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile, PentiumProfile, Rm380zProfile, Rm480zProfile, NimbusProfile, Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, Pc1512Profile, Pc1640Profile, PcwProfile, AltairProfile, Sol20Profile, SorcererProfile)
 
     fun forFamily(family: String): MachineProfile = all.firstOrNull { it.family == family } ?: SpectrumProfile
 
@@ -2494,15 +2795,17 @@ object Machines {
     class Maker(val name: String, val lineup: String, val machines: List<Pair<MachineProfile, ModelInfo>>)
 
     private fun makerOf(p: MachineProfile, model: Int): String = when (p) {
+        M20Profile -> "Olivetti"
+        TriplexProfile -> "Torch"
         BbcProfile -> if (model == 6) "Torch" else "Acorn"
-        ElectronProfile, AtomProfile, ArchimedesProfile -> "Acorn"
+        ElectronProfile, AtomProfile, AcornSystemProfile, ArchimedesProfile -> "Acorn"
         CpcProfile -> "Amstrad"
         Apple2Profile, MacProfile, Apple2gsProfile, LisaProfile -> "Apple"
         AtariProfile, AtariStProfile -> "Atari"
-        C64Profile, Vic20Profile, AmigaProfile, Plus4Profile, C128Profile, PetProfile -> "Commodore"
+        C64Profile, Vic20Profile, AmigaProfile, Plus4Profile, C128Profile, PetProfile, C900Profile -> "Commodore"
         DragonProfile -> "Dragon Data"
         PcProfile -> if (model == 2) "Tandy" else "IBM"
-        Pc486Profile -> "PC compatible"
+        Pc486Profile, PentiumProfile -> "PC compatible"
         MsxProfile -> "MSX"
         Victor9kProfile -> "Victor"
         Max80Profile -> "Lobo"
@@ -2520,26 +2823,28 @@ object Machines {
         NewBrainProfile -> "Grundy"
         AltairProfile -> if (model == 2) "IMSAI" else "MITS"
         Sol20Profile -> "Processor Technology"
+        SorcererProfile -> "Exidy"
         Pc1512Profile, Pc1640Profile, PcwProfile -> "Amstrad"
         else -> "Tandy"                                  // TRS-80, CoCo
     }
 
     private val LINEUPS = mapOf(
-        "Acorn" to "Archimedes A3000, Atom, BBC Micro, BBC Master, Electron",
+        "Acorn" to "Archimedes A3000, Atom, BBC Micro, BBC Master, Electron, System 3, System 5",
         "ACT" to "Apricot PC / Xi",
         "Amstrad" to "CPC 464, CPC 6128",
         "Apple" to "Apple II family, IIGS, Lisa, Macintosh",
         "Atari" to "800XL, ST",
-        "Commodore" to "64, 128, VIC-20, 16, Plus/4, Amiga, PET / CBM",
+        "Commodore" to "64, 128, VIC-20, 16, Plus/4, Amiga, PET / CBM, 900 (Unix-like Coherent)",
         "DEC" to "Rainbow 100",
         "Dragon Data" to "Dragon 32, Dragon 64",
+        "Exidy" to "Sorcerer",
         "IBM" to "PC/XT",
         "IMSAI" to "IMSAI 8080",
         "Lobo" to "MAX-80",
         "MITS" to "Altair 8800",
         "MSX" to "MSX1, MSX2 (the shared standard)",
         "Oric" to "Atmos, Oric-1",
-        "PC compatible" to "486 PC (SVGA, Sound Blaster 16, CD-ROM)",
+        "PC compatible" to "486 PC, Pentium PC (SVGA, Sound Blaster 16, CD-ROM)",
         "Plexus" to "P/20",
         "Processor Technology" to "Sol-20",
         "Research Machines" to "380Z, LINK 480Z, Nimbus PC-186",
@@ -2548,24 +2853,25 @@ object Machines {
         "Victor" to "Victor 9000 (ACT Sirius 1)",
         "Tandy" to "TRS-80, Color Computer 2, Tandy 1000",
         "Texas Instruments" to "TI-99/4A, TI-99/4",
-        "Torch" to "CF240 (a BBC Micro with Torch's Z80, running CPN)",
+        "Olivetti" to "M20 (PCOS and CP/M-8000)",
+        "Torch" to "CF240 (a BBC Micro with Torch's Z80, running CPN), Triple X (Unix)",
     )
 
     // (every edition now carries the Cambridge Workstation's and the Torch's ROMs)
     private fun modelShown(p: MachineProfile, model: Int) = true
 
     // Within a maker: families in this order, then each family's own model order.
-    private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, AtariProfile, AtariStProfile,
-        C64Profile, C128Profile, Vic20Profile, Plus4Profile, PetProfile, AmigaProfile, DragonProfile, PcProfile, Pc1512Profile, Pc1640Profile, PcwProfile, Pc486Profile, MsxProfile, OricProfile, SpectrumProfile, Zx81Profile, QlProfile,
-        Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, Rm380zProfile, Rm480zProfile, NimbusProfile,
-        Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, AltairProfile, Sol20Profile)
+    private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, AcornSystemProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, AtariProfile, AtariStProfile,
+        C64Profile, C128Profile, Vic20Profile, Plus4Profile, PetProfile, AmigaProfile, DragonProfile, PcProfile, Pc1512Profile, Pc1640Profile, PcwProfile, Pc486Profile, PentiumProfile, MsxProfile, OricProfile, SpectrumProfile, Zx81Profile, QlProfile,
+        Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, TriplexProfile, M20Profile, C900Profile, Rm380zProfile, Rm480zProfile, NimbusProfile,
+        Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, AltairProfile, Sol20Profile, SorcererProfile)
 
     /** Every computer grouped by manufacturer, alphabetically. */
     val makers: List<Maker> by lazy {
         ORDER.filter(::isAvailable).flatMap { p -> p.models.filter { modelShown(p, it.id) }.map { p to it } }
             .groupBy { makerOf(it.first, it.second.id) }
             .toSortedMap()
-            .map { (name, list) -> Maker(name, (LINEUPS[name] ?: "").let { if (isAvailable(LisaProfile)) it else it.replace(", Lisa", "") }.let { if (Product.RETROBEEB && name == "Acorn") "BBC Micro, BBC Master, Electron, Atom" else it }, list) }
+            .map { (name, list) -> Maker(name, (LINEUPS[name] ?: "").let { if (isAvailable(LisaProfile)) it else it.replace(", Lisa", "") }.let { if (Product.RETROBEEB && name == "Acorn") "BBC Micro, BBC Master, Electron, Atom, System 3, System 5" else it }, list) }
     }
 
     /** Which computer a file is for. .SNA is used by both, so look inside. */
@@ -2590,7 +2896,8 @@ object Machines {
             "rpk" -> Ti99Profile
             "vdk" -> DragonProfile
             "jv1", "jv3" -> Trs80Profile
-            "dsk" -> if (hint === NewBrainProfile) NewBrainProfile
+            "dsk" -> if (hint === SorcererProfile || SorcererProfile.isDisc(data.size)) SorcererProfile
+                else if (hint === NewBrainProfile) NewBrainProfile
                 else if (hint === AltairProfile || AltairProfile.isAltairDisk(data.size)) AltairProfile
                 else if (hint === PcwProfile || isPcwBootDisk(data)) PcwProfile
                 else if (hint === MsxProfile || hint === AtomProfile || hint === ApricotProfile || hint === Ti99Profile || hint === DragonProfile || hint === CocoProfile || hint === Trs80Profile || hint === OricProfile) hint
@@ -2609,7 +2916,7 @@ object Machines {
                 else if (hint === Apple2gsProfile || Apple2gsProfile.isVolume(ext, data.size)) Apple2gsProfile else Apple2Profile
             "do", "woz" -> if (hint === Apple2gsProfile) Apple2gsProfile else Apple2Profile
             "atm", "40t", "atd" -> AtomProfile
-            "ssd", "dsd" -> if (hint === ElectronProfile) ElectronProfile else BbcProfile
+            "ssd", "dsd" -> if (hint === ElectronProfile) ElectronProfile else if (ext == "ssd" && (hint === AcornSystemProfile || AcornSystemProfile.isSystemDisc(data))) AcornSystemProfile else BbcProfile
             "t42" -> BbcProfile
             // ADFS discs: the BBC's when a BBC is running
             "adf", "adl" -> if (hint === ElectronProfile) ElectronProfile
@@ -2655,9 +2962,9 @@ object Machines {
             "nib" -> if (hint === Apple2Profile || hint === Apple2gsProfile) hint else cbm
             "g64" -> cbm
             "td0" -> if (hint in cpmPortables || hint === PcwProfile || hint === NewBrainProfile) hint!! else RainbowProfile
-            "iso", "cue" -> Pc486Profile
+            "iso", "cue" -> if (hint === PentiumProfile) PentiumProfile else Pc486Profile
             "img", "ima", "vfd", "flp", "hdd", "vhd", "hdf" -> when {
-                hint === Pc486Profile -> Pc486Profile
+                hint === Pc486Profile || hint === PentiumProfile -> hint!!
                 hint === Pc1512Profile || hint === Pc1640Profile -> hint!!
                 hint === NimbusProfile && ext in setOf("img", "flp") -> NimbusProfile
                 isNimbusDisk(data) -> NimbusProfile
@@ -2675,18 +2982,21 @@ object Machines {
         return when (ext) {
             "img", "ima" -> if (hint === Pc1512Profile || hint === Pc1640Profile) hint!!
                 else if (ext == "img" && (hint === RainbowProfile || hint === Rm380zProfile || hint === Rm480zProfile || hint === NimbusProfile || hint in cpmPortables)) hint!!
+                else if (ext == "img" && (hint === C900Profile || C900Profile.isDisc(data.size))) C900Profile
+                else if (ext == "img" && (hint === M20Profile || M20Profile.isDisc(data.size) || data.size == M20Profile.HARD_DISC)) M20Profile
+                else if (ext == "img" && (hint === TriplexProfile || TriplexProfile.isTriplexDisk(data))) TriplexProfile
                 else if (ext == "img" && (hint === PlexusProfile || PlexusProfile.isPlexusDisk(data))) PlexusProfile
                 else if ((hint === Victor9kProfile || hint === ApricotProfile) && ext == "img") hint
                 else if (hint === MacProfile || isMacDisk(data) || MacProfile.isHardDisk(ext, data, data.size.toLong())) MacProfile else PcProfile
             "hda" -> MacProfile
             "hd" -> AtariStProfile
             "image", "dc42", "dc4", "diskcopy", "dc" -> if (hint === LisaProfile || (hint !== MacProfile && LisaProfile.isLisaDisk(data))) LisaProfile else MacProfile
-            "hdd" -> if (hint === Victor9kProfile || hint === ApricotProfile || hint === Pc1512Profile || hint === Pc1640Profile) hint else PcProfile
+            "hdd" -> if (hint === C900Profile || data.size == C900Profile.HARD_DISC) C900Profile else if (hint === M20Profile || data.size == M20Profile.HARD_DISC) M20Profile else if (hint === Victor9kProfile || hint === ApricotProfile || hint === Pc1512Profile || hint === Pc1640Profile) hint else PcProfile
             "hdf" -> if (hint === AmigaProfile || (hint !== ArchimedesProfile && hint !== PcProfile && AmigaProfile.isAmigaHardFile(data))) AmigaProfile
                 else if (hint === ArchimedesProfile || (hint !== PcProfile && ArchimedesProfile.isArchimedesHardDisc(data))) ArchimedesProfile
                 else if (hint === Pc1512Profile || hint === Pc1640Profile) hint!!
                 else PcProfile
-            "imd" -> if (hint === PcwProfile || hint === NewBrainProfile) hint!!
+            "imd" -> if (hint === TriplexProfile) hint else if (hint === PcwProfile || hint === NewBrainProfile) hint!!
                 else if (hint === RainbowProfile || hint === Rm380zProfile || hint === Rm480zProfile || hint === NimbusProfile || hint in cpmPortables) hint!!
                 else if (hint === BbcProfile || isAcornImd(data)) BbcProfile else Max80Profile
             "dmk" -> Max80Profile
@@ -2698,7 +3008,7 @@ object Machines {
                 else if (data.size >= 4 && String(data, 0, 4, Charsets.ISO_8859_1) == "FUJI") AtariProfile
                 else if (isTrs80Tape(data)) Trs80Profile else DragonProfile
             // MSX cartridges start "AB" (bigger MegaROMs may not, so the browser tab can decide).
-            "rom" -> if (hint === DragonProfile || hint === CocoProfile || hint === MsxProfile) hint
+            "rom" -> if (hint === DragonProfile || hint === CocoProfile || hint === MsxProfile || hint === SorcererProfile) hint
                 else if (data.size >= 2 && data[0] == 'A'.code.toByte() && data[1] == 'B'.code.toByte()) MsxProfile
                 else AtariProfile
             "ccc" -> if (hint === CocoProfile) CocoProfile else DragonProfile
@@ -2708,7 +3018,7 @@ object Machines {
                 else when (uefTarget(data)) { 1 -> ElectronProfile; 4 -> AtomProfile; else -> BbcProfile }
             // C64 .CRTs have a header; VIC-20 "crt" files are often plain ROM dumps.
             "crt" -> if (data.size >= 16 && String(data, 0, 13, Charsets.ISO_8859_1) == "C64 CARTRIDGE") C64Profile else Vic20Profile
-            "bin" -> if (hint === Ti99Profile || hint === AltairProfile) hint else all.firstOrNull { ext in it.fileTypes }
+            "bin" -> if (C900Profile.isDisc(data.size) || (hint === C900Profile && data.size > 131072)) C900Profile else if (hint === Ti99Profile || hint === AltairProfile) hint else if (hint === SorcererProfile || SorcererProfile.isProgram(data)) SorcererProfile else all.firstOrNull { ext in it.fileTypes }
             else -> all.firstOrNull { ext in it.fileTypes }
         }
     }

@@ -20,6 +20,11 @@
 #include "machines/amiga/amiga.h"
 #include "machines/msx/msx.h"
 #include "machines/atom/atom.h"
+#include "machines/acornsys/acornsys.h"
+#include "machines/sorcerer/sorcerer.h"
+#include "machines/triplex/triplex.h"
+#include "machines/m20/m20.h"
+#include "machines/c900/c900.h"
 #include "machines/plus4/plus4.h"
 #include "machines/c128/c128.h"
 #include "machines/victor9k/victor9k.h"
@@ -34,7 +39,9 @@
 #include "machines/rainbow/rainbow.h"
 #include "machines/ql/ql.h"
 #include "machines/pc/pcdisk.h"
+#ifndef KB_RETROBEEB            // (sources.cmake leaves their files out of it)
 #include "machines/pc486/pc486.h"
+#endif
 #include "machines/rm/rm380z.h"
 #include "machines/rm/rm480z.h"
 #include "machines/cpm/osborne1.h"
@@ -69,12 +76,17 @@ Machine* createMachine(int id, const std::vector<uint8_t>& r) {
         case MACHINE_LYNX: m = new Lynx(r.data(), r.size()); break;
         case MACHINE_NEWBRAIN: m = new NewBrain(r.data(), r.size()); break;
         case MACHINE_ALTAIR: m = new S100(); break;
+        case MACHINE_C900: m = new C900(r.data(), r.size()); break;
+        case MACHINE_M20: m = new M20(r.data(), r.size()); break;
+        case MACHINE_TRIPLEX: m = new Triplex(r.data(), r.size()); break;
+        case MACHINE_SORCERER: m = new Sorcerer(r.data(), r.size()); break;
         case MACHINE_SOL20: m = new Sol20(r.data(), r.size()); break;
         case MACHINE_PC1640: m = new Pc(r.data(), r.size(), 1640); break;
         case MACHINE_ATARIST: m = new AtariST(r.data(), r.size()); break;
         case MACHINE_MAC: m = new Mac(r.data(), r.size()); break;
         case MACHINE_AMIGA: m = new Amiga(r.data(), r.size()); break;
         case MACHINE_MSX: m = new Msx(r.data(), r.size()); break;
+        case MACHINE_ACORNSYS: m = new AcornSystem(r.data(), r.size()); break;
         case MACHINE_ATOM: m = new Atom(r.data(), r.size()); break;
         case MACHINE_PLUS4: m = new Plus4(r.data(), r.size()); break;
         case MACHINE_C128: m = new C128(r.data(), r.size()); break;
@@ -89,7 +101,10 @@ Machine* createMachine(int id, const std::vector<uint8_t>& r) {
         case MACHINE_PET: m = new Pet(r.data(), r.size()); break;
         case MACHINE_RAINBOW: m = new Rainbow(r.data(), r.size()); break;
         case MACHINE_QL: m = new Ql(r.data(), r.size()); break;
+#ifndef KB_RETROBEEB
         case MACHINE_PC486: m = new Pc486(r.data(), r.size()); break;
+        case MACHINE_PENTIUM: m = new Pc486(r.data(), r.size(), Pc486::BOARD_P5); break;
+#endif
         case MACHINE_RM380Z: m = new Rm380z(r.data(), r.size()); break;
         case MACHINE_RM480Z: m = new Rm480z(r.data(), r.size()); break;
         case MACHINE_NIMBUS: m = new Nimbus(r.data(), r.size()); break;

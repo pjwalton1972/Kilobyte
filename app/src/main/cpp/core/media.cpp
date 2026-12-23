@@ -212,7 +212,7 @@ enum Id {
     D64 = 1, PLUS3, CPC, DFS40, DFS80, ATOM, MSX720, MSX360, PC144, PC720, PC360, ST720, ST360, ATR, TI99, APPLE2, IIGS,
     MAC800, MAC400, AMIGA, ARC, VICTOR, DRAGON1, DRAGON2, COCO, ADFS1, ADFS2, TRS1, TRS3, SEDORIC, ADFS40,
     PCW180, PCW720, NB800, NB400, NB200,
-    LYNXCPM, OSBSD, OSBDD, KAYPRO, RM380, RM480, NIMBUS
+    LYNXCPM, OSBSD, OSBDD, KAYPRO, RM380, RM480, NIMBUS, SORCERER, TRIPLEX, M20A, M20B, M20C, C900F
 };
 
 }  // namespace
@@ -261,9 +261,17 @@ std::vector<BlankKind> blankKinds(const std::string& f) {
                             K{"ADFS S, 40 track (.ADF, 160K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"", "", ADFS40},
                             K{"ADFS M, 80 track (.ADF, 320K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"", "", ADFS1},
                             K{"ADFS L, double sided (.ADL, 640K)", "adl", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"", "", ADFS2}};
+    if (f == "c900") return {K{"1.2M floppy (.IMG)", "img", "Blank: /etc/mkfs /dev/fd1 2392 prepares it", "", C900F}};
+    if (f == "m20") return {K{"320K disc (.IMG)", "img", "Formatted for CP/M-8000; PCOS's VFORMAT prepares it for PCOS", "", M20A},
+                            K{"160K disc, one side (.IMG)", "img", "For the first M20s", "", M20B},
+                            K{"640K disc, 80 tracks (.IMG)", "img", "For the later drives", "", M20C}};
+    if (f == "triplex") return {K{"720K floppy (.IMG)", "img", "Unformatted: /etc/mkfs /dev/fdsk/0 1440 prepares it", "", TRIPLEX}};
+    if (f == "sorcerer") return {K{"Micropolis disc (.DSK, 325K)", "dsk", "Formatted for CP/M: drive B", "", SORCERER}};
+    if (f == "acornsys") return {K{"Acorn DOS 40 track (.SSD, 100K)", "ssd", "SAVE \"NAME\" writes to it", "", DFS40},
+                                 K{"Acorn DOS 80 track (.SSD, 200K)", "ssd", "SAVE \"NAME\" writes to it", "", DFS80}};
     if (f == "atom") return {K{"Atom DOS disk (.DSK, 100K)", "dsk", "*SAVE writes to it", "", ATOM}};
     if (f == "msx") return {K{"720K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it", "", MSX720}, K{"360K disk (.DSK)", "dsk", "SAVE \"NAME\" writes to it", "", MSX360}};
-    if (f == "pc" || f == "pc1512" || f == "pc1640") return {K{"1.44 MB (.IMG)", "img", "Formatted: ready to use", "", PC144}, K{"720K (.IMG)", "img", "Formatted: ready to use", "", PC720},
+    if (f == "pc" || f == "pc486" || f == "pentium" || f == "pc1512" || f == "pc1640") return {K{"1.44 MB (.IMG)", "img", "Formatted: ready to use", "", PC144}, K{"720K (.IMG)", "img", "Formatted: ready to use", "", PC720},
                            K{"360K (.IMG)", "img", "Formatted: ready to use", "", PC360}};
     if (f == "atarist") return {K{"Double sided (.ST, 720K)", "st", "Formatted: ready to use", "", ST720}, K{"Single sided (.ST, 360K)", "st", "Formatted: ready to use", "", ST360}};
     if (f == "atari800") return {K{"DOS 2 disk (.ATR, 90K)", "atr", "Formatted for DOS 2: SAVE \"D:NAME\"", "", ATR}};
@@ -323,6 +331,26 @@ Bytes makeBlank(int id, const std::string& name) {
         case NB800: return edsk(80, 2, 10, {1, 6, 2, 7, 3, 8, 4, 9, 5, 10});
         case NB400: return edsk(43, 2, 10, {1, 6, 2, 7, 3, 8, 4, 9, 5, 10});
         case NB200: return edsk(43, 1, 10, {1, 6, 2, 7, 3, 8, 4, 9, 5, 10});
+        case C900F: return Bytes(1224704);
+        case M20A: case M20B: case M20C: {
+            Bytes d(id == M20A ? 286720 : id == M20B ? 143360 : 655360, 0xE5);
+            for (size_t i = 0; i < 4096; i++) if (i & 0x80) d[i] = 0;                // the first track's sectors: 128 bytes, each in 256
+            return d;
+        }
+        case TRIPLEX: return Bytes(737280);
+        case SORCERER: {
+            // 77 tracks of 16 sectors: FF, track, sector, 10 zeroes, the data, a checksum
+            Bytes o(77 * 16 * 270);
+            for (int t = 0; t < 77; t++) for (int s = 0; s < 16; s++) {
+                uint8_t* p = &o[size_t(t * 16 + s) * 270];
+                p[0] = 0xFF; p[1] = uint8_t(t); p[2] = uint8_t(s);
+                memset(p + 13, 0xE5, 256);
+                int sum = 0;
+                for (int i = 1; i < 269; i++) sum = (sum & 0xFF) + (sum >> 8) + p[i];
+                p[269] = uint8_t(sum);
+            }
+            return o;
+        }
         case LYNXCPM: return Bytes(204800, 0xE5);
         case OSBSD: return imdPlain(40, 1, 2, range(1, 10), 256);
         case OSBDD: return imdPlain(40, 1, 5, range(1, 5), 1024);
@@ -412,7 +440,7 @@ bool cbm(const Img& m, const std::string& family, int model, Catalog& out) {
     return true;
 }
 
-bool dfs(const Img& m, bool atom, Catalog& out) {
+bool dfs(const Img& m, bool atom, Catalog& out, bool system = false) {
     if (m.d.size() < 512) return false;
     int n = m.u8(0x105) / 8;
     if (m.u8(0x105) % 8 != 0 || n > 31) return false;
@@ -425,11 +453,13 @@ bool dfs(const Img& m, bool atom, Catalog& out) {
         int mixed = m.u8(mo + 6);
         int load = m.le16(mo) | (((mixed >> 2) & 3) << 16);
         int exec = m.le16(mo + 2) | (((mixed >> 6) & 3) << 16);
-        std::string full = dir == '$' ? name : std::string(1, dir) + "." + name;
+        std::string full = dir == '$' || (system && dir == ' ') ? name : std::string(1, dir) + "." + name;
         std::string cmd;
         bool has = typable(full);
         if (has) {
-            if (atom) cmd = exec == 0xC2B2 ? "LOAD\"" + full + "\"\nRUN\n" : "*RUN\"" + full + "\"\n";
+            // the Acorn System's DOS runs a file by its name; BASIC's programs load at &3000
+            if (system) cmd = exec == 0xC2B2 && load < 0xC000 ? "GO C2B2\nLOAD \"" + full + "\"\nRUN\n" : full + "\n";
+            else if (atom) cmd = exec == 0xC2B2 ? "LOAD\"" + full + "\"\nRUN\n" : "*RUN\"" + full + "\"\n";
             else {
                 int e16 = exec & 0xFFFF;
                 std::string lname = upper(name);
@@ -440,7 +470,7 @@ bool dfs(const Img& m, bool atom, Catalog& out) {
             }
         }
         int e16 = exec & 0xFFFF;
-        std::string kind = (!atom && e16 >= 0x8000 && e16 <= 0x80FF) ? "BASIC" : (atom && exec == 0xC2B2) ? "BASIC" : hexs(load & 0xFFFF) + "/" + hexs(e16);
+        std::string kind = (!atom && e16 >= 0x8000 && e16 <= 0x80FF) ? "BASIC" : ((atom || (system && load < 0xC000)) && exec == 0xC2B2) ? "BASIC" : hexs(load & 0xFFFF) + "/" + hexs(e16);
         out.entries.push_back(entry(full, kind, cmd, has));
     }
     // the title, trimmed both ends
@@ -716,6 +746,7 @@ bool readCatalog(const std::string& f, int model, const Bytes& d, Catalog& out) 
         if (f == "c64" || f == "c128" || f == "vic20" || f == "plus4" || f == "pet") return cbm(m, f, model, out);
         if (f == "bbc" || f == "electron") return dfs(m, false, out);
         if (f == "atom") return dfs(m, true, out);
+        if (f == "acornsys") return dfs(m, false, out, true);
         if (f == "apple2") return apple(m, out);
         if (f == "cpc") return cpm(m, false, out);
         if (f == "spectrum") return cpm(m, true, out);

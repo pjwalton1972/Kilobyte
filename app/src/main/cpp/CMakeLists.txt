@@ -6,6 +6,10 @@ project(kilobyteduo C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(KB_RETROBEEB "RetroBeeb, not Kilobyte (app/build.gradle.kts says)" OFF)
+if(KB_RETROBEEB)
+    add_compile_definitions(KB_RETROBEEB)
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)
 
 add_library(kilobyteduo SHARED

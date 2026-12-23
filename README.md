@@ -33,11 +33,11 @@ Atari ST (EmuTOS) and the QL (Minerva). Other computers need your own copies of 
 | Sinclair | ZX81 (1K, 16K RAM pack); ZX Spectrum 16K, 48K, 128K, +2, +2A/+2B, +3; QL (also with 512K, or Minerva) |
 | Pentagon | Pentagon 128 (the Russian Spectrum clone, with TR-DOS) |
 | Amstrad | CPC 464, CPC 6128; PC1512 (DOS Plus and GEM, MS-DOS 3.2; the 640 x 200 16-colour mode, the Amstrad mouse and joystick); PC1640 (EGA, MS-DOS 3.2 and GEM); PCW8256, PCW8512 and PCW9512 (CP/M Plus, Mallard BASIC, LocoScript; the 9-pin and daisywheel printers) |
-| Acorn | Atom; BBC Micro Models A, B, B+ and B+ 128; BBC Master 128 and Master Compact (the B, B+ and Master 128 with an optional 6502, 32016, Z80 or 80186 Second Processor (the Master 512, DOS Plus), or Torch's Z80; Acorn's Teletext Adapter, from .T42 captures or a live packet server; discs also as ImageDisk .IMD); Acorn Cambridge Workstation (32016, 4MB, Panos); Electron (with the Plus 1's printer and joystick ports and the Plus 3's discs); Archimedes A3000; and, under Torch, the CF240 (a BBC Micro with Torch's Z80, running CPN) |
+| Acorn | System 3 and System 5; Atom; BBC Micro Models A, B, B+ and B+ 128; BBC Master 128 and Master Compact (the B, B+ and Master 128 with an optional 6502, 32016, Z80 or 80186 Second Processor (the Master 512, DOS Plus), or Torch's Z80; Acorn's Teletext Adapter, from .T42 captures or a live packet server; discs also as ImageDisk .IMD); Acorn Cambridge Workstation (32016, 4MB, Panos); Electron (with the Plus 1's printer and joystick ports and the Plus 3's discs); Archimedes A3000; and, under Torch, the CF240 (a BBC Micro with Torch's Z80, running CPN) |
 | Commodore | PET 2001, 3032, 4032, CBM 8032, 8096, 8296, SuperPET; VIC-20 (unexpanded to +24K); Commodore 64; Commodore 16 and Plus/4; Commodore 128; Amiga 500, 500+ and 1200 |
 | Apple | Apple ][, ][ plus, //e, enhanced //e, //c; Apple IIGS; Macintosh 512Ke and Plus; Lisa 2/5 |
 | Atari | 800XL; 520 ST, 520 STFM, 1040 STF (TOS or EmuTOS) |
-| IBM and compatibles | IBM PC/XT; Tandy 1000 SX; a 486 PC (DX-33, DX2-66, DX4-100) |
+| IBM and compatibles | IBM PC/XT; Tandy 1000 SX; a 486 PC (DX-33, DX2-66, DX4-100); a Pentium PC (Pentium MMX, 75 to 233 MHz, up to 256 MB) |
 | Tandy | TRS-80 Model I and III; Color Computer 2 |
 | Dragon Data | Dragon 32, Dragon 64 |
 | Oric | Oric-1, Oric Atmos |
@@ -53,6 +53,10 @@ Atari ST (EmuTOS) and the QL (Minerva). Other computers need your own copies of 
 | MITS | Altair 8800, with its front panel |
 | IMSAI | IMSAI 8080, with its front panel |
 | Processor Technology | Sol-20 (SOLOS or DPMON) |
+| Torch | Triple X, a Unix workstation (the CF240 is with the BBC Micros) |
+| Commodore | 900: the unreleased Unix-like workstation (graphics or text display), running Coherent |
+| Olivetti | M20: PCOS and CP/M-8000 on a Z8001 (black and white, 4 or 8 colours) |
+| Exidy | Sorcerer (with the BASIC, Word Processor or Development ROM PAC, or none) |
 | Grundy | NewBrain AD (alone, with the Expansion Interface Module, with the EIM and discs, with a Datapack, a MicroPage or the PI box), NewBrain A |
 
 The Android app leaves out the Lisa, Apricot, Victor 9000, Rainbow, Plexus, MAX-80 and the RM machines, which are only of interest
@@ -62,14 +66,14 @@ with their original business software and suit a computer better; the desktop ve
 
 - **Games library:** each computer's games shown as their box art, fetched for a whole collection at once (or a drawn tape, disk or cartridge for anything without a cover), in folders, sorted by name or by when you last played them.
 - **Files:** tapes, disks, cartridges, snapshots and hard disk images in the usual formats, also inside ZIPs. Open a file and the right computer starts with it; a ZIP with several disks asks which to start with.
-- **Saving:** what a program saves goes back into its disk or tape file. New blank disks and tapes for every computer that uses them; second drives (the Amiga's DF1:, the MAX-80's drive B); hard disks for the 486, PC/XT, Mac, Atari ST, Apple II, BBC and more.
+- **Saving:** what a program saves goes back into its disk or tape file. New blank disks and tapes for every computer that uses them; second drives (the Amiga's DF1:, the MAX-80's drive B); hard disks for the 486 and Pentium PCs, PC/XT, Mac, Atari ST, Apple II, BBC and more.
 - **Keyboards:** on-screen keyboards laid out like each real machine (several drawn from photos), a real keyboard mapped key by key, and text pasted in and typed for you.
 - **Controllers and mice:** any game controller, with each computer's buttons set up for it and remappable; a mouse for the mouse-driven computers.
 - **Save states:** save and load at any moment, and Resume puts you back where you left off.
 - **Look:** six app looks (dark, light, midnight blue, home computer beige, green and amber screen) and keyboard colours; sharp whole-number scaling or fit to the screen; scanlines, shadow mask, glow and a curved CRT; green, amber and white monitors; flicker reduction.
 - **What's on the disk:** a disk's directory, where picking a program types the command that loads and runs it.
 - **Printing:** an Epson-compatible printer on the printer port of more than 35 of the computers (on the PET's IEEE-488 bus too), plus the ZX Printer for the Spectrum and ZX81; printouts print through the device's own printing or save as PDF or text.
-- **Online:** a WiFi modem for telnet BBSes on more than 20 of the computers; Econet for the BBC, Master, Archimedes and Atom, with a built-in file server, AUN over the internet, Amcom's E-Net and SJ Research's MDFS server; Ethernet for the 486 PC.
+- **Online:** a WiFi modem for telnet BBSes on more than 20 of the computers; Econet for the BBC, Master, Archimedes and Atom, with a built-in file server, AUN over the internet, Amcom's E-Net and SJ Research's MDFS server; Ethernet for the 486 and Pentium PCs.
 
 ## Using Kilobyte
 
@@ -141,6 +145,7 @@ The notices for all of these are in `app/src/main/assets/licenses/NOTICES.txt`, 
 |---|---|---|
 | TRS-80 character sets | xtrs (Tim Mann), via lkesteloot/trs80 | MIT-style, MIT |
 | Plexus P/20 hardware model | plexus_20_emu (Sprite_tm and contributors) | MIT |
+| Acorn System hardware details | MAME's acrnsys driver and Acorn bus cards (read for reference) | BSD-3-Clause |
 | LOBO MAX-80 device logic | lobo_max80 | MIT |
 | RM 380Z, 480Z, MQ2 and Nimbus hardware details | MAME's rm380z, rm480z, rm_mq2 and rmnimbus drivers (read for reference) | BSD-3-Clause |
 | Amstrad PC1512 and PC1640 hardware details | MAME's pc1512, ams40041 and pc1640_iga drivers (read for reference) | BSD-3-Clause |
@@ -153,6 +158,13 @@ The notices for all of these are in `app/src/main/assets/licenses/NOTICES.txt`, 
 | Altair and IMSAI terminal and panel fonts | Bedstead (Ben Harris) | CC0 |
 | Sol-20 hardware details and its .SVT tapes | MAME's ptcsol driver and sol_cas format (read for reference) | BSD-3-Clause |
 | Helios II disc formats (.SVH, Catweasel .RAW) and controller behaviour | Jim Battle's Virtual Helios utilities (read for reference) | GPL-2.0-or-later |
+| Torch Triple X hardware details | MAME's triplex driver (Nigel Barnes) and 6800 family timings; the Torch Triple X emulator (Kokoboi, Crashedfiesta); all read for reference | BSD-3-Clause; none stated |
+| Commodore 900 hardware details | kdedon's C900_MiSTer documents; Michal Pleban's commodore-900-emulator; Coherent's own drivers; all read for reference | GPL-2.0; MIT; BSD-3-Clause |
+| Commodore 900 text display font | The VGA BIOS's 8 x 14 font (vgafonts.h) | Public domain |
+| Olivetti M20 hardware details | MAME's m20 driver (Christian Groessler); kdedon's M20_MiSTer documents; both read for reference | BSD-3-Clause; none stated |
+| Zilog Z8001 behaviour | MAME's Z8000 (Juergen Buchmueller, Ernesto Corvi; read for reference); programs recorded on a real Z8001 (tpaxia's z8000_test, by way of kdedon's K8000), used for testing only and not included | BSD-3-Clause; MIT |
+| Exidy Sorcerer hardware details | MAME's sorcerer driver (Kevin Thacker, Robbbert; read for reference) | GPL-2.0-or-later |
+| Sorcerer Micropolis disc controller behaviour | pico-sorcerer-2 (Fruit-bat; read for reference) | None stated |
 | Osborne 1, Osborne Executive and Kaypro II hardware details | MAME's osborne1, osbexec and kaypro drivers (read for reference) | BSD-3-Clause |
 | PET 6702 dongle, Lisa video PROM walk, Rainbow DC012 video, Victor 9000 floppy motor speed | MAME's mos6702, lisavideo, vtvideo and victor9k_fdc files | BSD-3-Clause |
 | DMS disk unpacking | xDMS (Andre Rodrigues de la Rocha) | Public domain |
@@ -172,7 +184,7 @@ These are separate programs that run inside the emulated computers.
 
 | Program | Used by | Licence | Source |
 |---|---|---|---|
-| SeaBIOS and SeaVGABIOS 1.16.3 | 486 PC firmware | LGPL v3 | Debian package seabios 1.16.3-2 |
+| SeaBIOS and SeaVGABIOS 1.16.3 | 486 PC and Pentium PC firmware | LGPL v3 | Debian package seabios 1.16.3-2 |
 | FreeDOS kernel 2043, FreeCOM 0.86 | PC DOS floppy (pc-freedos.img) | GPL v2 or later | FDOS/kernel `ke2043`, FDOS/freecom `com086` |
 | CuteMouse 2.1 beta 4 | PC mouse driver | GPL v2 or later | davidebreso/ctmouse at commit `0dd8f324` |
 | EmuTOS 1.4 (hatariB's 192K UK build) | Atari ST | GPL v2 or later | bbbradsmith/emutos, branch hatarib-custom-140 |
@@ -194,12 +206,11 @@ NOTICES.txt has the exact links. The licences screen shows the full GNU GPL v2, 
 | Amstrad PC1512 BIOS (40044/40043, V1) and character ROM (40045) | © Amstrad | The same permission from Amstrad |
 | Amstrad PCW8256/8512 printer controller program (40026, the 8041) | © Amstrad | The same permission from Amstrad |
 | Amstrad PC1640 BIOS (40044/40043, 88xx) and IGA EGA BIOS (40100) | © Amstrad (the EGA BIOS © Paradise Systems and Amstrad) | The same permission from Amstrad |
+| Commodore 900 boot ROM and OpenCoherent 0.9.2 (github.com/MichalPleban/commodore-900-coherent) | © 1977-1995 Robert Swartz, and the OpenCoherent contributors | BSD 3-clause licence |
 | Open ROMs, EmuTOS, Minerva, SeaBIOS, FreeDOS | Free software | See *Programs shipped beside the app* |
 
 ### ROMs for other computers
 
-Other computers' ROMs aren't included. When a computer needs ROMs it doesn't have, it says which files and where to add them: that computer's settings → **ROM files**. Free replacements are built in for the Commodore 64 (Open ROMs), the Atari ST (EmuTOS) and the Sinclair QL (Minerva).
-
-The Android app leaves out the Apple Lisa, ACT Apricot, Victor 9000, DEC Rainbow, Plexus P/20, LOBO MAX-80 and the RM 380Z, 480Z and Nimbus, which are only of interest with their original software (HIDDEN_MACHINES in app/build.gradle.kts).
+Other computers' ROMs aren't included. When a computer needs ROMs it doesn't have, it says which files and where to add them: that computer's settings → **ROM files**. Free replacements are built in for the Commodore 64 (Open ROMs), the Atari ST (EmuTOS) and the Sinclair QL (Minerva), and the Commodore 900 comes complete, with its boot ROM and the OpenCoherent system.
 
 SJ Research's MDFS boot ROM and system floppy aren't included: you supply them (**Econet → SJ Research MDFS file server**).

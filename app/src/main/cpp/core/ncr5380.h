@@ -7,8 +7,8 @@
 #pragma once
 #include "scsidisk.h"
 
-struct Ncr5380 {
-    ScsiDisk* target[8] = {};
+template <class Target> struct Ncr5380Of {
+    Target* target[8] = {};
 
     // registers as written
     uint8_t odr = 0, icr = 0, mr = 0, tcr = 0, ser = 0;
@@ -22,7 +22,22 @@ struct Ncr5380 {
     bool dmaRecv = false, dmaSend = false;
     bool ackSeen = false;         // ACK asserted for the byte in hand
 
+    // The interrupt, for machines that use it: call checkIrq() after anything
+    // that can change the bus.
+    bool irq = false, endOfDma = false, mismatched = false, connected = false;
+    void checkIrq() {
+        bool m = (mr & 0x02) && req && !selecting && !phaseMatch();
+        if (m && !mismatched) irq = true;                              // the target wants another phase
+        mismatched = m;
+        bool on = phase != FREE;
+        if (connected && !on && (mr & 0x04)) irq = true;               // it has let the bus go
+        connected = on;
+    }
+    // The DMA controller's last byte.
+    void eop() { endOfDma = true; dmaSend = false; if ((mr & 0x0A) == 0x0A) irq = true; }
+
     void reset() {
+        irq = endOfDma = mismatched = connected = false;
         odr = icr = mr = tcr = ser = 0;
         busFree();
     }
@@ -42,7 +57,7 @@ struct Ncr5380 {
 
     // Target: put the next byte up (or move on to the next phase) and raise REQ.
     void nextReq() {
-        ScsiDisk* d = cur >= 0 ? target[cur] : nullptr;
+        Target* d = cur >= 0 ? target[cur] : nullptr;
         if (!d) { busFree(); return; }
         switch (phase) {
             case DATAIN: if (d->dataLeft()) { tbyte = d->dataIn(); req = true; return; } enter(STATUS); return;
@@ -53,7 +68,7 @@ struct Ncr5380 {
 
     void enter(Phase p) {
         phase = p;
-        ScsiDisk* d = target[cur];
+        Target* d = target[cur];
         if (p == STATUS) tbyte = d->status;
         else if (p == MSGIN) tbyte = 0;      // COMMAND COMPLETE
         nextReq();
@@ -61,7 +76,7 @@ struct Ncr5380 {
 
     // The initiator has acknowledged the byte on the bus (out: the byte it drove).
     void handshake(uint8_t out) {
-        ScsiDisk* d = target[cur];
+        Target* d = target[cur];
         req = false;
         switch (phase) {
             case MSGOUT: phase = COMMAND; d->startCommand(); break;   // IDENTIFY etc.: ignored
@@ -144,7 +159,9 @@ struct Ncr5380 {
             }
             case 5: {
                 uint8_t v = 0;
+                if (endOfDma) v |= 0x80;
                 if (drq()) v |= 0x40;
+                if (irq) v |= 0x10;
                 if (phaseMatch() && !selecting) v |= 0x08;
                 if ((mr & 0x04) && phase == FREE && !(icr & 0x08)) v |= 0x04;   // busy lost
                 if (icr & 0x02) v |= 0x02;
@@ -152,6 +169,7 @@ struct Ncr5380 {
                 return v;
             }
             case 6: return busData();
+            case 7: irq = false; return 0;
             default: return 0;
         }
     }
@@ -166,7 +184,7 @@ struct Ncr5380 {
         switch (reg & 7) {
             case 0: odr = v; if (phase == FREE) select(); break;
             case 1: { uint8_t old = icr; icr = v; afterIcrWrite(old); break; }
-            case 2: mr = v; if (!(v & 0x02)) { dmaRecv = dmaSend = false; } break;
+            case 2: mr = v; if (!(v & 0x02)) { dmaRecv = dmaSend = false; endOfDma = false; } break;
             case 3: tcr = v; break;
             case 4: ser = v; break;
             case 5: dmaSend = true; dmaRecv = false; break;
@@ -190,3 +208,4 @@ struct Ncr5380 {
         release();
     }
 };
+using Ncr5380 = Ncr5380Of<ScsiDisk>;

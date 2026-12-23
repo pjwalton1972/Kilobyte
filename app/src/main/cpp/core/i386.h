@@ -6,10 +6,17 @@
 // hardware task switching and the I/O permission bitmap. The 486 additions
 // (BSWAP, XADD, CMPXCHG, INVLPG, INVD/WBINVD, CR0.WP/AM/NE, EFLAGS.AC, CPUID)
 // are switched on by the model. The x87 FPU of the 486DX lives in i387.cpp.
+// Model M586 is a Pentium MMX (P55C): time-stamp counter and other MSRs,
+// CMPXCHG8B, CR4 with virtual-8086 mode extensions, protected-mode virtual
+// interrupts and 4 MB pages, hardware breakpoints, alignment checks and MMX
+// (mmx.cpp), with its own FPU (i587.cpp).
 //
-// Instruction-level emulation: cycle counts approximate the 486's.
+// Instruction-level emulation: cycle counts approximate the 486's or the
+// Pentium's, without instruction pairing.
 #pragma once
+#include "i587.h"
 #include "stateio.h"
+#include "x86jit.h"
 #include <cstdint>
 #include <cstring>
 
@@ -49,7 +56,7 @@ public:
     explicit CpuX86(BusX86* b);
     ~CpuX86();
 
-    enum Model { M386 = 0, M486 = 1 };
+    enum Model { M386 = 0, M486 = 1, M586 = 2 };
     void setModel(int m, bool fpu);
     int model = M486;
 
@@ -70,15 +77,27 @@ public:
     void flushTlb();
     void setA20(bool on) { uint32_t m = on ? 0xFFFFFFFFu : 0xFFEFFFFFu; if (m != a20Mask) { a20Mask = m; flushTlb(); } }
 
+    // The translator (x86jit.h) in place of the interpreter in run(). Returns
+    // whether it is in use: not every host can.
+    bool useJit(bool on);
+    bool jitOn() const { return jit != nullptr; }
+    // The machine wrote to RAM behind the CPU's back (DMA, loading).
+    void ramWritten(uint32_t pa, uint32_t len) { if (jit) X86Jit::written(jit, pa, len); }
+    // Clocks used so far in the current run() of the translator (devices' clocks).
+    int sliceUsed() const { return jit ? js.sliceTotal - js.cycles : 0; }
+    const bool* stopFlag = nullptr;      // set by the machine to end a run() early
+    void jitStats(uint64_t out[8]) { if (jit) X86Jit::stats(jit, out); }
+
     enum { EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI };
     enum { ES, CS, SS, DS, FS, GS };
     enum : uint32_t {
         CF = 1u << 0, PF = 1u << 2, AF = 1u << 4, ZF = 1u << 6, SF = 1u << 7, TF = 1u << 8,
         IF = 1u << 9, DF = 1u << 10, OF = 1u << 11, IOPL = 3u << 12, NT = 1u << 14,
-        RF = 1u << 16, VM = 1u << 17, AC = 1u << 18, ID = 1u << 21
+        RF = 1u << 16, VM = 1u << 17, AC = 1u << 18, VIF = 1u << 19, VIP = 1u << 20, ID = 1u << 21
     };
     enum : uint32_t { CR0_PE = 1, CR0_MP = 2, CR0_EM = 4, CR0_TS = 8, CR0_ET = 16, CR0_NE = 32,
                       CR0_WP = 1u << 16, CR0_AM = 1u << 18, CR0_NW = 1u << 29, CR0_CD = 1u << 30, CR0_PG = 1u << 31 };
+    enum : uint32_t { CR4_VME = 1, CR4_PVI = 2, CR4_TSD = 4, CR4_DE = 8, CR4_PSE = 16, CR4_MCE = 64, CR4_PCE = 256 };
 
     struct Seg {
         uint16_t sel = 0;
@@ -103,8 +122,24 @@ public:
     bool nmiPending = false;
     bool nmiBlocked = false;
     I387* fpu = nullptr;
-    uint64_t totalCycles = 0;
+    uint64_t totalCycles = 0;            // clocks run so far; every step() adds what it returns
     bool shutdownFlag = false;           // set by a triple fault (tests)
+
+    // Pentium (M586): the FPU and MMX registers, laid out for translated code.
+    X87State x87 = {};
+    I587* fpu5 = nullptr;                // works on x87; null for the other models
+    uint64_t tscBase = 0;                // TSC = tscBase + totalCycles
+    uint64_t tsc() const { return tscBase + totalCycles + uint64_t(cyc); }
+    // Time that passes with the CPU halted and step() not called.
+    void idle(uint64_t cycles) { totalCycles += cycles; }
+    // Must the next instruction go through step()? Single-stepping, a debug
+    // register in use, or alignment checks: translated code must not run.
+    // It can become true by a change to EFLAGS, CR0, CPL or DR7.
+    bool special() const {
+        return (eflags & (TF | RF)) || dbgOn || ((eflags & AC) && (cr0 & CR0_AM) && cpl == 3);
+    }
+    bool dbgOn = false;                  // DR7 enables a breakpoint
+    void flushPage(uint32_t lin);        // INVLPG
 
     bool pmode() const { return (cr0 & CR0_PE) != 0; }
     bool v86() const { return (eflags & VM) != 0; }
@@ -126,6 +161,8 @@ public:
     void wr8(int s, uint32_t off, uint8_t v);
     void wr16(int s, uint32_t off, uint16_t v);
     void wr32(int s, uint32_t off, uint32_t v);
+    uint64_t rd64(int s, uint32_t off);
+    void wr64(int s, uint32_t off, uint64_t v);
     // Read the physical memory as the CPU sees it (no side effects on the TLB).
     uint8_t physRead8(uint32_t pa);
 
@@ -145,8 +182,20 @@ public:
     // Interrupt/exception entry (also used by machines that trap BIOS calls).
     void interrupt(int vec, int kind, bool hasErr, uint32_t err, uint32_t retEip);
     enum { INT_EXT = 0, INT_SOFT = 1, INT_EXC = 2, INT_ICEBP = 3 };
+    // If an interrupt can be taken now, abandon this instruction (as if it
+    // hadn't started) so that it is: FERR# through IRQ 13.
+    void restartIfIntr();
+    // Clocks of the instruction just executed on a Pentium, in place of what
+    // execute() returned (cyc is adjusted for the string and slow ones).
+    int p5Cycles(int c);
+    uint16_t curOp = 0;                  // opcode being executed; 0x100 + the second byte after 0F
 
 private:
+    friend class JitCore;
+    X86Jit* jit = nullptr;
+    JitState js;
+    void dropWriteEntries();             // pages got or lost translated code
+    void codeWritten(uint32_t pa, uint32_t n) { if (jit) X86Jit::written(jit, pa, n); }
     BusX86* bus;
     int cyc = 0;
     int rep = 0;                         // 0, 0xF2, 0xF3
@@ -157,6 +206,32 @@ private:
     uint32_t startEsp = 0;
     uint32_t startFlags = 0;
 
+    // Pentium
+    bool acOn = false;                   // check alignment in this instruction
+    bool dataBp = false;                 // a data breakpoint is enabled
+    bool tlb4M = false;                  // the TLB may hold parts of 4 MB pages
+    bool tookInt = false;                // the instruction entered an interrupt handler
+    uint32_t dbgPend = 0;                // data breakpoints met by this instruction (DR6 bits)
+    uint32_t faultRf = 0;                // RF in the flags a fault pushes
+    uint64_t mcAddr = 0, mcType = 0;     // machine check address and type
+    uint32_t cesr = 0; uint64_t ctr[2] = {}, ctrStart[2] = {};   // event counters (clocks only)
+    int execSpecial();
+    void updateDebug();
+    void watchIo(uint16_t port, int size);
+    void watchMem(uint32_t lin, int size, bool write);
+    void rdmsr();
+    void wrmsr();
+    uint64_t readCtr(int i) const;
+    void cmpxchg8b();
+    int mmxOp(uint8_t op);
+    uint64_t getMMq() { return mod == 3 ? x87.man[rm] : rd64(eaSeg, eaOff); }
+    void setMM(int i, uint64_t v) { x87.man[i] = v; x87.tag[i] = X87State::KIND_MMX; }
+    void softIntV86(uint8_t vec);        // INT n in virtual-8086 mode
+    bool vme() const { return (cr4 & CR4_VME) != 0; }
+    void loadCr4(uint32_t v);
+    void moveDebugReg(bool write);
+    void serialize586(StateIO& s);
+
     // TLB: direct-mapped, separate read and write, tagged with the user bit.
     struct Tlb { uint32_t tag; uint32_t phys; uint8_t* host; };
     static constexpr int TLB_BITS = 10, TLB_SIZE = 1 << TLB_BITS;
@@ -166,10 +241,12 @@ private:
     void updateUserTag() { userTag = 2u | ((cpl == 3 && !sysAccess) ? 1u : 0u); }
 
     uint32_t translate(uint32_t lin, bool write, bool user);
-    Tlb* fill(uint32_t lin, bool write);
+    Tlb* fill(uint32_t lin, bool write, int size = 0);   // size: a data access of so many bytes
     uint8_t lrd8(uint32_t lin);
     uint16_t lrd16(uint32_t lin);
     uint32_t lrd32(uint32_t lin);
+    uint64_t lrd64(uint32_t lin);
+    void lwr64(uint32_t lin, uint64_t v);
     void lwr8(uint32_t lin, uint8_t v);
     void lwr16(uint32_t lin, uint16_t v);
     void lwr32(uint32_t lin, uint32_t v);
@@ -238,6 +315,8 @@ private:
 
     // Instruction groups
     int execute();
+    // The end of a step: count its clocks (and leave tsc() right in between).
+    int ran(int n) { totalCycles += uint64_t(n); cyc = 0; return n; }
     int execute0F();
     void group3(int sz);
     void group5();

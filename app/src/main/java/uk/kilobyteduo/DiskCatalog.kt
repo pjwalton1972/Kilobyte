@@ -20,6 +20,7 @@ object DiskCatalog {
             "c64", "c128", "vic20", "plus4", "pet" -> cbm(data, family, model)
             "bbc", "electron" -> dfs(data, atom = false)
             "atom" -> dfs(data, atom = true)
+            "acornsys" -> dfs(data, atom = false, system = true)
             "apple2" -> apple(data)
             "cpc" -> cpm(data, plus3 = false)
             "spectrum" -> cpm(data, plus3 = true)
@@ -89,7 +90,7 @@ object DiskCatalog {
 
     // ------------------------------------------------------------ Acorn DFS
 
-    private fun dfs(d: ByteArray, atom: Boolean): Catalog? {
+    private fun dfs(d: ByteArray, atom: Boolean, system: Boolean = false): Catalog? {
         if (d.size < 512) return null
         val n = u8(d, 0x105) / 8
         if (u8(d, 0x105) % 8 != 0 || n > 31) return null
@@ -103,8 +104,11 @@ object DiskCatalog {
             val mixed = u8(d, m + 6)
             val load = le16(d, m) or (((mixed shr 2) and 3) shl 16)
             val exec = le16(d, m + 2) or (((mixed shr 6) and 3) shl 16)
-            val full = if (dir == '$') name else "$dir.$name"
-            val cmd = if (!typable(full)) null else if (atom) {
+            val full = if (dir == '$' || (system && dir == ' ')) name else "$dir.$name"
+            // the Acorn System's DOS runs a file by its name; BASIC's programs load at &3000
+            val cmd = if (!typable(full)) null else if (system) {
+                if (exec == 0xC2B2 && load < 0xC000) "GO C2B2\nLOAD \"$full\"\nRUN\n" else "$full\n"
+            } else if (atom) {
                 if (exec == 0xC2B2) "LOAD\"$full\"\nRUN\n" else "*RUN\"$full\"\n"
             } else {
                 val e16 = exec and 0xFFFF
@@ -112,7 +116,7 @@ object DiskCatalog {
                 else if (name.equals("!BOOT", ignoreCase = true)) "*EXEC $full\n"
                 else if (e16 == 0xFFFF) "*TYPE $full\n" else "*RUN $full\n"
             }
-            val kind = if (!atom && (exec and 0xFFFF) in 0x8000..0x80FF) "BASIC" else if (atom && exec == 0xC2B2) "BASIC" else "%X/%X".format(load and 0xFFFF, exec and 0xFFFF)
+            val kind = if (!atom && (exec and 0xFFFF) in 0x8000..0x80FF) "BASIC" else if ((atom || (system && load < 0xC000)) && exec == 0xC2B2) "BASIC" else "%X/%X".format(load and 0xFFFF, exec and 0xFFFF)
             out += Entry(full, kind, cmd)
         }
         return Catalog(title.trim(), out)

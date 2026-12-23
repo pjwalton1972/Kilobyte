@@ -45,7 +45,6 @@
 #include "machines/rainbow/rainbow.h"
 #include "machines/ql/ql.h"
 #include "machines/pc/pcdisk.h"
-#include "machines/pc486/pc486.h"
 
 static Machine* M(jlong h) { return reinterpret_cast<Machine*>(h); }
 
@@ -381,7 +380,7 @@ Java_uk_kilobyteduo_NativeMachine_nPcMakeHardDiskFile(JNIEnv* env, jclass, jstri
     if (!f) return 1;
     if (fd.empty()) {
         // Blank: no partitions, for an operating system's own setup to prepare.
-        bool ok = fseek(f, long(sizeMB) * 1024 * 1024 - 1, SEEK_SET) == 0 && fputc(0, f) != EOF;
+        bool ok = ftruncate64(fileno(f), int64_t(sizeMB) << 20) == 0;      // (it takes room only as it fills)
         fclose(f);
         return ok ? 0 : 1;
     }

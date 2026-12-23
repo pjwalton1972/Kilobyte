@@ -15,31 +15,33 @@ class Vga {
 public:
     static constexpr uint32_t VRAM_SIZE = 16u << 20;
     static constexpr int MAX_W = 1280, MAX_H = 1024;
-    Vga();
-    void serialize(StateIO& s);
-    void reset();
+    explicit Vga(uint32_t vramBytes = VRAM_SIZE, int maxWidth = MAX_W, int maxHeight = MAX_H);
+    virtual ~Vga() = default;
+    virtual void serialize(StateIO& s);
+    virtual void reset();
 
     uint8_t* vram() { return mem.data(); }
+    uint32_t vramSize() const { return uint32_t(mem.size()); }
 
-    uint8_t in(uint16_t port);
-    void out(uint16_t port, uint8_t v);
-    uint16_t dispiRead();
-    void dispiWrite(uint16_t v);
+    virtual uint8_t in(uint16_t port);
+    virtual void out(uint16_t port, uint8_t v);
+    virtual uint16_t dispiRead();
+    virtual void dispiWrite(uint16_t v);
     uint16_t dispiIndex = 0;
 
     // 0xA0000-0xBFFFF
-    uint8_t memRead(uint32_t addr);
-    void memWrite(uint32_t addr, uint8_t v);
+    virtual uint8_t memRead(uint32_t addr);
+    virtual void memWrite(uint32_t addr, uint8_t v);
     // The banked window maps straight to video memory (VBE modes): host
     // pointer for a page in A0000-AFFFF, or null.
-    uint8_t* bankedPage(uint32_t addr);
+    virtual uint8_t* bankedPage(uint32_t addr);
     bool vbeEnabled() const { return (dispi[4] & 1) != 0; }
     bool bankChanged = false;        // the machine flushes the CPU's TLB
 
     // Frame timing and rendering. beginFrame works out the mode; then the
     // machine calls renderLine for each scanline as the beam reaches it.
-    void beginFrame();
-    void renderLine(int y);
+    virtual void beginFrame();
+    virtual void renderLine(int y);
     int totalLines = 449;            // scanlines in a frame
     double lineSeconds = 31.778e-6;
     int visibleLines = 400;
@@ -75,17 +77,23 @@ public:
 
     void dacUpdate(int i);
 
-private:
+protected:
+    // An accelerated card (Cirrus) builds on this one: it replaces these.
+    const int limitW, limitH;        // the biggest picture
+    virtual uint32_t displayStart() const { return (uint32_t(crtc[0x0C]) << 8) | crtc[0x0D]; }
+    virtual uint32_t displayPitch() const { return uint32_t(crtc[0x13]) * 2; }    // CRTC addresses a row
+    uint32_t displayMask = 0xFFFF;   // where the display's addresses wrap
+
     std::vector<uint8_t> mem;        // planes interleaved: offset*4 + plane (VGA modes); linear for VBE
     // Mode of the current frame
     enum Kind { TEXT, PLANAR, CGA4, CHUNKY, VBE } kind = TEXT;
     int rep = 1, charW = 9, charH = 16, hChars = 80;
     bool blinkOn = false, cursorOn = false;
-    uint32_t planeOffsetMask = 0xFFFF;
+    uint32_t planeOffsetMask = 0xFFFF;                // where the CPU's addresses wrap
     uint32_t memAddr(uint32_t ma, int rowScan) const;
     uint32_t colour(int index) const;
     void renderText(int y, uint32_t* line);
     void renderGraphics(int y, uint32_t* line);
     void renderVbe(int y, uint32_t* line);
-    int mapOffset(uint32_t addr, uint32_t& off) const;
+    virtual int mapOffset(uint32_t addr, uint32_t& off) const;
 };

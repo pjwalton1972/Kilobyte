@@ -49,6 +49,13 @@ int pcwBootSum(const Bytes& d) {
 // A PCW start-up disc: track 0 sector 1 adds up to FFh, as the PCW's loader wants
 // (01h for the 9512's).
 bool isPcwBootDisk(const Bytes& d) { int s = pcwBootSum(d); return s == 0xFF || s == 0x01; }
+// An Acorn System's DOS disc: something in its catalogue starts at System BASIC's entry, &C2B2.
+bool isAcornSystemDisc(const Bytes& d) {
+    if (d.size() < 512 || (d[0x105] & 7)) return false;
+    for (int i = 0; i < d[0x105] / 8; i++) if (d[size_t(0x10A + i * 8)] == 0xB2 && d[size_t(0x10B + i * 8)] == 0xC2) return true;
+    return false;
+}
+
 // A NewBrain tape file: blocks of 00, a 16-bit length, the data and a 12-byte trailer, the first naming the file.
 bool isNewBrainTape(const Bytes& d) {
     if (d.size() < 16 || d.size() > 1000000 || d[0] != 0) return false;
@@ -68,6 +75,8 @@ bool isLynxTap(const Bytes& d) {
 }
 bool isPlus3Disk(const Bytes& d) { if (!isCpcDsk(d)) return false; int r = u8(d, 0x11A); return r >= 1 && r <= 9; }
 bool isTiDisk(const Bytes& d) { return d.size() >= 92160 && d.size() % 256 == 0 && starts(d, "DSK", 0x0D); }
+bool isC900Disc(size_t n) { return n == 21307392 || (n >= 1180000 && n <= 1224704); }
+bool isTriplexDisk(const Bytes& d) { return d.size() > 13 && !memcmp(&d[2], "XpArTiTiOnS", 11); }
 bool isPlexusDisk(const Bytes& d) { return d.size() >= 0x30 && d[0x1A] == 'p' && d[0x1B] == 'd' && d[0x20] == '/'; }
 
 bool isMacDisk(const Bytes& d) {
@@ -149,6 +158,15 @@ int uefTarget(const Bytes& d0) {
     return -1;
 }
 
+// A Sorcerer .BIN program: 7 bytes, its name, 1Ah, then where it starts and ends, which its length must agree with.
+bool isSorcererProgram(const Bytes& d) {
+    size_t i = 7;
+    while (i < d.size() && i < 40 && d[i] != 0x1A) i++;
+    if (i + 8 > d.size() || i >= 40) return false;
+    int from = d[i + 3] | d[i + 4] << 8, to = d[i + 5] | d[i + 6] << 8, n = int(d.size() - i) - 7;
+    return to >= from && to - from <= n && to - from >= n - 128;
+}
+
 int loadAddress(const Bytes& d) { return d.size() >= 2 ? d[0] | d[1] << 8 : -1; }
 
 // Load address of the first program on a .D64 disk (-1 if unknown).
@@ -194,6 +212,7 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "dsk" || ext == "tap") return "atom";
 #endif
     if (ext == "dsk") {
+        if (is("sorcerer") || d.size() == 332640) return "sorcerer";    // 77 tracks of 16 sectors of 270 bytes
         if (is("newbrain")) return h();
         if (is("pcw") || isPcwBootDisk(d)) return "pcw";                // a PCW start-up disc, as on Android
         if (is("msx") || is("atom") || is("apricot") || is("ti99") || is("dragon") || is("coco") || is("trs80") || is("oric") || is("newbrain")) return h();
@@ -218,6 +237,7 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     }
     if (ext == "do" || ext == "woz") return is("apple2gs") ? "apple2gs" : "apple2";
     if (ext == "atm" || ext == "40t" || ext == "atd") return "atom";
+    if (ext == "ssd" && !is("electron") && (is("acornsys") || isAcornSystemDisc(d))) return "acornsys";
     if (ext == "ssd" || ext == "dsd") return is("electron") ? "electron" : "bbc";
     if (ext == "t42") return "bbc";
 #ifdef KB_RETROBEEB
@@ -276,8 +296,8 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if ((ext == "td0" || ext == "imd" || ext == "dsk") && is("newbrain")) return "newbrain";
     if ((ext == "td0" || ext == "imd") && is("pcw")) return "pcw";
     if (ext == "td0") return "rainbow";
-    if (ext == "iso" || ext == "cue") return "pc486";
-    if ((ext == "img" || ext == "ima" || ext == "vfd" || ext == "flp" || ext == "hdd" || ext == "vhd" || ext == "hdf") && is("pc486")) return "pc486";
+    if (ext == "iso" || ext == "cue") return is("pentium") ? "pentium" : "pc486";
+    if ((ext == "img" || ext == "ima" || ext == "vfd" || ext == "flp" || ext == "hdd" || ext == "vhd" || ext == "hdf") && (is("pc486") || is("pentium"))) return h();
     // RM: the Nimbus's MS-DOS discs carry "RML" as the boot sector's OEM name (after a .FLP header)
     if (ext == "img" || ext == "flp") {
         size_t o = (d.size() > 13 && d[0] == 'P' && d[1] == 'C' && d[2] == 'M') ? 13 : 0;
@@ -287,6 +307,9 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
 
     if (ext == "img" || ext == "ima") {
         if (ext == "img" && is("rainbow")) return "rainbow";
+        if (ext == "img" && (is("c900") || isC900Disc(d.size()))) return "c900";
+        if (ext == "img" && (is("m20") || d.size() == 286720 || d.size() == 284672 || d.size() == 9123840)) return "m20";
+        if (ext == "img" && (is("triplex") || isTriplexDisk(d))) return "triplex";
         if (ext == "img" && (is("plexus") || isPlexusDisk(d))) return "plexus";
         if ((is("victor9k") || is("apricot")) && ext == "img") return h();
         return is("mac") || isMacDisk(d) || isMacHardDisk(ext, d) ? "mac" : "pc";
@@ -295,6 +318,8 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "hd") return "atarist";
     if (ext == "image" || ext == "dc42" || ext == "dc4" || ext == "diskcopy" || ext == "dc")
         return is("lisa") || (!is("mac") && isLisaDisk(d)) ? "lisa" : "mac";
+    if (ext == "hdd" && (is("c900") || d.size() == 21307392)) return "c900";
+    if (ext == "hdd" && (is("m20") || d.size() == 9123840)) return "m20";
     if (ext == "hdd") return is("victor9k") || is("apricot") || (is("pc1512") || is("pc1640")) ? h() : "pc";
     if (ext == "hdf") {
         if (is("amiga") || (!is("archimedes") && !is("pc") && isAmigaHardFile(d))) return "amiga";
@@ -302,6 +327,7 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
         return "pc";
     }
     if (ext == "imd") {
+        if (is("triplex")) return "triplex";
         if (is("rainbow")) return "rainbow";
         // An Acorn disc: its first track has 10 or 16 sectors of 256 bytes (DFS or ADFS).
         size_t p = 0;
@@ -321,7 +347,7 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
         return isTrs80Tape(d) ? "trs80" : "dragon";
     }
     if (ext == "rom") {
-        if (is("dragon") || is("coco") || is("msx")) return h();
+        if (is("dragon") || is("coco") || is("msx") || is("sorcerer")) return h();
         return d.size() >= 2 && d[0] == 'A' && d[1] == 'B' ? "msx" : "atari";
     }
     if (ext == "ccc") return is("coco") ? "coco" : "dragon";
@@ -330,7 +356,8 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
         switch (uefTarget(d)) { case 1: return "electron"; case 4: return "atom"; default: return "bbc"; }
     }
     if (ext == "crt") return d.size() >= 16 && starts(d, "C64 CARTRIDGE") ? "c64" : "vic20";
-    if (ext == "bin") return is("ti99") || is("altair") ? hint.c_str() : byType(ext);
+    if (ext == "bin" && (isC900Disc(d.size()) || (is("c900") && d.size() > 131072))) return "c900";
+    if (ext == "bin") return is("ti99") || is("altair") ? hint.c_str() : is("sorcerer") || isSorcererProgram(d) ? "sorcerer" : byType(ext);
     return byType(ext);
 }
 

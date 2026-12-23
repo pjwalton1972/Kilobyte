@@ -27,8 +27,10 @@ struct Fdc82077 {
     uint8_t st0 = 0;
     bool intPending = false;
     int irqDelayUs = 0;                 // seek/recalibrate/transfer completion
+    int busyDrive = -1;                 // the drive stepping (its busy bit in the MSR)
     uint8_t configure = 0x20;
     bool locked = false;
+    uint8_t rate = 0;                   // data rate select (3F7h / DSR): 0 500K, 1 300K, 2 250K, 3 1M
     Dma8237* dma = nullptr;
 
     static bool geometry(size_t size, int& c, int& h, int& s) {
@@ -45,6 +47,20 @@ struct Fdc82077 {
         case 2949120: c = 80; h = 2; s = 36; return true;
         }
         return false;
+    }
+    // Can the controller read the disk at the data rate that's set? The BIOS and
+    // the operating systems work out what's in the drive from which rate fails.
+    bool rateOk(const Drive& d) const {
+        if (d.spt > 24) return rate == 3;
+        if (d.spt > 12) return rate == 0;
+        return rate == 2 || rate == 1;
+    }
+    // The drive type for the CMOS: a 1.44 MB drive, unless the disk needs another.
+    int cmosType(int d) const {
+        const Drive& x = drives[d];
+        if (!x.present()) return 4;
+        if (x.cyls <= 42) return 1;
+        return x.spt == 15 ? 2 : x.spt > 24 ? 5 : 4;
     }
     bool insert(int d, const uint8_t* p, size_t n) {
         int c, h, s;
@@ -63,10 +79,10 @@ struct Fdc82077 {
     }
 
     uint8_t msr() const {
-        if (resPos < resLen) return 0xD0;            // RQM, DIO, busy
-        if (cmdPos > 0) return 0x90;                 // RQM, busy
-        if (irqDelayUs > 0) return 0x10 | 0x80;
-        return 0x80;
+        if (resPos < resLen) return irqDelayUs > 0 ? 0x10 : 0xD0;   // executing; then RQM, DIO, busy
+        uint8_t seeking = irqDelayUs > 0 && busyDrive >= 0 ? uint8_t(1 << busyDrive) : 0;
+        if (cmdPos > 0) return uint8_t(0x90 | seeking);   // RQM, busy
+        return uint8_t(0x80 | seeking);
     }
 
     uint8_t read(int reg) {
@@ -75,8 +91,9 @@ struct Fdc82077 {
         case 3: return 0;
         case 4: return msr();
         case 5: {
-            if (resPos < resLen) {
+            if (resPos < resLen && irqDelayUs <= 0) {
                 uint8_t v = res[resPos++];
+                irqLine = false; intPending = false;       // reading the result drops the interrupt
                 if (resPos >= resLen) { resPos = resLen = 0; }
                 return v;
             }
@@ -104,7 +121,8 @@ struct Fdc82077 {
             }
             break;
         }
-        case 4: if (v & 0x80) { reset(); resetSenses = 4; st0 = 0xC0; raise(0); } break;
+        case 7: rate = v & 3; break;
+        case 4: rate = v & 3; if (v & 0x80) { reset(); resetSenses = 4; st0 = 0xC0; raise(0); } break;
         case 5: writeData(v); break;
         default: break;
         }
@@ -147,7 +165,7 @@ struct Fdc82077 {
         if (resPos < resLen) return;
         if (cmdPos == 0) cmdLen = paramCount(v);
         cmd[cmdPos++] = v;
-        if (cmdPos >= cmdLen) { execute(); cmdPos = 0; }
+        if (cmdPos >= cmdLen) { busyDrive = -1; execute(); cmdPos = 0; }
     }
 
     void result(std::initializer_list<uint8_t> r) {
@@ -166,13 +184,13 @@ struct Fdc82077 {
             return;
         case 0x07:                                          // RECALIBRATE
             d.cyl = 0;
-            st0 = uint8_t(0x20 | dn);
+            st0 = uint8_t(0x20 | dn); busyDrive = dn;
             if (d.present()) d.changed = false;
             raise(2000);
             return;
         case 0x0F:                                          // SEEK
             d.cyl = cmd[2];
-            st0 = uint8_t(0x20 | (cmd[1] & 7));
+            st0 = uint8_t(0x20 | (cmd[1] & 7)); busyDrive = dn;
             if (d.present()) d.changed = false;
             raise(2000);
             return;
@@ -192,7 +210,7 @@ struct Fdc82077 {
         case 0x06: case 0x05: case 0x0C: case 0x09: transfer((c & 0x1F) == 0x05 || (c & 0x1F) == 0x09); return;
         case 0x0A: {                                        // READ ID
             int head = (cmd[1] >> 2) & 1;
-            if (!d.present()) { result({ uint8_t(0x40 | (cmd[1] & 7)), 0x01, 0x00, uint8_t(d.cyl), uint8_t(head), 1, 2 }); raise(0); return; }
+            if (!d.present() || !rateOk(d) || head >= d.heads) { result({ uint8_t(0x40 | (cmd[1] & 7)), 0x01, 0x00, uint8_t(d.cyl), uint8_t(head), 1, 2 }); raise(500); return; }
             result({ uint8_t(cmd[1] & 7), 0, 0, uint8_t(d.cyl), uint8_t(head), 1, 2 });
             raise(500);
             return;
@@ -218,8 +236,7 @@ struct Fdc82077 {
             st0 = uint8_t(s0 | (cmd[1] & 7));
             raise(200);
         };
-        if (!d.present()) { fail(0x40, 0x01, 0x00); return; }
-        if (write && false) { fail(0x40, 0x02, 0x00); return; }
+        if (!d.present() || !rateOk(d)) { fail(0x40, 0x01, 0x00); return; }
         if (N != 2 || C >= d.cyls || H >= d.heads || C != d.cyl) { fail(0x40, 0x04, 0x00); return; }
         uint8_t buf[512];
         int moved = 0;
@@ -237,7 +254,7 @@ struct Fdc82077 {
                 if (n < 512) break;
             }
             moved++;
-            bool tcHit = dma->tc(2);
+            bool tcHit = dma->tcHit;
             // Next sector.
             if (R >= EOT) {
                 R = 1;

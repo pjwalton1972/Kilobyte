@@ -53,6 +53,12 @@ object NativeMachine {
     const val NEWBRAIN = 43
     const val ALTAIR = 44
     const val SOL20 = 45
+    const val ACORNSYS = 46
+    const val SORCERER = 47
+    const val TRIPLEX = 48
+    const val M20 = 49
+    const val C900 = 50
+    const val PENTIUM = 51
     const val TRS80 = 11
 
     const val OPT_FAST_LOAD = 0
@@ -82,6 +88,7 @@ object NativeMachine {
     const val OPT_ELK_DFS = 28           // Electron: the Plus 3's DFS, 0 ACP 2.10, 1 ACP Advanced 2.00 (resets); -1 when only 2.10 is here
     const val OPT_VDM1 = 26              // Altair/IMSAI: Processor Technology's VDM-1 display at CC00h, shown in place of the terminal
     const val OPT_MUSIC5000 = 25         // BBC: Hybrid's Music 5000 on the 1 MHz bus; -1 when it can't be
+    const val OPT_VOODOO = 29            // Pentium PC: a 3dfx Voodoo card fitted (seen from the next reset); -1 when it can't be
     const val OPT_ROM_SOCKET = 23        // BBC: the socket for the next sideways ROM loaded, -1 = the highest free
     const val OPT_SECOND_DRIVE = 18      // Amiga: an external DF1: drive (seen from the next reset)
 

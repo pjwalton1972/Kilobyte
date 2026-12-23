@@ -18,6 +18,7 @@ list=$(mktemp)
 git ls-files | while IFS= read -r f; do
   case "$f" in
     app/src/personal/*|keystore/*|.github/*|site/*|site-retrobeeb/*|docs/*|tests/*|tools/public/*|tools/retrobeeb-public/*|tools/export-*|README.md) continue ;;
+    app/src/main/assets/disks/*|app/src/main/assets/roms/c900.rom) continue ;;
   esac
   [ -f "$f" ] || continue
   if head -c 4 "$f" | grep -q "ELF"; then continue; fi

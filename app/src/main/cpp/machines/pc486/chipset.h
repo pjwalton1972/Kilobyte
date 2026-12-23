@@ -41,8 +41,8 @@ struct Pic8259 {
     int pending() const {
         uint8_t req = irr & ~imr;
         if (!req) return -1;
+        if (specialMask) return highest(uint8_t(req & ~isr));       // anything not itself in service
         int r = highest(req);
-        if (specialMask) return (isr & (1 << r)) ? -1 : r;
         int s = highest(isr);
         if (s >= 0) {
             // Only higher priority than the one in service.
@@ -56,7 +56,7 @@ struct Pic8259 {
         if (r < 0) return 7;   // spurious
         uint8_t b = uint8_t(1u << r);
         if (!(elcr & b)) irr &= ~b;
-        if (autoEoi) { if (false) {} } else isr |= b;
+        if (!autoEoi) isr |= b;
         return r;
     }
     void eoi(int n) { if (n >= 0) isr &= ~(1u << n); }
@@ -125,12 +125,10 @@ struct Pit8254 {
 
     void reset() { for (auto& c : ch) c = Ch(); ch[2].gate = false; }
 
-    uint32_t elapsed(const Ch& c, uint64_t now) const { return now >= c.start ? uint32_t(std::min<uint64_t>(now - c.start, 0xFFFFFFFFull)) : 0; }
-
     uint16_t count(int i, uint64_t now) const {
         const Ch& c = ch[i];
         if (!c.running) return uint16_t(c.reload);
-        uint64_t e = now - c.start;
+        uint64_t e = now >= c.start ? now - c.start : 0;     // (the count starts on the tick after it's written)
         uint32_t n = c.reload;
         switch (c.mode) {
         case 2: return uint16_t(n - (e % n));
@@ -146,7 +144,7 @@ struct Pit8254 {
     bool out(int i, uint64_t now) const {
         const Ch& c = ch[i];
         if (!c.running) return c.mode != 0;
-        uint64_t e = now - c.start;
+        uint64_t e = now >= c.start ? now - c.start : 0;     // (the count starts on the tick after it's written)
         uint32_t n = c.reload;
         switch (c.mode) {
         case 0: case 1: return e >= n;
@@ -355,38 +353,39 @@ struct Dma8237 {
     uint8_t cmd[2] = { 0, 0 };
     uint8_t pageExtra[16] = {};       // unused page registers (scratch)
     uint8_t temp = 0;
-    std::function<uint8_t(uint32_t)> memRead;
-    std::function<void(uint32_t, uint8_t)> memWrite;
+    std::function<void(uint32_t, uint8_t*, uint32_t)> memRead;
+    std::function<void(uint32_t, const uint8_t*, uint32_t)> memWrite;
 
-    void reset() { for (auto& c : ch) c = Ch(); mask[0] = mask[1] = 0x0F; status[0] = status[1] = 0; flip[0] = flip[1] = false; }
+    void reset() { for (auto& c : ch) c = Ch(); mask[0] = mask[1] = 0x0F; status[0] = status[1] = 0; flip[0] = flip[1] = false; cmd[0] = cmd[1] = request[0] = request[1] = 0; }
 
     bool masked(int c) const { return (mask[c >> 2] >> (c & 3)) & 1; }
-    bool tc(int c) const { return (status[c >> 2] >> (c & 3)) & 1; }
-
+    
     // Move up to n bytes between a device and memory; returns how many moved.
-    // toMemory: the device writes (DMA "write" transfer). Stops at terminal count.
+    // toMemory: the device writes (DMA "write" transfer). Stops at terminal count,
+    // which tcHit then reports (the status register's bit stays until it's read).
+    bool tcHit = false;
     int transfer(int c, uint8_t* buf, int n, bool toMemory) {
-        if (masked(c)) return 0;
+        tcHit = false;
+        if (masked(c) || (cmd[c >> 2] & 4)) return 0;
         Ch& x = ch[c];
-        bool word = c >= 4;
-        bool dec = (x.mode & 0x20) != 0;
-        bool autoInit = (x.mode & 0x10) != 0;
+        const int unit = c >= 4 ? 2 : 1;
+        const bool dec = (x.mode & 0x20) != 0;
+        const bool verify = toMemory && !(x.mode & 0x0C);      // counts, but writes nothing
         int done = 0;
-        while (done < n) {
-            uint32_t pa;
-            if (!word) pa = (uint32_t(x.page) << 16) | x.addr;
-            else pa = (uint32_t(x.page & 0xFE) << 16) | (uint32_t(x.addr) << 1);
-            int unit = word ? 2 : 1;
-            for (int k = 0; k < unit && done < n; k++) {
-                if (toMemory) memWrite(pa + k, buf[done]); else buf[done] = memRead(pa + k);
-                done++;
-            }
-            x.addr = uint16_t(dec ? x.addr - 1 : x.addr + 1);
-            if (x.count == 0) {
-                status[c >> 2] |= uint8_t(1 << (c & 3));
-                if (autoInit) { x.addr = x.baseAddr; x.count = x.baseCount; }
-                else { mask[c >> 2] |= uint8_t(1 << (c & 3)); x.count = 0xFFFF; break; }
-            } else x.count--;
+        while (done + unit <= n) {
+            // As many units as follow each other in memory.
+            uint32_t k = std::min<uint32_t>(uint32_t(n - done) / unit, uint32_t(x.count) + 1);
+            k = dec ? 1 : std::min<uint32_t>(k, 0x10000u - x.addr);
+            uint32_t pa = unit == 1 ? (uint32_t(x.page) << 16) | x.addr : (uint32_t(x.page & 0xFE) << 16) | (uint32_t(x.addr) << 1);
+            if (!toMemory) memRead(pa, buf + done, k * unit);
+            else if (!verify) memWrite(pa, buf + done, k * unit);
+            done += int(k) * unit;
+            x.addr = uint16_t(dec ? x.addr - 1 : x.addr + k);
+            if (k <= x.count) { x.count = uint16_t(x.count - k); continue; }
+            tcHit = true;
+            status[c >> 2] |= uint8_t(1 << (c & 3));
+            if (x.mode & 0x10) { x.addr = x.baseAddr; x.count = x.baseCount; }     // auto-initialise
+            else { mask[c >> 2] |= uint8_t(1 << (c & 3)); x.count = 0xFFFF; break; }
         }
         return done;
     }
@@ -414,7 +413,7 @@ struct Dma8237 {
         case 10: if (v & 4) mask[ctrl] |= uint8_t(1 << (v & 3)); else mask[ctrl] &= uint8_t(~(1 << (v & 3))); break;
         case 11: ch[(v & 3) + ctrl * 4].mode = v; break;
         case 12: flip[ctrl] = false; break;
-        case 13: flip[ctrl] = false; status[ctrl] = 0; mask[ctrl] = 0x0F; request[ctrl] = 0; break;
+        case 13: flip[ctrl] = false; status[ctrl] = 0; mask[ctrl] = 0x0F; request[ctrl] = 0; cmd[ctrl] = 0; break;
         case 14: mask[ctrl] = 0; break;
         case 15: mask[ctrl] = v & 0x0F; break;
         }

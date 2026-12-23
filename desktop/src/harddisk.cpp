@@ -6,10 +6,16 @@
 #include "machines/archimedes/archimedes.h"
 #include "machines/lisa/lisa.h"
 #include "machines/pc/pcdisk.h"
+#include <zlib.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#ifdef _WIN32
+#include <windows.h>
+#include <winioctl.h>
+#include <io.h>
+#endif
 
 namespace {
 
@@ -27,9 +33,16 @@ bool writeAll(const std::string& path, const Bytes& d) {
 bool writeSparse(const std::string& path, uint64_t size, const std::vector<std::pair<uint64_t, Bytes>>& parts) {
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) return false;
+#ifdef _WIN32
+    DWORD got = 0;                      // NTFS leaves the empty parts out if it's asked to
+    DeviceIoControl(HANDLE(_get_osfhandle(_fileno(f))), FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &got, nullptr);
+    auto seek = [f](uint64_t at) { return _fseeki64(f, int64_t(at), SEEK_SET) == 0; };
+#else
+    auto seek = [f](uint64_t at) { return fseeko(f, off_t(at), SEEK_SET) == 0; };
+#endif
     bool ok = true;
-    for (auto& [off, d] : parts) ok = ok && fseek(f, long(off), SEEK_SET) == 0 && fwrite(d.data(), 1, d.size(), f) == d.size();
-    ok = ok && fseek(f, long(size - 1), SEEK_SET) == 0 && fputc(0, f) != EOF;
+    for (auto& [off, d] : parts) ok = ok && seek(off) && fwrite(d.data(), 1, d.size(), f) == d.size();
+    ok = ok && seek(size - 1) && fputc(0, f) != EOF;
     return fclose(f) == 0 && ok;
 }
 
@@ -144,22 +157,26 @@ std::map<std::string, HardDiskKind> build() {
         }));
     k["pc"] = pc;
 
-    HardDiskKind pc486{"Hard disk (IDE)", {"img", "hdd", "vhd"}, {}, "FreeDOS starts from it"};
-    for (int mb : {64, 128, 256, 500})
-        pc486.news.push_back(sized(std::to_string(mb) + " MB with FreeDOS", "img", [mb](const std::string& p, const std::string&, Asset a, std::string& err) {
-            Bytes fd = a("pc-freedos.img");
-            if (fd.empty()) { err = "The FreeDOS disk isn't in this version"; return false; }
-            const char* config = "SWITCHES=/F\r\nIDLEHALT=1\r\nSHELL=COMMAND.COM /E:1024 /P\r\nFILES=40\r\nBUFFERS=20\r\nLASTDRIVE=Z\r\n";
-            Bytes img = pcdisk::makeHardDisk(mb, freedosFiles(fd, config, std::string(PC_AUTOEXEC) + "SET BLASTER=A220 I5 D1 H5 T6\r\n"), "KILOBYTE", err);
-            return !img.empty() && writeAll(p, img);
-        }));
-    for (int mb : {256, 500, 1000, 2000}) {
-        HardDiskNew n = sized((mb >= 1000 ? std::to_string(mb / 1000) + " GB" : std::to_string(mb) + " MB") + " blank (install from a CD)", "img",
-            [mb](const std::string& p, const std::string&, Asset, std::string&) { return writeSparse(p, uint64_t(mb) << 20, {}); });
-        n.bootsFromCd = true;
-        pc486.news.push_back(n);
+    // The 486 and Pentium PCs: the same but for the sizes of the blank ones.
+    for (const char* fam : {"pc486", "pentium"}) {
+        const bool pentium = !strcmp(fam, "pentium");
+        HardDiskKind pc486{"Hard disk (IDE)", {"img", "hdd", "vhd"}, {}, "FreeDOS starts from it"};
+        for (int mb : {64, 128, 256, 500})
+            pc486.news.push_back(sized(std::to_string(mb) + " MB with FreeDOS", "img", [mb](const std::string& p, const std::string&, Asset a, std::string& err) {
+                Bytes fd = a("pc-freedos.img");
+                if (fd.empty()) { err = "The FreeDOS disk isn't in this version"; return false; }
+                const char* config = "SWITCHES=/F\r\nIDLEHALT=1\r\nSHELL=COMMAND.COM /E:1024 /P\r\nFILES=40\r\nBUFFERS=20\r\nLASTDRIVE=Z\r\n";
+                Bytes img = pcdisk::makeHardDisk(mb, freedosFiles(fd, config, std::string(PC_AUTOEXEC) + "SET BLASTER=A220 I5 D1 H5 T6\r\n"), "KILOBYTE", err);
+                return !img.empty() && writeAll(p, img);
+            }));
+        for (int mb : pentium ? std::vector<int>{2000, 4000, 8000} : std::vector<int>{256, 500, 1000, 2000}) {
+            HardDiskNew n = sized((mb >= 1000 ? std::to_string(mb / 1000) + " GB" : std::to_string(mb) + " MB") + " blank (install from a CD)", "img",
+                [mb](const std::string& p, const std::string&, Asset, std::string&) { return writeSparse(p, uint64_t(mb) << 20, {}); });
+            n.bootsFromCd = true;
+            pc486.news.push_back(n);
+        }
+        k[fam] = pc486;
     }
-    k["pc486"] = pc486;
 
     HardDiskKind apricot{"Winchester disk", {"hdd"}, {}, "FORMAT /S or COPY puts MS-DOS on it"};
     for (int cyl : {306, 612}) {
@@ -227,6 +244,25 @@ std::map<std::string, HardDiskKind> build() {
     }));
     k["lisa"] = lisa;
 
+    HardDiskKind c900{"Hard disc", {"hdd", "img", "bin"}, {}, "Coherent starts from it"};
+    // Michal Pleban's continuation of Commodore's Coherent (BSD licence)
+    c900.news.push_back(sized("20 MB with OpenCoherent (log in as root)", "hdd", [](const std::string& p, const std::string&, Asset a, std::string& err) {
+        Bytes z = a("disks/c900-opencoherent.imz"), img(21307392);
+        z_stream s{};
+        if (z.empty() || inflateInit2(&s, 16 + MAX_WBITS) != Z_OK) { err = "OpenCoherent isn't in this version"; return false; }
+        s.next_in = z.data(); s.avail_in = uInt(z.size());
+        s.next_out = img.data(); s.avail_out = uInt(img.size());
+        int r = inflate(&s, Z_FINISH);
+        inflateEnd(&s);
+        if (r != Z_STREAM_END || s.avail_out) { err = "OpenCoherent's disc is damaged"; return false; }
+        return writeAll(p, img);
+    }));
+    c900.news.push_back(sized("20 MB (blank)", "hdd", [](const std::string& p, const std::string&, Asset, std::string&) { return writeSparse(p, 21307392, {}); }));
+    k["c900"] = c900;
+    HardDiskKind m20{"Hard disc", {"hdd", "img"}, {}, "drive C in CP/M-8000"};
+    m20.news.push_back(sized("9 MB, ready for CP/M", "hdd", [](const std::string& p, const std::string&, Asset, std::string&) { return writeAll(p, Bytes(9123840, 0xE5)); }));
+    k["m20"] = m20;
+    k["triplex"] = HardDiskKind{"Hard disc", {"img"}, {}, "Unix starts from it"};
     k["plexus"] = HardDiskKind{"Hard disk", {"img"}, {}, ""};
     return k;
 }

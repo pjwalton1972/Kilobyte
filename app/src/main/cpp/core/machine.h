@@ -11,7 +11,7 @@
 #include <deque>
 #include "printer.h"
 
-enum MachineId { MACHINE_SPECTRUM = 0, MACHINE_CPC = 1, MACHINE_C64 = 2, MACHINE_VIC20 = 3, MACHINE_BBC = 4, MACHINE_APPLE2 = 5, MACHINE_ZX81 = 6, MACHINE_ATARI = 7, MACHINE_ELECTRON = 8, MACHINE_ORIC = 9, MACHINE_DRAGON = 10, MACHINE_TRS80 = 11, MACHINE_COCO = 12, MACHINE_PC = 13, MACHINE_ATARIST = 14, MACHINE_MAC = 15, MACHINE_AMIGA = 16, MACHINE_MSX = 17, MACHINE_ATOM = 18, MACHINE_PLUS4 = 19, MACHINE_C128 = 20, MACHINE_VICTOR9K = 21, MACHINE_MAX80 = 22, MACHINE_APRICOT = 23, MACHINE_PLEXUS = 24, MACHINE_ARCHIMEDES = 25, MACHINE_APPLE2GS = 26, MACHINE_LISA = 27, MACHINE_TI99 = 28, MACHINE_PET = 29, MACHINE_RAINBOW = 30, MACHINE_QL = 31, MACHINE_PC486 = 32, MACHINE_RM380Z = 33, MACHINE_RM480Z = 34, MACHINE_NIMBUS = 35, MACHINE_OSBORNE1 = 36, MACHINE_OSBEXEC = 37, MACHINE_KAYPRO = 38, MACHINE_PC1512 = 39, MACHINE_PC1640 = 40, MACHINE_PCW = 41, MACHINE_LYNX = 42, MACHINE_NEWBRAIN = 43, MACHINE_ALTAIR = 44, MACHINE_SOL20 = 45 };
+enum MachineId { MACHINE_SPECTRUM = 0, MACHINE_CPC = 1, MACHINE_C64 = 2, MACHINE_VIC20 = 3, MACHINE_BBC = 4, MACHINE_APPLE2 = 5, MACHINE_ZX81 = 6, MACHINE_ATARI = 7, MACHINE_ELECTRON = 8, MACHINE_ORIC = 9, MACHINE_DRAGON = 10, MACHINE_TRS80 = 11, MACHINE_COCO = 12, MACHINE_PC = 13, MACHINE_ATARIST = 14, MACHINE_MAC = 15, MACHINE_AMIGA = 16, MACHINE_MSX = 17, MACHINE_ATOM = 18, MACHINE_PLUS4 = 19, MACHINE_C128 = 20, MACHINE_VICTOR9K = 21, MACHINE_MAX80 = 22, MACHINE_APRICOT = 23, MACHINE_PLEXUS = 24, MACHINE_ARCHIMEDES = 25, MACHINE_APPLE2GS = 26, MACHINE_LISA = 27, MACHINE_TI99 = 28, MACHINE_PET = 29, MACHINE_RAINBOW = 30, MACHINE_QL = 31, MACHINE_PC486 = 32, MACHINE_RM380Z = 33, MACHINE_RM480Z = 34, MACHINE_NIMBUS = 35, MACHINE_OSBORNE1 = 36, MACHINE_OSBEXEC = 37, MACHINE_KAYPRO = 38, MACHINE_PC1512 = 39, MACHINE_PC1640 = 40, MACHINE_PCW = 41, MACHINE_LYNX = 42, MACHINE_NEWBRAIN = 43, MACHINE_ALTAIR = 44, MACHINE_SOL20 = 45, MACHINE_ACORNSYS = 46, MACHINE_SORCERER = 47, MACHINE_TRIPLEX = 48, MACHINE_M20 = 49, MACHINE_C900 = 50, MACHINE_PENTIUM = 51 };
 
 // Joystick bits passed to setJoystick (Kempston order).
 enum : uint8_t { JOY_RIGHT = 1, JOY_LEFT = 2, JOY_DOWN = 4, JOY_UP = 8, JOY_FIRE = 16 };
@@ -30,9 +30,9 @@ enum MachineOption {
     OPT_LEDS = 10,          // read-only, BBC: bit 0 cassette motor, 1 caps lock, 2 shift lock
     OPT_HD_MODIFIED = 11,   // read-only, PC: the hard disk has been written to
     OPT_TAPE_MODIFIED = 12, // read-only: something has been SAVEd to tape (see tapeImage)
-    OPT_CPU_KHZ = 13,       // PC: the processor's clock in kHz (0 = the machine's own); the rest keeps its speed
-    OPT_BOOT_CD = 14,       // 486 PC: start from the CD first (from the next reset)
-    OPT_RAM_MB = 15,        // 486 PC: memory in MB (resets)
+    OPT_CPU_KHZ = 13,       // PC, Pentium PC: the processor's clock in kHz (0 = the machine's own); the rest keeps its speed
+    OPT_BOOT_CD = 14,       // 486 and Pentium PCs: start from the CD first (from the next reset)
+    OPT_RAM_MB = 15,        // Pentium PC (16-256) and 486 PC: memory in MB (resets)
     OPT_ECONET = 16,        // Acorn: Econet station number (1-254), 0 = no Econet module (resets)
     OPT_ECONET_ROM = 17,    // Acorn: the network ROM, 0 = Acorn NFS/ANFS, 1 = Amcom E-Net (resets)
     OPT_SECOND_DRIVE = 18,  // Amiga: 1 = an external DF1: drive connected (seen from the next reset)
@@ -45,6 +45,7 @@ enum MachineOption {
     OPT_VDM1 = 26,          // Altair/IMSAI: 1 = Processor Technology's VDM-1 display at CC00h, shown in place of the terminal
     OPT_ELK_ADFS = 27,      // Electron: the Plus 3's ADFS, 0 Acorn 1.00, 1 PRES 1.13, 2 PRES 1.15 (resets); -1 when only 1.00 is here
     OPT_ELK_DFS = 28,       // Electron: the Plus 3's DFS, 0 ACP 1770 DFS 2.10, 1 ACP Advanced 1770 DFS 2.00 (resets); -1 when only 2.10 is here
+    OPT_VOODOO = 29,        // Pentium PC: 1 = a 3dfx Voodoo card fitted (seen from the next reset); -1 when it can't be
     OPT_ROM_SOCKET = 23,    // BBC: the socket (0-15) for the next sideways ROM loaded, -1 = the highest free one; a sideways RAM bank takes the ROM's image
 };
 

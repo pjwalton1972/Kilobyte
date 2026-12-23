@@ -295,6 +295,22 @@ class Prefs(context: Context) {
     var pc486HardDisk: String
         get() = sp.getString("pc486HardDisk", "") ?: ""
         set(v) = sp.edit().putString("pc486HardDisk", v).apply()
+    var pentiumHardDisk: String
+        get() = sp.getString("pentiumHardDisk", "") ?: ""
+        set(v) = sp.edit().putString("pentiumHardDisk", v).apply()
+    var pentiumCd: String
+        get() = sp.getString("pentiumCd", "") ?: ""
+        set(v) = sp.edit().putString("pentiumCd", v).apply()
+    /** Pentium PC: the processor's clock in MHz, the memory in MB, and the 3dfx Voodoo card. */
+    var pentiumMhz: Int
+        get() = sp.getInt("pentiumMhz", 233)
+        set(v) = sp.edit().putInt("pentiumMhz", v).apply()
+    var pentiumRam: Int
+        get() = sp.getInt("pentiumRam", 64)
+        set(v) = sp.edit().putInt("pentiumRam", v).apply()
+    var pentiumVoodoo: Boolean
+        get() = sp.getBoolean("pentiumVoodoo", true)
+        set(v) = sp.edit().putBoolean("pentiumVoodoo", v).apply()
     /** 486 PC: the CD image in the drive (an ISO or a CUE sheet; "" = none). */
     var pc486Cd: String
         get() = sp.getString("pc486Cd", "") ?: ""
@@ -333,6 +349,15 @@ class Prefs(context: Context) {
     var archimedesHardDisk: String
         get() = sp.getString("archimedesHardDisk", "") ?: ""
         set(v) = sp.edit().putString("archimedesHardDisk", v).apply()
+    var c900HardDisk: String
+        get() = sp.getString("c900HardDisk", "") ?: ""
+        set(v) = sp.edit().putString("c900HardDisk", v).apply()
+    var m20HardDisk: String
+        get() = sp.getString("m20HardDisk", "") ?: ""
+        set(v) = sp.edit().putString("m20HardDisk", v).apply()
+    var triplexHardDisk: String
+        get() = sp.getString("triplexHardDisk", "") ?: ""
+        set(v) = sp.edit().putString("triplexHardDisk", v).apply()
     var plexusHardDisk: String
         get() = sp.getString("plexusHardDisk", "") ?: ""
         set(v) = sp.edit().putString("plexusHardDisk", v).apply()

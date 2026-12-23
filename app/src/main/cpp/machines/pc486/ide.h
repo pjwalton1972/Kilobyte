@@ -6,28 +6,47 @@
 #pragma once
 #include "../../core/stateio.h"
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
 // ---------------------------------------------------------------- images
 
+// A mapped file where the system can (and the address space allows), otherwise
+// the file read and written as needed; never the whole of it in memory.
 struct DiskImage {
-    uint8_t* data = nullptr;
     uint64_t size = 0;
     bool writable = false;
     bool dirty = false;
-    int fd = -1;
-    bool mapped = false;
-    std::vector<uint8_t> mem;
     std::string path;
 
+    DiskImage() = default;
+    DiskImage(const DiskImage&) = delete;
+    DiskImage& operator=(const DiskImage&) = delete;
     ~DiskImage() { close(); }
     bool open(const std::string& p, bool rw);
     void fromMemory(std::vector<uint8_t>&& v) { close(); mem = std::move(v); data = mem.data(); size = mem.size(); writable = true; }
     void close();
     bool flush();
-    bool present() const { return data != nullptr && size > 0; }
+    bool present() const { return size > 0; }
+    bool read(uint64_t at, void* to, size_t n) const;
+    bool write(uint64_t at, const void* from, size_t n);
+    bool clear();                    // all zeros
+    // n bytes of the image: straight from the mapping, or read into tmp. Null past the end.
+    const uint8_t* view(uint64_t at, size_t n, uint8_t* tmp) const {
+        if (at > size || n > size - at) return nullptr;
+        if (data) return data + at;
+        return read(at, tmp, n) ? tmp : nullptr;
+    }
+
+private:
+    uint8_t* data = nullptr;         // the mapping, or mem
+    FILE* file = nullptr;            // no mapping
+    int fd = -1;
+    bool mapped = false;
+    std::vector<uint8_t> mem;
 };
 
 // A CD: tracks in one or more image files (ISO, or BIN/CUE with audio tracks).
@@ -81,6 +100,10 @@ struct IdeDevice {
     uint32_t remainingSectors = 0;   // for multi-sector reads/writes
     uint64_t lba = 0;
     bool irqPending = false;
+    // DMA: a command waiting for the bus master to move its data
+    enum Dma : uint8_t { DMA_NONE, DMA_IN, DMA_OUT } dma = DMA_NONE;    // from / to the device
+    uint8_t mwdma = 2;               // multiword DMA mode that's set
+    bool atapiDma = false;           // PACKET asked for DMA
     // ATAPI
     uint8_t packet[12] = {};
     uint8_t senseKey = 0, asc = 0, ascq = 0;
@@ -95,20 +118,41 @@ struct IdeDevice {
     int audioPos = 2352;             // bytes used of audioBuf
     uint8_t audioBuf[2352];
 
-    void identify();
-    void identifyPacket();
+    void identify(bool canDma);
+    void identifyPacket(bool canDma);
     void reset();
     void setSignature();
 };
 
+// One channel's half of the PIIX3's bus master (BAR4 + 0 and + 8): the driver
+// gives it a table of memory pieces (PRDs) and starts it, and the drive's data
+// moves without the processor.
 struct IdeChannel {
     IdeDevice dev[2];
     uint8_t control = 0;
     bool irqLine = false;
-    int bmCmd = 0, bmStatus = 0;  uint32_t bmPrd = 0;   // bus-master registers (not used for DMA)
+    int bmCmd = 0, bmStatus = 0;  uint32_t bmPrd = 0;   // bus-master registers
+    enum { BM_START = 1, BM_TO_MEMORY = 8 };                     // command
+    enum { BM_ACTIVE = 1, BM_ERROR = 2, BM_IRQ = 4 };            // status
+    bool canDma = false;             // the board has a bus master (the drives say so too)
+    // Memory for the bus master.
+    std::function<void(uint32_t, uint8_t*, uint32_t)> memRead;
+    std::function<void(uint32_t, const uint8_t*, uint32_t)> memWrite;
+    // A transfer has everything it needs: call runDma() after about this many microseconds.
+    std::function<void(int us)> dmaReady;
+
+    uint32_t bmRead(int reg, int size);
+    void bmWrite(int reg, uint32_t v, int size);
+    bool dmaWaiting() { return canDma && (bmStatus & BM_ACTIVE) && cur().dma != IdeDevice::DMA_NONE; }
+    void runDma();
+    void resetBus();                 // power-on for the registers here
 
     IdeDevice& cur() { return dev[(dev[0].select >> 4) & 1]; }
-    void updateIrq() { irqLine = cur().irqPending && !(control & 2); }
+    void updateIrq() {
+        bool on = cur().irqPending && !(control & 2);
+        if (on && !irqLine) bmStatus |= BM_IRQ;
+        irqLine = on;
+    }
 
     void serialize(StateIO& s);
     uint8_t read(int reg);
@@ -129,7 +173,15 @@ private:
     uint64_t curLba(IdeDevice& d) const;
     void setLba(IdeDevice& d, uint64_t l);
     void abort(IdeDevice& d);
+    void setFeatures(IdeDevice& d);
     void raise(IdeDevice& d) { d.irqPending = true; updateIrq(); }
+    // DMA
+    struct PrdWalk { uint32_t at = 0, addr = 0, left = 0; bool last = false, end = false; };
+    bool prdNext(PrdWalk& w);
+    uint32_t prdPut(PrdWalk& w, const uint8_t* p, uint32_t n);     // to memory: bytes that fitted
+    uint32_t prdGet(PrdWalk& w, uint8_t* p, uint32_t n);
+    void startDma(IdeDevice& d, IdeDevice::Dma way);
+    void askDma();
     // ATAPI
     void atapiPacket(IdeDevice& d);
     void atapiReply(IdeDevice& d, const uint8_t* data, int len, int allocLen);

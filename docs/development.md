@@ -68,6 +68,11 @@ app/src/main/cpp/
   core/mcs48.*          Intel MCS-48 (8048/8021) microcontroller core
   machines/c128/        Commodore 128: MMU (inside the C64 core), 8563 VDC, 40/80 switching
   machines/plus4/       Commodore 16 / Plus/4: TED video, sound and timers, ROM banking, virtual drive
+  machines/triplex/     Torch Triple X: 68010, 68451 MMU, 68450 DMA, Manta SCSI discs, LANCE; its HD6303 service processor (core/hd6303)
+  machines/c900/        Commodore 900: Z8001 (core/z8000), Z8010 MMU, two Z8036s (core/z8036), graphics and text boards, disc command blocks
+  machines/m20/         Olivetti M20: Z8001 (core/z8000), mapping PROM, bitmap video, FD1797 and WD1000 discs
+  machines/sorcerer/    Exidy Sorcerer: ROM PACs, tape UART, soft characters, Micropolis hard-sector discs
+  machines/acornsys/    Acorn System 3 and 5: teletext or 80-column VDU card, ASCII keyboard, 8271 discs
   machines/atom/        Acorn Atom: 6847 video, 8255 keyboard, 8271 disc pack, kernel tape traps
   machines/msx/          MSX1/MSX2: slots, memory mapper, RTC, PPI keyboard, AY, cartridge mappers + SCC, WD2793 disk, CAS traps
   third_party/xdms/     DMS decompression (xDMS 1.3.2, public domain) with an in-memory driver (dms_mem.c)
@@ -120,23 +125,33 @@ g++ -O2 -o bustest bustest.cpp $D && ./bustest                                  
 g++ -O2 -o irqtest irqtest.cpp $D && ./irqtest                                    # VIA interrupts and timing
 ```
 
-486 PC: the CPU core is checked against hardware-recorded test suites and the machine is booted with SeaBIOS.
+486 and Pentium PCs: the CPU core is checked against hardware-recorded test suites and the machine is booted with SeaBIOS.
 
 ```
 C=../app/src/main/cpp
-g++ -O2 -std=c++17 -I$C/core -o sst386 sst386.cpp $C/core/i386.cpp $C/core/i386_pm.cpp $C/core/i387.cpp -lz
+CPU="$C/core/i386.cpp $C/core/i386_pm.cpp $C/core/i586.cpp $C/core/i387.cpp $C/core/i587.cpp $C/core/f80.cpp $C/core/mmx.cpp"
+g++ -O2 -std=c++17 -I$C/core -o sst386 sst386.cpp $CPU -lz
 ./sst386 path/to/SingleStepTests/80386/v1_ex_real_mode        # 1,758,670 of 1,758,699 pass (the rest are 386EX quirks)
 python3 pm386txt.py path/to/SingleStepTests_80386_protected/v1 pm386.txt
-g++ -O2 -std=c++17 -I$C/core -o pm386test pm386test.cpp $C/core/i386.cpp $C/core/i386_pm.cpp $C/core/i387.cpp
+g++ -O2 -std=c++17 -I$C/core -o pm386test pm386test.cpp $CPU
 ./pm386test "" 2 pm386.txt                                     # 6,048 of 6,100 (the rest are 86Box quirks)
+JIT=1 ./sst386 ...; JIT=1 ./pm386test ...                      # the same through the Pentium's translator: the same results
+g++ -O2 -std=c++17 -I$C/core -o p5test p5test.cpp $CPU
+./p5test 1000000                                               # Pentium integer, MMX and FPU instructions against the host's own x86 processor: 0 differ
+./p5test 20000 1 record p5.vec && aarch64-linux-gnu-g++ -O2 -std=c++17 -I$C/core -o p5arm p5test.cpp $CPU && qemu-aarch64 -L /usr/aarch64-linux-gnu ./p5arm play p5.vec
+nasm -f bin -o p5guest.bin p5guest.asm && g++ -O2 -std=c++17 -I$C/core -o p5guest p5guest.cpp $CPU && ./p5guest p5guest.bin > ours.txt
+qemu-system-i386 -cpu pentium,model=4,stepping=3,mmx=on,apic=off -m 32 -bios p5guest.bin -display none -debugcon file:qemu.txt -device isa-debug-exit,iobase=0xf4,iosize=1 -no-reboot; diff ours.txt qemu.txt
+# QEMU 8.2 differs where it doesn't emulate the processor: VME and PVI, alignment checks, DR7.GD, RF pushed by faults,
+# faults for unknown MSRs and reserved CR4, page directory and DR6 bits, CR0.NW/PG checks, MMX with FPU errors pending or EMMS with EM, ICEBP
 g++ -O2 -std=c++17 -I$C/machines/pc -o pc486mkhd pc486mkhd.cpp $C/machines/pc/pcdisk.cpp
 nasm -f bin pc486/pmtest.asm -o PMTEST.COM && nasm -f bin pc486/gfx.asm -o GFX.COM && nasm -f bin pc486/sbtest.asm -o SBTEST.COM
 ./pc486mkhd 100 hd.img PMTEST.COM PMTEST.COM GFX.COM GFX.COM SBTEST.COM SBTEST.COM
-g++ -O2 -std=c++17 -I$C/machines/pc486 -I$C/core -o pc486test pc486test.cpp $C/machines/pc486/*.cpp $C/core/i386.cpp $C/core/i386_pm.cpp $C/core/i387.cpp $C/core/netstack.cpp -lpthread
+g++ -O2 -std=c++17 -I$C/machines/pc486 -I$C/core -o pc486test pc486test.cpp $C/machines/pc486/*.cpp $CPU $C/core/netstack.cpp -lpthread
 TYPE=$'pmtest\nsbtest\n' TYPEFRAME=700 ./pc486test 1100 hd.img       # boots FreeDOS, prints PM test: entry=PPPPPP
 g++ -O2 -std=c++17 -I$C/machines/pc486 -I$C/core -o nettest nettest.cpp $C/core/netstack.cpp -lpthread
 ./nettest                                                      # NE2000 + router: DHCP, ARP, DNS, TCP echo and a 200 KB download
 python3 mkiso.py floppy144.img test.iso && ./pc486test 500 "" "" test.iso   # El Torito boot from the CD
+pc486/mkpm.sh pc486/bmide.c bmide.img && truncate -s 12G big.img && BOARD=p5 ./pc486test 600 big.img bmide.img test.iso   # bare-machine tests (also sb16.c, pcicard.c)
 g++ -O2 -std=c++17 -o bbctest bbctest.cpp $C/machines/bbc/bbc.cpp $C/core/m6502.cpp $C/core/via6522.cpp $C/core/uef.cpp $C/machines/pc486/ide.cpp $C/core/econet.cpp $C/core/econetfs.cpp $C/core/econetaun.cpp -lz
 python3 mkbbchd.py w.dat 20 && ./bbctest model 128 hd w.dat run 150 type "*ADFS|" run 50 type "*CAT|" run 60 screen   # Winchester + ADFS
 # https://github.com/dp111/6502Timing: 6502timing and 6502timing1M on model 1, 65C12timing and 65C12timing1M on 128 ("Number of failures : 0x00")

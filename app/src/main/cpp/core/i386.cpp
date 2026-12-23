@@ -5,6 +5,7 @@
 // i386_pm.cpp.
 #include "i386.h"
 #include "i387.h"
+#include "mmx.h"
 
 static uint8_t parityTab[256];
 static const uint32_t MASK[5] = { 0, 0xFF, 0xFFFF, 0, 0xFFFFFFFFu };
@@ -16,19 +17,32 @@ CpuX86::CpuX86(BusX86* b) : bus(b) {
     reset();
 }
 
-CpuX86::~CpuX86() { delete fpu; }
+CpuX86::~CpuX86() { if (jit) X86Jit::destroy(jit); delete fpu; delete fpu5; }
+
+bool CpuX86::useJit(bool on) {
+    if (on && !jit) { jit = X86Jit::create(this); flushTlb(); }
+    if (!on && jit) { X86Jit::reset(jit); X86Jit::destroy(jit); jit = nullptr; flushTlb(); }
+    return jit != nullptr;
+}
+void CpuX86::dropWriteEntries() {
+    for (auto& t : tlbW) t.tag = 0;
+    for (auto& u : js.tlb) for (auto& e : u) e.tagW = 1;
+}
 
 void CpuX86::setModel(int m, bool withFpu) {
     model = m;
     eflagsMask = CF | PF | AF | ZF | SF | TF | IF | DF | OF | IOPL | NT | RF | VM;
     if (m >= M486) eflagsMask |= AC | ID;
+    if (m >= M586) { eflagsMask |= VIF | VIP; withFpu = false; }
     if (withFpu && !fpu) fpu = new I387(this);
     if (!withFpu && fpu) { delete fpu; fpu = nullptr; }
+    if (m >= M586 && !fpu5) fpu5 = new I587(this, x87);
+    if (m < M586 && fpu5) { delete fpu5; fpu5 = nullptr; }
 }
 
 void CpuX86::reset() {
     memset(r, 0, sizeof(r));
-    r[EDX] = model >= M486 ? 0x0480 : 0x0308;   // CPU signature
+    r[EDX] = model >= M586 ? 0x0543 : model >= M486 ? 0x0480 : 0x0308;   // CPU signature
     eflags = 2;
     eip = 0xFFF0;
     cr0 = model >= M486 ? 0x60000010u : (fpu ? 0x10u : 0u);
@@ -44,8 +58,16 @@ void CpuX86::reset() {
     halted = false; nmiPending = false; nmiBlocked = false; inhibitIrq = false; excDepth = -1;
     shutdownFlag = false;
     a20Mask = 0xFFFFFFFF;
+    if (jit) X86Jit::reset(jit);
     flushTlb();
     if (fpu) fpu->reset();
+    if (fpu5) {
+        fpu5->reset();
+        tscBase = 0 - totalCycles;
+        cesr = 0; mcAddr = mcType = 0; ctr[0] = ctr[1] = 0;
+        faultRf = 0; dbgPend = 0; acOn = false;
+    }
+    updateDebug();
 }
 
 void CpuX86::setRealSeg(int s, uint16_t sel) {
@@ -56,6 +78,7 @@ void CpuX86::setRealSeg(int s, uint16_t sel) {
 void CpuX86::flushTlb() {
     for (int i = 0; i < TLB_SIZE; i++) { tlbR[i].tag = 0; tlbW[i].tag = 0; }
     fetchCodePageTag = 1; fetchHost = nullptr;
+    if (jit) X86Jit::flushTlb(jit);
 }
 
 [[noreturn]] void CpuX86::fault(int vec, uint32_t err) {
@@ -75,7 +98,7 @@ uint8_t CpuX86::prd8(uint32_t pa) {
 void CpuX86::pwr8(uint32_t pa, uint8_t v) {
     pa &= a20Mask;
     uint32_t pg = pa >> 12;
-    if (pg < mapPages && wrMap[pg]) { wrMap[pg][pa & 0xFFF] = v; return; }
+    if (pg < mapPages && wrMap[pg]) { wrMap[pg][pa & 0xFFF] = v; codeWritten(pa, 1); return; }
     bus->memWrite8(pa, v);
 }
 uint8_t CpuX86::physRead8(uint32_t pa) { return prd8(pa); }
@@ -93,6 +116,15 @@ uint32_t CpuX86::translate(uint32_t lin, bool write, bool user) {
     uint32_t pde = prd32raw(this, pdeA, rdMap, mapPages, bus);
     uint32_t err = (write ? 2u : 0u) | (user ? 4u : 0u);
     if (!(pde & 1)) { cr2 = lin; fault(14, err); }
+    if ((pde & 0x80) && (cr4 & CR4_PSE)) {
+        // A 4 MB page: the directory entry has the attributes, and reserved bits.
+        if (pde & 0x003FF000u) { cr2 = lin; fault(14, err | 9); }
+        if (user ? (!(pde & 4) || (write && !(pde & 2))) : (write && !(pde & 2) && (cr0 & CR0_WP))) { cr2 = lin; fault(14, err | 1); }
+        uint32_t n = pde | 0x20 | (write ? 0x40 : 0);
+        if (n != pde) for (int i = 0; i < 4; i++) pwr8(pdeA + i, uint8_t(n >> (8 * i)));
+        tlb4M = true;
+        return (pde & 0xFFC00000u) | (lin & 0x003FFFFFu);
+    }
     uint32_t pteA = (pde & 0xFFFFF000u) | ((lin >> 10) & 0xFFC);
     uint32_t pte = prd32raw(this, pteA, rdMap, mapPages, bus);
     if (!(pte & 1)) { cr2 = lin; fault(14, err); }
@@ -109,13 +141,20 @@ uint32_t CpuX86::translate(uint32_t lin, bool write, bool user) {
     return (pte & 0xFFFFF000u) | (lin & 0xFFF);
 }
 
-CpuX86::Tlb* CpuX86::fill(uint32_t lin, bool write) {
+CpuX86::Tlb* CpuX86::fill(uint32_t lin, bool write, int size) {
     uint32_t pa = translate(lin, write, (userTag & 1) != 0) & a20Mask;
     Tlb& t = (write ? tlbW : tlbR)[(lin >> 12) & (TLB_SIZE - 1)];
     t.tag = (lin & 0xFFFFF000u) | userTag;
     t.phys = pa & 0xFFFFF000u;
     uint32_t pg = pa >> 12;
     t.host = pg < mapPages ? (write ? wrMap : rdMap)[pg] : bus->hostPage(pa & 0xFFFFF000u, write);
+    if (jit && write && t.host && X86Jit::isCode(jit, pg)) t.host = nullptr;      // see lwr8
+    if (dataBp) {
+        // Pages with a data breakpoint are never kept, so every access to
+        // them comes here to be compared.
+        for (int i = 0; i < 4; i++) if (((dr[i] ^ lin) & 0xFFFFF000u) == 0) t.tag = 0;
+        if (size) watchMem(lin, size, write);
+    }
     // A20 masking only matters across the 1 MB boundary: a page whose
     // physical address differs from its masked one keeps going through here.
     return &t;
@@ -123,14 +162,14 @@ CpuX86::Tlb* CpuX86::fill(uint32_t lin, bool write) {
 
 uint8_t CpuX86::lrd8(uint32_t lin) {
     Tlb* t = &tlbR[(lin >> 12) & (TLB_SIZE - 1)];
-    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, false);
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, false, 1);
     if (t->host) return t->host[lin & 0xFFF];
     return bus->memRead8(t->phys | (lin & 0xFFF));
 }
 uint16_t CpuX86::lrd16(uint32_t lin) {
     if ((lin & 0xFFF) == 0xFFF) { uint8_t a = lrd8(lin); return uint16_t(a | (lrd8(lin + 1) << 8)); }
     Tlb* t = &tlbR[(lin >> 12) & (TLB_SIZE - 1)];
-    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, false);
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, false, 2);
     if (t->host) { uint16_t v; memcpy(&v, t->host + (lin & 0xFFF), 2); return v; }
     return bus->memRead16(t->phys | (lin & 0xFFF));
 }
@@ -141,15 +180,16 @@ uint32_t CpuX86::lrd32(uint32_t lin) {
         return v;
     }
     Tlb* t = &tlbR[(lin >> 12) & (TLB_SIZE - 1)];
-    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, false);
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, false, 4);
     if (t->host) { uint32_t v; memcpy(&v, t->host + (lin & 0xFFF), 4); return v; }
     return bus->memRead32(t->phys | (lin & 0xFFF));
 }
 void CpuX86::lwr8(uint32_t lin, uint8_t v) {
     Tlb* t = &tlbW[(lin >> 12) & (TLB_SIZE - 1)];
-    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, true);
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, true, 1);
     if (t->host) { t->host[lin & 0xFFF] = v; return; }
-    bus->memWrite8(t->phys | (lin & 0xFFF), v);
+    const uint32_t pa = t->phys | (lin & 0xFFF);
+    bus->memWrite8(pa, v); codeWritten(pa, 1);
 }
 void CpuX86::lwr16(uint32_t lin, uint16_t v) {
     if ((lin & 0xFFF) == 0xFFF) {
@@ -161,9 +201,10 @@ void CpuX86::lwr16(uint32_t lin, uint16_t v) {
         return;
     }
     Tlb* t = &tlbW[(lin >> 12) & (TLB_SIZE - 1)];
-    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, true);
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, true, 2);
     if (t->host) { memcpy(t->host + (lin & 0xFFF), &v, 2); return; }
-    bus->memWrite16(t->phys | (lin & 0xFFF), v);
+    const uint32_t pa = t->phys | (lin & 0xFFF);
+    bus->memWrite16(pa, v); codeWritten(pa, 2);
 }
 void CpuX86::lwr32(uint32_t lin, uint32_t v) {
     if ((lin & 0xFFF) > 0xFFC) {
@@ -175,15 +216,44 @@ void CpuX86::lwr32(uint32_t lin, uint32_t v) {
         return;
     }
     Tlb* t = &tlbW[(lin >> 12) & (TLB_SIZE - 1)];
-    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, true);
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, true, 4);
     if (t->host) { memcpy(t->host + (lin & 0xFFF), &v, 4); return; }
-    bus->memWrite32(t->phys | (lin & 0xFFF), v);
+    const uint32_t pa = t->phys | (lin & 0xFFF);
+    bus->memWrite32(pa, v); codeWritten(pa, 4);
+}
+
+uint64_t CpuX86::lrd64(uint32_t lin) {
+    if ((lin & 0xFFF) > 0xFF8) { uint64_t v = lrd32(lin); return v | (uint64_t(lrd32(lin + 4)) << 32); }
+    Tlb* t = &tlbR[(lin >> 12) & (TLB_SIZE - 1)];
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, false, 8);
+    if (t->host) { uint64_t v; memcpy(&v, t->host + (lin & 0xFFF), 8); return v; }
+    uint64_t v = bus->memRead32(t->phys | (lin & 0xFFF));
+    return v | (uint64_t(bus->memRead32(t->phys | ((lin + 4) & 0xFFF))) << 32);
+}
+void CpuX86::lwr64(uint32_t lin, uint64_t v) {
+    if ((lin & 0xFFF) > 0xFF8) {
+        // Both pages must be writable before either is written.
+        Tlb* a = &tlbW[(lin >> 12) & (TLB_SIZE - 1)];
+        if (a->tag != ((lin & 0xFFFFF000u) | userTag)) fill(lin, true);
+        Tlb* b = &tlbW[((lin + 7) >> 12) & (TLB_SIZE - 1)];
+        if (b->tag != (((lin + 7) & 0xFFFFF000u) | userTag)) fill(lin + 7, true);
+        lwr32(lin, uint32_t(v)); lwr32(lin + 4, uint32_t(v >> 32));
+        return;
+    }
+    Tlb* t = &tlbW[(lin >> 12) & (TLB_SIZE - 1)];
+    if (t->tag != ((lin & 0xFFFFF000u) | userTag)) t = fill(lin, true, 8);
+    if (t->host) { memcpy(t->host + (lin & 0xFFF), &v, 8); return; }
+    const uint32_t pa = t->phys | (lin & 0xFFF);
+    bus->memWrite32(pa, uint32_t(v));
+    bus->memWrite32(pa + 4, uint32_t(v >> 32));
+    codeWritten(pa, 8);
 }
 
 inline uint32_t CpuX86::chk(int s, uint32_t off, int size, bool write) {
     const Seg& g = seg[s];
     if ((write ? !g.wr : !g.rd) || off < g.lo || off > g.hi || g.hi - off < uint32_t(size - 1))
         fault(s == SS ? 12 : 13, 0);
+    if (acOn && ((g.base + off) & uint32_t(size - 1)) && cpl == 3) fault(17, 0);
     return g.base + off;
 }
 
@@ -193,6 +263,8 @@ uint32_t CpuX86::rd32(int s, uint32_t off) { return lrd32(chk(s, off, 4, false))
 void CpuX86::wr8(int s, uint32_t off, uint8_t v) { lwr8(chk(s, off, 1, true), v); }
 void CpuX86::wr16(int s, uint32_t off, uint16_t v) { lwr16(chk(s, off, 2, true), v); }
 void CpuX86::wr32(int s, uint32_t off, uint32_t v) { lwr32(chk(s, off, 4, true), v); }
+uint64_t CpuX86::rd64(int s, uint32_t off) { return lrd64(chk(s, off, 8, false)); }
+void CpuX86::wr64(int s, uint32_t off, uint64_t v) { lwr64(chk(s, off, 8, true), v); }
 
 // ---------------------------------------------------------------- fetch
 
@@ -240,7 +312,7 @@ void CpuX86::decodeModrm() {
         } else {
             off = r[base]; if (base == 4 || base == 5) ds = SS;
             if (idx != 4) off += r[idx] << sc;
-            else off <<= sc;             // the 386 scales the base when there is no index
+            else if (model < M586) off <<= sc;   // the 386 scales the base when there is no index
         }
     } else if (rm == 5 && mod == 0) off = fetch32();
     else { off = r[rm]; if (rm == 5) ds = SS; }
@@ -282,9 +354,13 @@ uint32_t CpuX86::alu(int op, uint32_t a, uint32_t b, int sz) {
     switch (op) {
     case 0: res = (a + b) & m; if (res < a) f |= CF; if ((a ^ res) & (b ^ res) & sb) f |= OF; f |= (a ^ b ^ res) & AF; break;
     case 2: { uint32_t c = eflags & CF; res = (a + b + c) & m;
-        if (c ? res <= a : res < a) f |= CF; if ((a ^ res) & (b ^ res) & sb) f |= OF; f |= (a ^ b ^ res) & AF; break; }
+        if (c ? res <= a : res < a) f |= CF;
+        if ((a ^ res) & (b ^ res) & sb) f |= OF;
+        f |= (a ^ b ^ res) & AF; break; }
     case 3: { uint32_t c = eflags & CF; res = (a - b - c) & m;
-        if (c ? a <= b : a < b) f |= CF; if ((a ^ b) & (a ^ res) & sb) f |= OF; f |= (a ^ b ^ res) & AF; break; }
+        if (c ? a <= b : a < b) f |= CF;
+        if ((a ^ b) & (a ^ res) & sb) f |= OF;
+        f |= (a ^ b ^ res) & AF; break; }
     case 5: case 7: res = (a - b) & m; if (a < b) f |= CF; if ((a ^ b) & (a ^ res) & sb) f |= OF; f |= (a ^ b ^ res) & AF; break;
     case 1: res = a | b; break;
     case 4: res = a & b; break;
@@ -435,11 +511,13 @@ void CpuX86::setFlags(uint32_t v, uint32_t sizeMask) {
 
 uint32_t CpuX86::ioIn(uint16_t port, int sz) {
     checkIo(port, sz);
+    if (dbgOn) watchIo(port, sz);
     cyc += 20;
     return sz == 1 ? bus->in8(port) : sz == 2 ? bus->in16(port) : bus->in32(port);
 }
 void CpuX86::ioOut(uint16_t port, uint32_t v, int sz) {
     checkIo(port, sz);
+    if (dbgOn) watchIo(port, sz);
     cyc += 20;
     if (sz == 1) bus->out8(port, uint8_t(v)); else if (sz == 2) bus->out16(port, uint16_t(v)); else bus->out32(port, v);
 }
@@ -457,42 +535,56 @@ int CpuX86::step() {
         if (nmiPending && !nmiBlocked && !inh) {
             nmiPending = false; nmiBlocked = true; halted = false;
             interrupt(2, INT_EXT, false, 0, eip);
-            return cyc + 20;
+            return ran(cyc + 20);
         }
         if ((eflags & IF) && !inh && bus->intr()) {
             halted = false;
             int v = bus->inta();
             interrupt(v, INT_EXT, false, 0, eip);
-            return cyc + 20;
+            return ran(cyc + 20);
         }
-        if (halted) return 4;
+        if (halted) return ran(4);
         bool tf = (eflags & TF) != 0;
         savedFlags = eflags;
-        cyc += execute();
+        if (model >= M586) {
+            tookInt = false;
+            int c = special() ? execSpecial() : execute();
+            cyc += p5Cycles(c);
+            if (tookInt) tf = false;     // INT n in itself is not a single step
+            if (dbgPend && !tf) {        // a data breakpoint: a trap after the instruction
+                dr[6] |= dbgPend; dbgPend = 0;
+                startEip = eip; startEsp = r[ESP]; savedFlags = eflags;
+                interrupt(1, INT_EXC, false, 0, eip);
+                return ran(cyc);
+            }
+        } else cyc += execute();
         if (tf && !inhibitIrq) {
-            dr[6] |= 0x4000;
+            dr[6] |= 0x4000 | dbgPend; dbgPend = 0;
             startEip = eip; startEsp = r[ESP]; savedFlags = eflags;
             interrupt(1, INT_EXC, false, 0, eip);
         }
     } catch (const Fault& f) {
         eip = startEip; r[ESP] = startEsp; eflags = savedFlags;
-        if (excDepth == -2) { excDepth = -1; return cyc + 10; }
+        acOn = false; dbgPend = 0;
+        if (excDepth == -2) { excDepth = -1; return ran(cyc + 10); }
         raise(f);
+        if (model >= M586) cyc += 30;
     }
-    return cyc;
+    return ran(cyc);
 }
 
 int CpuX86::run(int cycles) {
+    if (jit) return X86Jit::run(jit, cycles);
     int done = 0;
     while (done < cycles) {
-        if (halted && !(eflags & IF) && !nmiPending) return cycles;
+        if (halted && !(eflags & IF) && !nmiPending) { totalCycles += uint64_t(cycles - done); return cycles; }
         if (halted && !nmiPending && !((eflags & IF) && bus->intr())) {
+            totalCycles += uint64_t(cycles - done);
             done = cycles;  // sleep to the end of the slice
             break;
         }
         done += step();
     }
-    totalCycles += done;
     return done;
 }
 
@@ -502,12 +594,13 @@ void CpuX86::raise(const Fault& first) {
         uint32_t keepEip = eip, keepEsp = r[ESP], keepFlags = eflags;
         try {
             excDepth = f.vec;
+            faultRf = model >= M586 && f.vec != 1 && f.vec != 8 ? uint32_t(RF) : 0u;
             deliver(f.vec, INT_EXC, f.hasErr, f.err, startEip);
-            excDepth = -1;
+            excDepth = -1; faultRf = 0;
             return;
         } catch (const Fault& g) {
             eip = keepEip; r[ESP] = keepEsp; eflags = keepFlags;
-            excDepth = -1;
+            excDepth = -1; faultRf = 0;
             if (f.vec == 8) {             // triple fault: shutdown
                 shutdownFlag = true;
                 halted = true;
@@ -523,6 +616,7 @@ void CpuX86::raise(const Fault& first) {
 }
 
 void CpuX86::interrupt(int vec, int kind, bool hasErr, uint32_t err, uint32_t retEip) {
+    tookInt = true;
     deliver(vec, kind, hasErr, err, retEip);
 }
 
@@ -555,6 +649,7 @@ static bool lockable(uint8_t op, uint8_t op2, int regField, bool twoByte) {
     switch (op2) {
     case 0xAB: case 0xB3: case 0xBB: case 0xB0: case 0xB1: case 0xC0: case 0xC1: return true;
     case 0xBA: return regField >= 5;
+    case 0xC7: return regField == 1;
     }
     return false;
 }
@@ -581,6 +676,7 @@ int CpuX86::execute() {
         default: rep = op; break;
         }
     }
+    curOp = op;
     if (lockPf) {
         // Peek at the rest of the instruction to see if LOCK is allowed.
         uint32_t save = eip;
@@ -775,13 +871,26 @@ int CpuX86::execute() {
     case 0x9B:
         if ((cr0 & (CR0_MP | CR0_TS)) == (CR0_MP | CR0_TS)) faultNoErr(7);
         if (fpu) fpu->wait();
+        if (fpu5) fpu5->wait();
         return 1;
     case 0x9C:
-        if (v86() && iopl() < 3) fault(13, 0);
+        if (v86() && iopl() < 3) {
+            if (!vme() || os32) fault(13, 0);
+            push((readFlags() & ~uint32_t(IF)) | IOPL | ((eflags & VIF) ? uint32_t(IF) : 0u), 2);
+            return 4;
+        }
         push(os32 ? (readFlags() & 0x00FCFFFFu) : readFlags(), osz());
         return 4;
     case 0x9D: {
-        if (v86() && iopl() < 3) fault(13, 0);
+        if (v86() && iopl() < 3) {
+            if (!vme() || os32) fault(13, 0);
+            uint32_t v = peek(2, 0);
+            if ((v & TF) || ((v & IF) && (eflags & VIP))) fault(13, 0);
+            setSp(sp() + 2);
+            setFlags(v, 0xFFFF & ~uint32_t(IF | IOPL));
+            setF(VIF, (v & IF) != 0);
+            return 9;
+        }
         uint32_t v = pop(osz());
         setFlags(v, os32 ? 0xFFFFFFFFu : 0xFFFF);
         return 9;
@@ -836,7 +945,7 @@ int CpuX86::execute() {
     case 0xCC: interrupt(3, INT_SOFT, false, 0, eip); return 26;
     case 0xCD: {
         uint8_t v = fetch8();
-        if (v86() && iopl() < 3) fault(13, 0);
+        if (v86() && (iopl() < 3 || vme())) { softIntV86(v); return 30; }
         interrupt(v, INT_SOFT, false, 0, eip);
         return 30;
     }
@@ -907,10 +1016,16 @@ int CpuX86::execute() {
     case 0xF8: eflags &= ~CF; return 2;
     case 0xF9: eflags |= CF; return 2;
     case 0xFA:
-        if (pmode() && (v86() ? iopl() < 3 : cpl > iopl())) fault(13, 0);
+        if (pmode() && (v86() ? iopl() < 3 : cpl > iopl())) {
+            if (v86() ? vme() : cpl == 3 && (cr4 & CR4_PVI)) { eflags &= ~VIF; return 5; }
+            fault(13, 0);
+        }
         eflags &= ~IF; return 5;
     case 0xFB:
-        if (pmode() && (v86() ? iopl() < 3 : cpl > iopl())) fault(13, 0);
+        if (pmode() && (v86() ? iopl() < 3 : cpl > iopl())) {
+            if ((v86() ? vme() : cpl == 3 && (cr4 & CR4_PVI)) && !(eflags & VIP)) { eflags |= VIF; return 5; }
+            fault(13, 0);
+        }
         if (!(eflags & IF)) inhibitIrq = true;
         eflags |= IF; return 5;
     case 0xFC: eflags &= ~DF; return 2;
@@ -1126,6 +1241,7 @@ bool CpuX86::stringStep(uint8_t op, int sz, uint32_t am) {
     case 0x6C: case 0x6D: {
         uint16_t port = uint16_t(r[EDX]);
         checkIo(port, sz);
+        if (dbgOn) watchIo(port, sz);
         chk(ES, di, sz, true);
         uint32_t v = sz == 1 ? bus->in8(port) : sz == 2 ? bus->in16(port) : bus->in32(port);
         wrSz(ES, di, sz, v); advDi(); cyc += 17; return false;
@@ -1134,6 +1250,7 @@ bool CpuX86::stringStep(uint8_t op, int sz, uint32_t am) {
         uint16_t port = uint16_t(r[EDX]);
         uint32_t v = rdSz(sdef(DS), si, sz);
         checkIo(port, sz);
+        if (dbgOn) watchIo(port, sz);
         if (sz == 1) bus->out8(port, uint8_t(v)); else if (sz == 2) bus->out16(port, uint16_t(v)); else bus->out32(port, v);
         advSi(); cyc += 17; return false;
     }
@@ -1165,6 +1282,7 @@ void CpuX86::stringOp(uint8_t op) {
             if (rep == 0xF3 && !z) return;
             if (rep == 0xF2 && z) return;
         }
+        if (model >= M586 && special()) break;   // a trap after every turn
     }
     if (r[ECX] & am) eip = startEip;
 }
@@ -1210,6 +1328,11 @@ void CpuX86::bitOp(int kind, bool immediate) {
 }
 
 void CpuX86::cpuid() {
+    if (model >= M586 && r[EAX] == 1) {
+        r[EAX] = 0x0543; r[EBX] = r[ECX] = 0;
+        r[EDX] = 0x008001BF;             // FPU VME DE PSE TSC MSR MCE CX8 MMX
+        return;
+    }
     switch (r[EAX]) {
     case 0: r[EAX] = 1; r[EBX] = 0x756E6547; r[EDX] = 0x49656E69; r[ECX] = 0x6C65746E; break;  // GenuineIntel
     case 1: r[EAX] = 0x0480; r[EBX] = 0; r[ECX] = 0; r[EDX] = fpu ? 1 : 0; break;
@@ -1217,8 +1340,15 @@ void CpuX86::cpuid() {
     }
 }
 
+// The second bytes of the MMX instructions.
+static inline bool mmxCode(uint8_t op) {
+    return mmxFn[op] || op == 0x6E || op == 0x6F || (op >= 0x71 && op <= 0x73) || op == 0x77 || op == 0x7E || op == 0x7F;
+}
+
 int CpuX86::execute0F() {
     uint8_t op = fetch8();
+    curOp = uint16_t(0x100 | op);
+    if (model >= M586 && mmxCode(op)) return mmxOp(op);
     switch (op) {
     case 0x00: group6(); return 10;
     case 0x01: group7(); return 10;
@@ -1233,7 +1363,9 @@ int CpuX86::execute0F() {
         return 4;
     case 0x20: case 0x21: case 0x22: case 0x23: case 0x24: case 0x26: {
         uint8_t b = fetch8(); mod = 3; reg = (b >> 3) & 7; rm = b & 7;
+        if (model >= M586 && (op == 0x24 || op == 0x26)) faultNoErr(6);   // no test registers
         if (pmode() && cpl != 0) fault(13, 0);
+        if (model >= M586 && (op & 1)) { moveDebugReg(op == 0x23); return 4; }
         switch (op) {
         case 0x20:
             if (reg == 0) r[rm] = cr0;
@@ -1246,6 +1378,7 @@ int CpuX86::execute0F() {
             if (reg == 0) loadCr0(r[rm]);
             else if (reg == 2) cr2 = r[rm];
             else if (reg == 3) { cr3 = r[rm] & 0xFFFFF018u; flushTlb(); }
+            else if (reg == 4 && model >= M586) loadCr4(r[rm]);
             else if (reg == 4 && model >= M486) cr4 = r[rm] & 0;
             else faultNoErr(6);
             break;
@@ -1276,6 +1409,22 @@ int CpuX86::execute0F() {
     case 0xA2:
         if (model < M486) faultNoErr(6);
         cpuid(); return 14;
+    case 0x30: if (model < M586) break; wrmsr(); return 30;
+    case 0x31:
+        if (model < M586) break;
+        if ((cr4 & CR4_TSD) && cpl != 0) fault(13, 0);
+        { uint64_t t = tsc(); r[EAX] = uint32_t(t); r[EDX] = uint32_t(t >> 32); }
+        return 6;
+    case 0x32: if (model < M586) break; rdmsr(); return 20;
+    case 0x33: {
+        if (model < M586) break;
+        if (!(cr4 & CR4_PCE) && cpl != 0) fault(13, 0);
+        if (r[ECX] > 1) fault(13, 0);
+        uint64_t t = readCtr(int(r[ECX]));
+        r[EAX] = uint32_t(t); r[EDX] = uint32_t(t >> 32);
+        return 10;
+    }
+    case 0xC7: if (model < M586) break; cmpxchg8b(); return 10;
     case 0xA3: modrm(); bitOp(0, false); return 0;
     case 0xAB: modrm(); bitOp(1, false); return 0;
     case 0xB3: modrm(); bitOp(2, false); return 0;
@@ -1339,6 +1488,7 @@ int CpuX86::execute0F() {
         uint32_t res = alu(0, d, s, sz);
         setRM(sz, res);
         setReg(sz, reg, d);
+        if (mod == 3) setRM(sz, res);    // the sum wins if both are one register
         return 3;
     }
     case 0xC8: case 0xC9: case 0xCA: case 0xCB: case 0xCC: case 0xCD: case 0xCE: case 0xCF: {
@@ -1357,6 +1507,7 @@ void CpuX86::fpuOp(uint8_t op) {
     mod = b >> 6; reg = (b >> 3) & 7; rm = b & 7;
     if (mod != 3) decodeModrm();
     if (cr0 & (CR0_EM | CR0_TS)) faultNoErr(7);
+    if (fpu5) { fpu5->exec(op, b); return; }
     if (!fpu) return;
     fpu->exec(op, b);
 }

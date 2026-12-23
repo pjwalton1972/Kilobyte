@@ -120,6 +120,7 @@ void CpuX86::loadCr0(uint32_t v) {
         ? (CR0_PE | CR0_MP | CR0_EM | CR0_TS | CR0_NE | CR0_WP | CR0_AM | CR0_NW | CR0_CD | CR0_PG)
         : (CR0_PE | CR0_MP | CR0_EM | CR0_TS | CR0_ET | CR0_PG);
     if ((v & CR0_PG) && !(v & CR0_PE)) fault(13, 0);
+    if (model >= M586 && (v & CR0_NW) && !(v & CR0_CD)) fault(13, 0);
     uint32_t old = cr0;
     cr0 = (v & mask) | (model >= M486 ? CR0_ET : (cr0 & ~mask & CR0_ET));
     if (model < M486) cr0 |= 0x7FFFFFE0u & 0;   // reserved bits read as written on the 386EX
@@ -340,6 +341,7 @@ void CpuX86::farReturn(int sz, uint32_t extra) {
 // ---------------------------------------------------------------- IRET
 
 void CpuX86::iret(int sz) {
+    if (model >= M586) nmiBlocked = false;
     if (!pmode()) {
         uint32_t off = peek(sz, 0);
         uint16_t sel = uint16_t(peek(sz, sz));
@@ -354,16 +356,19 @@ void CpuX86::iret(int sz) {
         return;
     }
     if (v86()) {
-        if (iopl() < 3) fault(13, 0);
+        bool virt = iopl() < 3;
+        if (virt && (!vme() || sz != 2)) fault(13, 0);
         uint32_t off = peek(sz, 0);
         uint16_t sel = uint16_t(peek(sz, sz));
         uint32_t fl = peek(sz, 2 * sz);
         if (off > 0xFFFF) fault(13, 0);
+        if (virt && ((fl & TF) || ((fl & IF) && (eflags & VIP)))) fault(13, 0);
         setSp(sp() + 3 * sz);
         loadSeg(CS, sel);
         eip = off;
         uint32_t m = CF | PF | AF | ZF | SF | TF | IF | DF | OF | NT | (eflagsMask & (AC | ID | RF));
         if (sz == 2) m &= 0xFFFF;
+        if (virt) { m &= ~uint32_t(IF); setF(VIF, (fl & IF) != 0); }
         eflags = (eflags & ~m) | (fl & m) | 2;
         return;
     }
@@ -408,7 +413,7 @@ void CpuX86::iret(int sz) {
     if (off > descLimit(lo, hi)) fault(13, 0);
     // Which flags this privilege level may change.
     uint32_t m = CF | PF | AF | ZF | SF | TF | DF | OF | NT | (eflagsMask & (AC | ID | RF));
-    if (cpl == 0) m |= IOPL | IF | (sz == 4 ? 0 : 0);
+    if (cpl == 0) m |= IOPL | IF | (eflagsMask & (VIF | VIP));
     else if (cpl <= iopl()) m |= IF;
     if (sz == 2) m &= 0xFFFF;
     if (rpl == cpl) {
@@ -491,7 +496,7 @@ void CpuX86::deliver(int vec, int kind, bool hasErr, uint32_t err, uint32_t retE
     if (!descS(chi) || !descCode(chi) || cdpl > cpl) fault(13, (csel & 0xFFFC) + ext);
     if (!descPresent(chi)) fault(11, (csel & 0xFFFC) + ext);
     bool conforming = (chi & 0x400) != 0;
-    uint32_t oldFlags = readFlags();
+    uint32_t oldFlags = readFlags() | faultRf;
     if (kind == INT_EXT || kind == INT_EXC || kind == INT_SOFT || kind == INT_ICEBP) {}
     Seg oldSs = seg[SS], oldCs = seg[CS];
     uint32_t oldEsp = r[ESP]; int oldCpl = cpl;
@@ -578,6 +583,7 @@ void CpuX86::taskSwitch(uint16_t sel, uint32_t lo, uint32_t hi, int reason, bool
     bool o32 = (tr.acc & 0x08) != 0;
     uint32_t ofl = readFlags();
     if (reason == TS_IRET) ofl &= ~NT;
+    if (reason == TS_INT) ofl |= faultRf;
     if (o32) {
         swr32(tr.base + 0x20, eip); swr32(tr.base + 0x24, ofl);
         for (int i = 0; i < 8; i++) swr32(tr.base + 0x28 + i * 4, r[i]);
@@ -657,6 +663,10 @@ void CpuX86::taskSwitch(uint16_t sel, uint32_t lo, uint32_t hi, int reason, bool
     fetchCodePageTag = 1;
     if (eip > seg[CS].hi) fault(13, 0);
     if (hasErr) push(err, n32 ? 4 : 2);
+    if (model >= M586) {
+        dr[7] &= ~0x155u; updateDebug();         // the local breakpoint enables
+        if (n32 && (srd16(nbase + 0x64) & 1)) dbgPend |= 0x8000;   // the T bit: DR6.BT
+    }
 }
 
 // ---------------------------------------------------------------- system instructions
@@ -749,7 +759,7 @@ void CpuX86::group7() {
     case 7:  // INVLPG
         if (model < M486 || mod == 3) faultNoErr(6);
         if (pmode() && cpl != 0) fault(13, 0);
-        flushTlb();
+        if (model >= M586) flushPage(seg[eaSeg].base + eaOff); else flushTlb();
         return;
     default: faultNoErr(6);
     }

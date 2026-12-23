@@ -65,7 +65,7 @@ const std::set<std::string> WRITABLE_DISKS = {"adl", "nsi", "svh", "dsk", "vdk",
     "atr", "img", "ima", "vfd", "flp", "st", "image", "dc42", "diskcopy", "dc", "adf", "imd", "2mg", "2img", "trd", "mdv", "mdr"};
 const std::set<std::string> TAPE_TYPES = {"tap", "tzx", "pzx", "csw", "cdt", "cas", "uef", "atm", "p", "81", "p81", "t64"};
 // What a ZIP can hold to swap between (disks, tapes, cartridges)
-const std::set<std::string> MEDIA = {"adl", "nsi", "svh", "raw", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t",
+const std::set<std::string> MEDIA = {"tape", "snp", "adl", "nsi", "svh", "raw", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t",
     "atd", "do", "po", "woz", "atr", "cas", "img", "ima", "vfd", "flp", "st", "msa", "image", "dc42", "diskcopy", "dc", "adf", "adz", "dms",
     "imd", "dmk", "2mg", "2img", "hdv", "d80", "d82", "td0", "pzx", "csw", "trd", "scl", "mdv", "mdr"};
 // The monitor colours (Android's Monitor in Looks.kt): each pixel's brightness
@@ -242,6 +242,11 @@ private:
     // the PC's turbo switch: the processor's speed for each model (0 = its own)
     int turboKhz() { return settings.geti("cpuKhz_pc_" + std::to_string(model), 0); }
     void applyTurbo() { int k = turboKhz(); if (m->getOption(OPT_CPU_KHZ) != (k ? k : 4772)) m->setOption(OPT_CPU_KHZ, k); }
+    // the PCs with an IDE hard disk and a CD-ROM drive: the 486 and the Pentium
+    bool idePc() const { return prof && (std::string(prof->family) == "pc486" || std::string(prof->family) == "pentium"); }
+    std::string cdKey() const { return "cd_" + std::string(prof->family); }
+    // the Pentium's processor, which choosing the model puts back to 233 MHz
+    void applyPentiumClock() { m->setOption(OPT_CPU_KHZ, settings.geti("pentiumMhz", 233) * 1000); }
     int texW = 0, texH = 0;
     SDL_AudioStream* audio = nullptr;
     SDL_Gamepad* pad = nullptr;
@@ -395,7 +400,7 @@ private:
     void removeHardDisk();
     void newHardDisk(const HardDiskNew& n);
     bool insertCd(const std::string& path);
-    Bytes asset(const std::string& name) { bool f; Bytes b = romFile(name, f); return f ? b : Bytes(); }
+    Bytes asset(const std::string& name) { if (name.compare(0, 6, "disks/") == 0) { Bytes d; readFile(bundleDir + name, d); return d; } bool f; Bytes b = romFile(name, f); return f ? b : Bytes(); }
     void runFrames();
     void runOne(bool withAudio);
     void handleEvent(const SDL_Event& e);
@@ -545,7 +550,7 @@ Bytes App::romFile(const std::string& name, bool& found) {
 // The free ROMs the iPad and iPhone app leaves out (GPL and LGPL), fetched
 // from the public repository into the ROMs folder when wanted.
 static const char* const DOWNLOADABLE[] = {"emutos-192uk.img", "ql-minerva.rom", "openroms-basic.rom", "openroms-kernal.rom",
-                                           "openroms-chargen.rom", "seabios.bin", "vgabios-stdvga.bin", "pc-freedos.img", nullptr};
+                                           "openroms-chargen.rom", "seabios.bin", "vgabios-stdvga.bin", "vgabios-cirrus.bin", "pc-freedos.img", nullptr};
 static const char* const DOWNLOAD_BASE = "https://github.com/pjwalton1972/Kilobyte/raw/main/app/src/main/assets/roms/";
 static bool downloadable(const std::string& name) {
     if (!KB_TOUCH) return false;
@@ -637,6 +642,7 @@ void App::applyOptions() {
     if (fam == "amiga") m->setOption(OPT_SECOND_DRIVE, settings.geti("amigaDf1", 1));
     if (fam == "bbc") m->setOption(OPT_SECOND_PROCESSOR, settings.geti("bbcCopro", settings.geti("bbcTube", 0)));
     if (fam == "bbc") m->setOption(OPT_SIDEWAYS_RAM, settings.geti("bbcSidewaysRam", 0));
+    if (fam == "pentium") { m->setOption(OPT_VOODOO, settings.geti("pentiumVoodoo", 1)); m->setOption(OPT_RAM_MB, settings.geti("pentiumRam", 64)); }
     if (fam == "altair") m->setOption(OPT_VDM1, settings.geti("altairVdm1", 0));
     if (fam == "electron") { m->setOption(OPT_ELK_ADFS, settings.geti("elkAdfs", 0)); m->setOption(OPT_ELK_DFS, settings.geti("elkDfs", 0)); }
     if (fam == "bbc") m->setOption(OPT_FDC_8271, settings.geti("bbc8271", 0));
@@ -750,6 +756,7 @@ void App::switchTo(const GenProfile* p, int mdl) {
     if (changed && !missingNow().empty()) showMissing = true;
     m->setOption(OPT_MODEL, mdl);
     if (std::string(p->family) == "pc") applyTurbo();
+    if (std::string(p->family) == "pentium") applyPentiumClock();
     if (fresh) attachRememberedMedia();
     if (std::string(p->family) == "max80" && !m->getOption(OPT_DISK_LOADED)) {
         // its boot ROM has no font of its own: the screen stays blank until a disk boots
@@ -1145,7 +1152,7 @@ void App::newHardDisk(const HardDiskNew& n) {
         toast(err.empty() ? "Couldn't make the disk (is there room?)" : err);
         return;
     }
-    if (std::string(prof->family) == "pc486") m->setOption(OPT_BOOT_CD, n.bootsFromCd ? 1 : 0);
+    if (idePc()) m->setOption(OPT_BOOT_CD, n.bootsFromCd ? 1 : 0);
     if (attachHardDisk(path, true)) {
         const HardDiskKind* k = hardDiskKind(prof->family, model);
         toast("Made " + baseName(path) + (k && !k->hint.empty() ? ": " + k->hint : ""));
@@ -1155,7 +1162,7 @@ void App::newHardDisk(const HardDiskNew& n) {
 bool App::insertCd(const std::string& path) {
     std::string err;
     if (m->attachCdFile(path, err) != 0) { toast("Couldn't use the CD: " + err); return false; }
-    settings.set("cd_pc486", path);
+    settings.set(cdKey(), path);
     if (hardDiskPath.empty()) {        // nothing to start from but the CD
         m->setOption(OPT_BOOT_CD, 1);
         m->reset();
@@ -1178,8 +1185,8 @@ void App::attachRememberedMedia() {
         }
     }
     if (!hd.empty() && hd != "-" && SDL_GetPathInfo(hd.c_str(), nullptr)) attachHardDisk(hd, false);
-    if (fam == "pc486") {
-        std::string cd = settings.get("cd_pc486");
+    if (idePc()) {
+        std::string cd = settings.get(cdKey());
         std::string err;
         if (!cd.empty() && SDL_GetPathInfo(cd.c_str(), nullptr)) m->attachCdFile(cd, err);
     }
@@ -1219,7 +1226,8 @@ void App::openPath(const std::string& path) {
     std::string ext = extOf(path);
     // CDs and hard disks are used where they are.
     if (ext == "iso" || ext == "cue") {
-        const GenProfile* pc = findProfile("pc486");
+        const GenProfile* pc = idePc() ? prof : findProfile("pc486");
+        if (!pc) { toast("Unsupported file type: ." + ext); return; }      // (RetroBeeb)
         if (prof != pc) switchTo(pc, settings.geti("model_pc486", defaultModel(pc)));
         if (insertCd(path)) addRecent(path);
         return;
@@ -1411,7 +1419,7 @@ void App::runOne(bool withAudio) {
     // twenty minutes into a game, its screen becomes its picture (if it has none yet), as on Android
     if (++playFrames == 60000 && !gamePath.empty() && !SDL_GetPathInfo(library.shotPath(gamePath).c_str(), nullptr)) saveScreen(library.shotPath(gamePath));
     if (withAudio && audio && n > 0) SDL_PutAudioStreamData(audio, samples, n * int(sizeof(int16_t)));
-    // the picture can change size with the video mode (486 PC)
+    // the picture can change size with the video mode (486 and Pentium PCs)
     if (m->width() != w || m->height() != h) pixels.assign(size_t(m->width()) * size_t(m->height()), 0xFF000000u);
 }
 
@@ -2174,9 +2182,9 @@ std::vector<MenuNode> App::buildMenus() {
             file.push_back(N::sep());
             file.push_back(N::sub(k->drive, hd));
         }
-        if (std::string(prof->family) == "pc486") {
+        if (idePc()) {
             std::vector<N> cd;
-            std::string cur = settings.get("cd_pc486");
+            std::string cur = settings.get(cdKey());
             cd.push_back(N::item(cur.empty() ? "Empty" : baseName(cur), nullptr, 0, false, false));
             cd.push_back(N::sep());
             cd.push_back(N::item("Insert CD...", [this] {
@@ -2185,7 +2193,7 @@ std::vector<MenuNode> App::buildMenus() {
                     if (list && list[0]) static_cast<DialogResult*>(ud)->put(DLG_CD, list[0]);
                 }, &dialogs, win, f, 1, nullptr, false);
             }));
-            cd.push_back(N::item("Eject CD", [this] { m->ejectCd(); settings.set("cd_pc486", ""); }, 0, false, !cur.empty()));
+            cd.push_back(N::item("Eject CD", [this] { m->ejectCd(); settings.set(cdKey(), ""); }, 0, false, !cur.empty()));
             bool boot = m->getOption(OPT_BOOT_CD);
             cd.push_back(N::item("Start from the CD", [this, boot] { m->setOption(OPT_BOOT_CD, !boot); m->reset(); }, 0, boot));
             file.push_back(N::sub("CD-ROM Drive", cd));
@@ -2361,6 +2369,28 @@ std::vector<MenuNode> App::buildMenus() {
                 m->setOption(OPT_VDM1, !on);
                 toast(!on ? "The VDM-1's screen shows in place of the terminal: its 1K at CC00h" : "The terminal again");
             }, 0, on));
+        }
+        if (std::string(prof->family) == "pentium") {
+            // each needs a restart, as on a real one
+            auto pick = [&](const char* title, const char* key, int def, const char* unit, std::vector<int> values) {
+                std::vector<N> o;
+                int cur = settings.geti(key, def);
+                for (int v : values)
+                    o.push_back(N::item(std::to_string(v) + unit, [this, key = std::string(key), v] {
+                        flushHardDisk();
+                        settings.seti(key, v);
+                        applyOptions();
+                        applyPentiumClock();
+                        m->reset();
+                    }, 0, cur == v));
+                comp.push_back(N::sub(title, o));
+            };
+            pick("Processor Speed", "pentiumMhz", 233, " MHz", {233, 200, 166, 150, 133, 120, 100, 90, 75});
+            pick("Memory", "pentiumRam", 64, " MB", {16, 32, 64, 128, 256});
+            if (m->getOption(OPT_VOODOO) >= 0) {
+                bool on = settings.geti("pentiumVoodoo", 1);
+                comp.push_back(N::item("3dfx Voodoo Card", [this, on] { settings.seti("pentiumVoodoo", !on); applyOptions(); m->reset(); }, 0, on));
+            }
         }
         if (std::string(prof->family) == "pc") {
             // only the processor speeds up: the timer, sound and screen keep their real speed
@@ -2970,7 +3000,7 @@ void App::drawWindows() {
             ImGui::Separator();
             ImGui::TextUnformatted(
                 "Computers: BBC Micro Model A, B, B+ and B+ 128; BBC Master 128 and Master Compact;\n"
-                "Acorn Electron (with Plus 1 and Plus 3) and Atom; Cambridge Workstation (32016, Panos);\n"
+                "Acorn Electron (with Plus 1 and Plus 3), Atom, System 3 and System 5; Cambridge Workstation (32016, Panos);\n"
                 "Torch CF240 (Z80, CPN).\n"
                 "Second processors: 6502; Master Turbo (65C102); 32016 (Panos); Z80 (CP/M, ZNOS);\n"
                 "80186 (Master 512, DOS Plus); ARM (ARM Evaluation System); Torch Z80 Communicator.\n"
@@ -2989,7 +3019,7 @@ void App::drawWindows() {
             ImGui::Text("An emulator of classic home computers.");
             ImGui::Separator();
             ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40);
-            ImGui::TextWrapped("%s", "Sinclair: ZX81 (1K or 16K), ZX Spectrum 16K, 48K, 128K, +2, +2A/+2B and +3, Pentagon 128, QL (also 512K and Minerva).\nAmstrad: CPC 464 and 6128, PCW8256, PCW8512 and PCW9512, PC1512, PC1640.\nAcorn: Atom, Electron, BBC Micro Model A, B, B+ and B+ 128, BBC Master 128 and Master Compact, Torch CF240, Cambridge Workstation, Archimedes A3000 (RISC OS 3.11).\nCommodore: PET 2001, 3032 and 4032, CBM 8032, 8096 and 8296, SuperPET SP9000, VIC-20, Commodore 64 (with 1541 drive), 16, Plus/4 and 128, Amiga 500, 500+ and 1200.\nApple: Apple ][, ][ plus, //e, enhanced //e and //c, Apple IIGS (ROM 3, GS/OS), Lisa 2/5, Macintosh 512Ke and Plus.\nAtari: 800XL, 520 ST, 520 STFM and 1040 STF.\nTandy and Dragon: TRS-80 Model I and III, Color Computer 2, Dragon 32 and 64.\nPCs: IBM PC/XT, Tandy 1000 SX, 486 PCs (DX-33, DX2-66, DX4-100), DEC Rainbow 100.\nResearch Machines: RM 380Z, LINK 480Z, Nimbus PC-186.\nCP/M and business: Osborne 1 and Executive, Kaypro II, Victor 9000 / Sirius 1, ACT Apricot PC / Xi, LOBO MAX-80, Plexus P/20 (UNIX System V).\nS-100: MITS Altair 8800 and IMSAI 8080 (with front panels), Processor Technology Sol-20.\nOthers: Camputers Lynx 48K, 96K and 128K, Grundy NewBrain, Oric-1 and Atmos, MSX1 and MSX2, TI-99/4 and 4A.");
+            ImGui::TextWrapped("%s", "Sinclair: ZX81 (1K or 16K), ZX Spectrum 16K, 48K, 128K, +2, +2A/+2B and +3, Pentagon 128, QL (also 512K and Minerva).\nAmstrad: CPC 464 and 6128, PCW8256, PCW8512 and PCW9512, PC1512, PC1640.\nAcorn: System 3 and System 5, Atom, Electron, BBC Micro Model A, B, B+ and B+ 128, BBC Master 128 and Master Compact, Torch CF240, Cambridge Workstation, Archimedes A3000 (RISC OS 3.11).\nCommodore: PET 2001, 3032 and 4032, CBM 8032, 8096 and 8296, SuperPET SP9000, VIC-20, Commodore 64 (with 1541 drive), 16, Plus/4 and 128, Amiga 500, 500+ and 1200.\nApple: Apple ][, ][ plus, //e, enhanced //e and //c, Apple IIGS (ROM 3, GS/OS), Lisa 2/5, Macintosh 512Ke and Plus.\nAtari: 800XL, 520 ST, 520 STFM and 1040 STF.\nTandy and Dragon: TRS-80 Model I and III, Color Computer 2, Dragon 32 and 64.\nPCs: IBM PC/XT, Tandy 1000 SX, 486 PCs (DX-33, DX2-66, DX4-100), Pentium PC (75 to 233 MHz MMX), DEC Rainbow 100.\nResearch Machines: RM 380Z, LINK 480Z, Nimbus PC-186.\nCP/M and business: Osborne 1 and Executive, Kaypro II, Victor 9000 / Sirius 1, ACT Apricot PC / Xi, LOBO MAX-80, Plexus P/20 (UNIX System V), Torch Triple X (Unix and OpenTop), Olivetti M20 (PCOS and CP/M-8000), Commodore 900 (Coherent).\nS-100: MITS Altair 8800 and IMSAI 8080 (with front panels), Processor Technology Sol-20.\nOthers: Exidy Sorcerer, Camputers Lynx 48K, 96K and 128K, Grundy NewBrain, Oric-1 and Atmos, MSX1 and MSX2, TI-99/4 and 4A.");
             ImGui::PopTextWrapPos();
             ImGui::Separator();
 #endif

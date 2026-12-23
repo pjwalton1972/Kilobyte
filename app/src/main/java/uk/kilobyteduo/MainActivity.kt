@@ -33,7 +33,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_IMPORT = 4711
         private val SUPPORTED get() = Machines.allFileTypes
-        private val MEDIA = setOf("adl", "nsi", "svh", "raw", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t", "atd", "do", "po", "woz", "atr", "cas", "img", "ima", "vfd", "flp", "st", "msa", "image", "dc42", "diskcopy", "dc", "adf", "adz", "dms", "imd", "dmk", "2mg", "2img", "hdv", "d80", "d82", "td0", "imd", "pzx", "csw", "trd", "scl", "mdv", "mdr")
+        private val MEDIA = setOf("tape", "snp", "adl", "nsi", "svh", "raw", "tap", "tzx", "cdt", "dsk", "prg", "t64", "d64", "nib", "g64", "ssd", "dsd", "uef", "atm", "40t", "atd", "do", "po", "woz", "atr", "cas", "img", "ima", "vfd", "flp", "st", "msa", "image", "dc42", "diskcopy", "dc", "adf", "adz", "dms", "imd", "dmk", "2mg", "2img", "hdv", "d80", "d82", "td0", "imd", "pzx", "csw", "trd", "scl", "mdv", "mdr")
         private val WRITABLE_DISKS = setOf("adl", "nsi", "svh", "dsk", "vdk", "d64", "d80", "d82", "40t", "atd", "ssd", "dsd", "do", "po", "woz", "atr", "img", "ima", "vfd", "flp", "st", "image", "dc42", "diskcopy", "dc", "adf", "imd", "2mg", "2img", "trd", "mdv", "mdr")
         private val PC_HARD_DISKS = setOf("hdd", "vhd", "hdf")
         /** File types that are tapes: computers without any have no tape button. */
@@ -83,6 +83,7 @@ class MainActivity : Activity() {
         applySidewaysRoms()
         applyEconet()
         attachPcHardDisk()
+        attachCd()
 
         screen = ScreenView(this, emu).apply {
             scale = prefs.scale
@@ -142,6 +143,8 @@ class MainActivity : Activity() {
             "coco", "coco2", "coco3", "trs80coco", "colorcomputer", "tandycoco" -> CocoProfile
             "trs80", "trs-80", "trs80model1", "trs80model3" -> Trs80Profile
             "pc", "ibmpc", "dos", "msdos", "pcxt", "ibmxt", "tandy", "tandy1000", "pcdos" -> PcProfile
+            "pc486", "486" -> Pc486Profile
+            "pentium", "pentiumpc", "pentium233", "586" -> PentiumProfile
             "pc1512", "amstradpc", "amstradpc1512", "1512" -> Pc1512Profile
             "pc1640", "amstradpc1640", "1640" -> Pc1640Profile
             "pcw", "pcw8256", "pcw8512", "8256", "8512", "amstradpcw" -> PcwProfile
@@ -149,17 +152,22 @@ class MainActivity : Activity() {
             "newbrain", "grundy", "grundynewbrain" -> NewBrainProfile
             "altair", "altair8800", "imsai", "imsai8080", "s100", "mits" -> AltairProfile
             "sol20", "sol-20", "sol", "proctec", "processortechnology" -> Sol20Profile
+            "sorcerer", "exidy", "exidysorcerer" -> SorcererProfile
             "atarist", "st", "atari_st", "atari-st", "ataristf", "atari520st", "atari1040st", "tos" -> AtariStProfile
             "mac", "macintosh", "macplus", "mac512", "mac512k", "mac512ke", "macos", "classicmac" -> MacProfile
             "amiga", "amiga500", "a500", "amiga500plus", "a500plus", "a500+", "amigaocs" -> AmigaProfile
             "msx", "msx1", "msx2" -> MsxProfile
             "atom", "acornatom" -> AtomProfile
+            "acornsys", "acornsystem", "system3", "system5" -> AcornSystemProfile
             "plus4", "c16", "commodore16", "c264", "plus/4" -> Plus4Profile
             "c128", "commodore128" -> C128Profile
             "victor9k", "victor", "victor9000", "sirius", "sirius1" -> Victor9kProfile
             "max80", "lobo", "lobomax80" -> Max80Profile
             "apricot", "apricotpc", "apricotxi", "act" -> ApricotProfile
             "plexus", "plexusp20", "p20" -> PlexusProfile
+            "c900", "commodore900" -> C900Profile
+            "m20", "olivetti", "olivettim20" -> M20Profile
+            "triplex", "torch", "torchtriplex", "xxx" -> TriplexProfile
             "archimedes", "arc", "a3000", "acornarchimedes", "riscos" -> ArchimedesProfile
             "apple2gs", "appleiigs", "iigs", "gs", "a2gs" -> Apple2gsProfile
             "lisa", "applelisa", "lisa2" -> LisaProfile
@@ -313,7 +321,9 @@ class MainActivity : Activity() {
                 val now = emu.getOption(NativeMachine.OPT_CPU_KHZ)
                 if (if (khz == 0) now != 4772 else now != khz) emu.setOptionValue(NativeMachine.OPT_CPU_KHZ, khz)
             }
-            panel.keyboard.ledState = if (profile === BbcProfile || profile === Pc486Profile) emu.getOption(NativeMachine.OPT_LEDS) else 0
+            if (profile === PentiumProfile && emu.getOption(NativeMachine.OPT_CPU_KHZ) != prefs.pentiumMhz * 1000)
+                emu.setOptionValue(NativeMachine.OPT_CPU_KHZ, prefs.pentiumMhz * 1000)
+            panel.keyboard.ledState = if (profile === BbcProfile || isIdePc(profile)) emu.getOption(NativeMachine.OPT_LEDS) else 0
             panel.keyboard.lcdText = if (profile === ApricotProfile) emu.keyboardDisplay() else ""
             if (openDialogs == 0) input.poll()
             // After a minute of actual play (not loading), take the game's
@@ -1076,11 +1086,11 @@ class MainActivity : Activity() {
             val hd = prefs.apricotHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
             items += MenuItem("Winchester disk: $hd") { apricotHardDiskMenu() }
         }
-        if (profile === Pc486Profile) {
-            val hd = prefs.pc486HardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
-            items += MenuItem("Hard disk (IDE): $hd") { pc486HardDiskMenu() }
-            val cd = prefs.pc486Cd.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "empty"
-            items += MenuItem("CD-ROM drive: $cd") { pc486CdMenu() }
+        if (isIdePc(profile)) {
+            val hd = hardDiskPath.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
+            items += MenuItem("Hard disk (IDE): $hd") { idePcHardDiskMenu() }
+            val cd = cdPath.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "empty"
+            items += MenuItem("CD-ROM drive: $cd") { cdMenu() }
         }
         if (profile === BbcProfile) {
             val hd = prefs.bbcHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
@@ -1113,6 +1123,18 @@ class MainActivity : Activity() {
         if (profile === Apple2gsProfile) {
             val hd = prefs.apple2gsHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
             items += MenuItem("Hard disk (SmartPort): $hd") { apple2gsHardDiskMenu() }
+        }
+        if (profile === C900Profile) {
+            val hd = prefs.c900HardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
+            items += MenuItem("Hard disc: $hd") { c900HardDiskMenu() }
+        }
+        if (profile === M20Profile) {
+            val hd = prefs.m20HardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
+            items += MenuItem("Hard disc: $hd") { m20HardDiskMenu() }
+        }
+        if (profile === TriplexProfile) {
+            val hd = prefs.triplexHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
+            items += MenuItem("Hard disc: $hd") { triplexHardDiskMenu() }
         }
         if (profile === PlexusProfile) {
             val hd = prefs.plexusHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
@@ -1189,6 +1211,21 @@ class MainActivity : Activity() {
         items += MenuItem("ROM files…") { romFilesMenu() }
         if (profile === Apple2Profile) items += MenuItem("Apple //c ROM…") { chooseApple2cRom() }
         if (profile === PcProfile) items += MenuItem("Turbo: ${cpuSpeedName(prefs.cpuKhz(profile, emu.model))}") { chooseCpuSpeed() }
+        if (profile === PentiumProfile) {
+            items += MenuItem("Processor speed: ${prefs.pentiumMhz} MHz") {
+                choosePentium("Processor speed", PentiumProfile.SPEEDS, "MHz", prefs.pentiumMhz) { prefs.pentiumMhz = it }
+            }
+            items += MenuItem("Memory: ${prefs.pentiumRam} MB") {
+                choosePentium("Memory", PentiumProfile.MEMORY, "MB", prefs.pentiumRam) { prefs.pentiumRam = it }
+            }
+            if (emu.getOption(NativeMachine.OPT_VOODOO) >= 0) items += MenuItem("3dfx Voodoo card: ${onOff(prefs.pentiumVoodoo)}") {
+                confirm("${if (prefs.pentiumVoodoo) "Take the 3dfx Voodoo card out" else "Fit the 3dfx Voodoo card"}? The computer restarts.") {
+                    prefs.pentiumVoodoo = !prefs.pentiumVoodoo
+                    applyPentium()
+                    emu.reset()
+                }
+            }
+        }
         if (profile.hasTvStandard) {
             val ntsc = emu.getOption(NativeMachine.OPT_VIDEO) == 1
             items += MenuItem("TV standard: ${if (ntsc) "NTSC (60 Hz)" else "PAL (50 Hz)"}") {
@@ -1459,6 +1496,28 @@ class MainActivity : Activity() {
                 toast("Turbo: ${cpuSpeedName(speeds[which])}")
             }
             .setNegativeButton("Back") { _, _ -> ui.post { submenu("${profile.familyName} settings", ::computerItems) } })
+    }
+
+    // ------------------------------------------------------------ Pentium PC
+
+    /** Another processor speed or amount of memory: chosen from [values], then a restart, as with a real one. */
+    private fun choosePentium(title: String, values: IntArray, unit: String, now: Int, set: (Int) -> Unit) {
+        show(dialog().setTitle("$title (the computer restarts)")
+            .setItems(values.map { "${if (it == now) "✓ " else ""}$it $unit" }.toTypedArray()) { _, which ->
+                if (values[which] == now) return@setItems
+                saveHardDisk(sync = true)
+                set(values[which])
+                applyPentium()
+                emu.reset()
+                toast("$title: ${values[which]} $unit")
+            }
+            .setNegativeButton("Back") { _, _ -> ui.post { submenu("${profile.familyName} settings", ::computerItems) } })
+    }
+
+    private fun applyPentium() {
+        emu.setOptionValue(NativeMachine.OPT_VOODOO, if (prefs.pentiumVoodoo) 1 else 0)
+        emu.setOptionValue(NativeMachine.OPT_CPU_KHZ, prefs.pentiumMhz * 1000)
+        emu.setOptionValue(NativeMachine.OPT_RAM_MB, prefs.pentiumRam)      // (a restart, if that's a change)
     }
 
     // ------------------------------------------------------------ BBC sideways ROMs
@@ -2015,6 +2074,7 @@ class MainActivity : Activity() {
         applySidewaysRoms()
         applyEconet()
         attachPcHardDisk()
+        attachCd()
         prefs.gameName = ""
         screen.invalidate()
         reportMissingRoms(profile, prefs.model(profile))
@@ -2248,7 +2308,7 @@ class MainActivity : Activity() {
             applySidewaysRoms()
             applyEconet()
             attachPcHardDisk()
-            attachPc486Cd()
+            attachCd()
         } else {
             emu.tapeEject()
             emu.diskEject()
@@ -2257,6 +2317,7 @@ class MainActivity : Activity() {
         val amigaHd = p === AmigaProfile && emu.model != model
         if (amigaHd && emu.model == 1200) saveHardDisk(sync = true)
         emu.model = model
+        if (p === PentiumProfile) applyPentium()           // (choosing the model sets its own clock)
         if (amigaHd && model == 1200) attachPcHardDisk()
         panel.setKeyboardLayout(keyboardFor(p, model))
         panel.setLayoutChoice(p.classicLayoutFor(model) != null, prefs.classicKeyboard(p))
@@ -2408,11 +2469,11 @@ class MainActivity : Activity() {
     private fun aboutForEdition(text: String): String {
         if (BuildConfig.FLAVOR != "public") return text
         val hiddenWords = mapOf(LisaProfile to "Lisa", ApricotProfile to "Apricot", Victor9kProfile to "Victor",
-            RainbowProfile to "Rainbow", PlexusProfile to "Plexus", Max80Profile to "MAX-80", Rm380zProfile to "380Z", Rm480zProfile to "480Z", NimbusProfile to "Nimbus",
+            RainbowProfile to "Rainbow", PlexusProfile to "Plexus", TriplexProfile to "Triple X", M20Profile to "M20", C900Profile to "Commodore 900", Max80Profile to "MAX-80", Rm380zProfile to "380Z", Rm480zProfile to "480Z", NimbusProfile to "Nimbus",
             Osborne1Profile to "Osborne", OsborneExecProfile to "Executive", KayproProfile to "Kaypro")
             .filterKeys { !Machines.isAvailable(it) }.values
-        val shipped = listOf("Pete Walton", "Amstrad", "Sinclair", "Locomotive", "FreeDOS", "SeaBIOS", "CuteMouse", "xDMS",
-            "BBC Micro", "BBC Master", "Electron", "Atom", "E-Net", "teletext")
+        val shipped = listOf("Pete Walton", "Robert Swartz", "Amstrad", "Sinclair", "Locomotive", "FreeDOS", "SeaBIOS", "CuteMouse", "xDMS",
+            "BBC Micro", "BBC Master", "Commodore 900", "Electron", "Atom", "System 3", "System 5", "E-Net", "teletext")
         return text.lines()
             .filterNot { l -> hiddenWords.any { l.contains(it) } }
             .filterNot { l -> l.contains("©") && (l.contains("RISC OS") || shipped.none { l.contains(it) }) }
@@ -2436,6 +2497,7 @@ class MainActivity : Activity() {
             "• BBC Master 128 and Master Compact\n" +
             "• Acorn Electron (with Plus 1 and Plus 3)\n" +
             "• Acorn Atom\n" +
+            "• Acorn System 3 and System 5\n" +
             "• Acorn Cambridge Workstation (32016, Panos)\n" +
             "• Torch CF240 (Z80, CPN)\n\n" +
             "SECOND PROCESSORS\n" +
@@ -2463,7 +2525,7 @@ class MainActivity : Activity() {
             "Start, Select or Back: settings (L1 and R1 change tab there)\n" +
             "Swipe in from the right edge, or down above the keys, for settings\n\n" +
             "ROMS\n" +
-            "BBC Micro, Master, Electron and Atom MOS, BASIC, DFS, ADFS, NFS and ANFS © Acorn Computers / the BBC.\n" +
+            "BBC Micro, Master, Electron, Atom and System 3 and 5 MOS, BASIC, DOS, DFS, ADFS, NFS and ANFS © Acorn Computers / the BBC.\n" +
             "Tube ROMs, Pandora, the Business Computer MOS and the 80186 BIOS © Acorn Computers.\n" +
             "The ARM Evaluation System ROM and discs, Panos and Level 3 File Server © Acorn Computers.\n" +
             "Torch MCP, CCCP and utilities © Torch Computers.\n" +
@@ -2486,16 +2548,19 @@ class MainActivity : Activity() {
                     "COMPUTERS\n" +
                     "• Sinclair: ZX81 (1K or 16K), ZX Spectrum 16K, 48K, 128K, +2, +2A/+2B and +3, Pentagon 128, QL (also 512K and Minerva)\n" +
                     "• Amstrad: CPC 464 and 6128, PCW8256, PCW8512 and PCW9512, PC1512, PC1640\n" +
-                    "• Acorn: Atom, Electron, BBC Micro Model A, B, B+ and B+ 128, BBC Master 128 and Master Compact, Torch CF240, Cambridge Workstation, Archimedes A3000 (RISC OS 3.11)\n" +
+                    "• Acorn: System 3 and System 5, Atom, Electron, BBC Micro Model A, B, B+ and B+ 128, BBC Master 128 and Master Compact, Torch CF240, Cambridge Workstation, Archimedes A3000 (RISC OS 3.11)\n" +
                     "• Commodore: PET 2001, 3032 and 4032, CBM 8032, 8096 and 8296, SuperPET SP9000, VIC-20, Commodore 64 (with 1541 drive), 16, Plus/4 and 128, Amiga 500, 500+ and 1200\n" +
                     "• Apple: Apple ][, ][ plus, //e, enhanced //e and //c, Apple IIGS (ROM 3, GS/OS), Lisa 2/5, Macintosh 512Ke and Plus\n" +
                     "• Atari: 800XL, 520 ST, 520 STFM and 1040 STF\n" +
                     "• Tandy and Dragon: TRS-80 Model I and III, Color Computer 2, Dragon 32 and 64\n" +
-                    "• PCs: IBM PC/XT, Tandy 1000 SX, 486 PCs (DX-33, DX2-66, DX4-100), DEC Rainbow 100\n" +
+                    "• PCs: IBM PC/XT, Tandy 1000 SX, 486 PCs (DX-33, DX2-66, DX4-100), Pentium PC (75 to 233 MHz MMX), DEC Rainbow 100\n" +
                     "• Research Machines: RM 380Z, LINK 480Z, Nimbus PC-186\n" +
                     "• CP/M and business: Osborne 1 and Executive, Kaypro II, Victor 9000 / Sirius 1, ACT Apricot PC / Xi, LOBO MAX-80, Plexus P/20 (UNIX System V)\n" +
+                    "• Torch Triple X (Unix and OpenTop)\n" +
+                    "• Olivetti M20 (PCOS and CP/M-8000)\n" +
+                    "• Commodore 900 (Coherent, with its graphics or text display)\n" +
                     "• S-100: MITS Altair 8800 and IMSAI 8080 (with front panels), Processor Technology Sol-20\n" +
-                    "• Others: Camputers Lynx 48K, 96K and 128K, Grundy NewBrain, Oric-1 and Atmos, MSX1 and MSX2, TI-99/4 and 4A\n\n" +
+                    "• Others: Exidy Sorcerer, Camputers Lynx 48K, 96K and 128K, Grundy NewBrain, Oric-1 and Atmos, MSX1 and MSX2, TI-99/4 and 4A\n\n" +
                     "FILES (also inside ZIP)\n" +
                     "Spectrum: TAP, TZX, SNA, Z80, DSK (+3)\n" +
                     "CPC: CDT, DSK, SNA\n" +
@@ -2516,12 +2581,17 @@ class MainActivity : Activity() {
                     "Amiga: ADF, ADZ, DMS\n" +
                     "MSX: ROM, MX1, MX2 (cartridges), DSK, CAS\n" +
                     "Atom: UEF, ATM, TAP (tapes), DSK, 40T (disks)\n" +
+                    "Acorn System: SSD (Acorn DOS discs)\n" +
+                    "Sorcerer: TAPE (tapes), DSK (Micropolis discs), SNP, BIN, ROM (ROM PACs)\n" +
                     "C16 / Plus/4: PRG, T64, D64\n" +
                     "C128: PRG, T64, D64 (C64 programs run in C64 mode)\n" +
                     "Victor 9000: IMG (1.2 MB floppies, or hard disk images)\n" +
                     "MAX-80: IMD, DMK (5.25- and 8-inch floppies)\n" +
                     "Apricot: DSK (APRIDISK), IMG (315K/720K sector images), HDD (Xi Winchester)\n" +
                     "Plexus P/20: IMG, IMG.GZ (hard disk images)\n" +
+                    "Triple X: IMG, IMG.GZ (hard disc images), IMD (key discs)\n" +
+                    "Olivetti M20: IMG (discs), HDD (hard discs)\n" +
+                    "Commodore 900: IMG, BIN (floppies and hard discs), HDD\n" +
                     "Archimedes: ADF, ADL (ADFS floppies), HDF (ST506 hard discs)\n" +
                     "Amiga 1200: HDF (IDE hard files, with or without an RDB) as well as the Amiga's ADF, ADZ, DMS\n" +
                     "Apple IIGS: 2MG, PO, HDV (ProDOS/GS/OS volumes of any size), DSK, DO, NIB, WOZ (5.25-inch)\n\n" +
@@ -2548,22 +2618,26 @@ class MainActivity : Activity() {
                     "TRS-80 ROMs © Tandy / Microsoft; character sets from xtrs (Tim Mann).\n" +
                     "IBM PC/XT BIOS and BASIC © IBM; Tandy 1000 SX BIOS © Tandy / Phoenix.\n" +
                     "FreeDOS kernel and FreeCOM © the FreeDOS Project (GPL).\n" +
-                    "486 PC firmware: SeaBIOS and SeaVGABIOS © Kevin O'Connor and contributors (LGPL v3; source at seabios.org).\n" +
+                    "486 and Pentium PC firmware: SeaBIOS and SeaVGABIOS © Kevin O'Connor and contributors (LGPL v3; source at seabios.org).\n" +
                     "Atari TOS © Atari Corp.\n" +
                     "Macintosh Plus ROM, System 6.0.8 and System 3.0 © Apple.\n" +
                     "Amiga Kickstart 1.3 and 2.04 © Commodore-Amiga (now Cloanto).\n" +
                     "DMS unpacking from xDMS by Andre Rodrigues de la Rocha (public domain).\n" +
                     "MSX and MSX2 BIOS, MSX BASIC and Disk BASIC © Microsoft / ASCII.\n" +
-                    "Atom kernel, BASIC, floating point and DOS ROMs © Acorn Computers.\n" +
+                    "Atom kernel, BASIC, floating point and DOS ROMs, and the System 3 and 5's DOS and BASIC © Acorn Computers.\n" +
                     "C16 / Plus/4 BASIC 3.5, KERNAL and 3-plus-1 © Commodore (now Cloanto).\n" +
                     "C128 BASIC 7.0, KERNAL and character ROMs © Commodore (now Cloanto).\n" +
                     "Victor 9000 BIOS, floppy and keyboard ROMs © Victor Business Products.\n" +
                     "MAX-80 boot ROM © Lobo Systems; device logic after lobo_max80 by Fletto (MIT).\n" +
                     "Apricot PC boot ROM © ACT (Applied Computer Techniques).\n" +
                     "RISC OS 3.11 © Acorn Computers (now RISC OS Developments).\n" +
+                    "Triple X Caretaker ROM © Torch Computers.\n" +
+                    "Commodore 900 boot ROM © 1977-1995 Robert Swartz (BSD licence).\n" +
+                    "Olivetti M20 boot ROM © Olivetti; the monitor in it © 2026 Salvatore Paxia.\n" +
                     "Plexus P/20 boot ROMs © Plexus Computers; hardware model after plexus-p20 by Sprite_tm (MIT).\n" +
                     "RM 380Z, LINK 480Z and Nimbus ROMs © Research Machines; hardware details from MAME's RM drivers (BSD-3-Clause).\n" +
                     "Osborne 1 and Executive ROMs © Osborne Computer Corporation; Kaypro II ROMs © Non-Linear Systems; hardware details from MAME's osborne1, osbexec and kaypro drivers (BSD-3-Clause).\n" +
+                    "Sorcerer monitor and ROM PACs © Exidy.\n" +
                     "CuteMouse driver © its authors (GPL).\n" +
                     "Included for personal use with this emulator."
             ))
@@ -2577,7 +2651,7 @@ class MainActivity : Activity() {
         // The notices, then the full licence texts and notices they refer to.
         val parts = listOf(
             "seabios.txt" to "SeaBIOS", "seabios-copyright.txt" to "SeaBIOS copyright holders",
-            "emutos.txt" to "EmuTOS", "open-roms-LICENSE" to "Open ROMs",
+            "emutos.txt" to "EmuTOS", "open-roms-LICENSE" to "Open ROMs", "opencoherent.txt" to "OpenCoherent",
             "GPL-2.0.txt" to "GNU General Public License, version 2",
             "GPL-3.0.txt" to "GNU General Public License, version 3",
             "LGPL-3.0.txt" to "GNU Lesser General Public License, version 3")
@@ -2627,6 +2701,7 @@ class MainActivity : Activity() {
         emu.setOptionValue(NativeMachine.OPT_JOY_PORT, prefs.joyPort)
         emu.setOption(NativeMachine.OPT_TRUE_DRIVE, prefs.trueDrive)
         if (profile === AmigaProfile) emu.setOption(NativeMachine.OPT_SECOND_DRIVE, prefs.amigaDf1)
+        if (profile === PentiumProfile) applyPentium()
         if (profile === AltairProfile) emu.setOptionValue(NativeMachine.OPT_VDM1, if (prefs.altairVdm1) 1 else 0)
         if (profile === ElectronProfile) {
             emu.setOptionValue(NativeMachine.OPT_ELK_ADFS, prefs.elkAdfs)
@@ -3025,10 +3100,11 @@ class MainActivity : Activity() {
 
     private fun loadUri(uri: Uri) {
         try {
-            // 486 PC CDs and hard disks are big: the computer reads them from the file itself.
+            // 486 and Pentium PC CDs and hard disks are big: the computer reads them from the file itself.
             val file = if (uri.scheme == "file") uri.path?.let { File(it) } else null
-            if (file != null && loadPc486ByPath(file)) return
+            if (file != null && loadIdePcByPath(file)) return
             val name = displayName(uri)
+            if (loadTriplexDisc(uri, file, name)) return
             outerName = name
             var bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: throw IllegalStateException("Can't read the file")
@@ -3228,7 +3304,7 @@ class MainActivity : Activity() {
             if (err != null) throw IllegalStateException(err)
             if (ext == "t42") { prefs.bbcTeletext = true; toast("$name is on the Teletext Adapter's channels: *TELETEXT"); return }
             val pcHard = ((target === PcProfile || target === Pc1512Profile || target === Pc1640Profile) && (ext in PC_HARD_DISKS || bytes.size > 2949120)) ||
-                (target === ApricotProfile && ext == "hdd") || target === PlexusProfile ||
+                (target === ApricotProfile && ext == "hdd") || ((target === M20Profile || target === C900Profile) && (ext == "hdd" || bytes.size > 2949120)) || target === PlexusProfile ||
                 (target === ArchimedesProfile && ext == "hdf") ||
                 (target === Apple2gsProfile && Apple2gsProfile.isHardDisk(ext, bytes.size)) ||
                 (target === AmigaProfile && ext == "hdf") ||
@@ -3240,7 +3316,7 @@ class MainActivity : Activity() {
                 // A hard disk stays in until another replaces it. One from a ZIP
                 // (or gzipped) gets a copy we can write to (otherwise it's the file itself).
                 val copy = File(when (target) {
-                    ApricotProfile -> apricotDir(); PlexusProfile -> plexusDir(); ArchimedesProfile -> archimedesDir(); Apple2gsProfile -> apple2gsDir(); AmigaProfile -> amigaDir(); LisaProfile -> lisaDir(); MacProfile -> macDir(); AtariStProfile -> stDir(); Apple2Profile -> apple2Dir(); else -> pcDir()
+                    ApricotProfile -> apricotDir(); M20Profile -> m20Dir(); C900Profile -> c900Dir(); PlexusProfile -> plexusDir(); ArchimedesProfile -> archimedesDir(); Apple2gsProfile -> apple2gsDir(); AmigaProfile -> amigaDir(); LisaProfile -> lisaDir(); MacProfile -> macDir(); AtariStProfile -> stDir(); Apple2Profile -> apple2Dir(); else -> pcDir()
                 }, name)
                 if (!copy.exists()) copy.writeBytes(bytes)
                 hardDiskPath = copy.absolutePath
@@ -3340,13 +3416,13 @@ class MainActivity : Activity() {
     /** The hard disk file of the running computer (PC or Apricot Xi), or "". */
     private var hardDiskPath: String
         get() = when (profile) {
-            PcProfile -> prefs.pcHardDisk; Pc1512Profile -> prefs.pc1512HardDisk; Pc1640Profile -> prefs.pc1640HardDisk; Pc486Profile -> prefs.pc486HardDisk; ApricotProfile -> prefs.apricotHardDisk; PlexusProfile -> prefs.plexusHardDisk
+            PcProfile -> prefs.pcHardDisk; Pc1512Profile -> prefs.pc1512HardDisk; Pc1640Profile -> prefs.pc1640HardDisk; Pc486Profile -> prefs.pc486HardDisk; PentiumProfile -> prefs.pentiumHardDisk; ApricotProfile -> prefs.apricotHardDisk; PlexusProfile -> prefs.plexusHardDisk; TriplexProfile -> prefs.triplexHardDisk; M20Profile -> prefs.m20HardDisk; C900Profile -> prefs.c900HardDisk
             ArchimedesProfile -> prefs.archimedesHardDisk; Apple2gsProfile -> prefs.apple2gsHardDisk; BbcProfile -> prefs.bbcHardDisk
             AmigaProfile -> prefs.amigaHardDisk; LisaProfile -> prefs.lisaHardDisk; MacProfile -> prefs.macHardDisk; AtariStProfile -> prefs.stHardDisk; Apple2Profile -> prefs.apple2HardDisk; else -> ""
         }
         set(v) {
             when (profile) {
-                PcProfile -> prefs.pcHardDisk = v; Pc1512Profile -> prefs.pc1512HardDisk = v; Pc1640Profile -> prefs.pc1640HardDisk = v; Pc486Profile -> prefs.pc486HardDisk = v; ApricotProfile -> prefs.apricotHardDisk = v; PlexusProfile -> prefs.plexusHardDisk = v
+                PcProfile -> prefs.pcHardDisk = v; Pc1512Profile -> prefs.pc1512HardDisk = v; Pc1640Profile -> prefs.pc1640HardDisk = v; Pc486Profile -> prefs.pc486HardDisk = v; PentiumProfile -> prefs.pentiumHardDisk = v; ApricotProfile -> prefs.apricotHardDisk = v; PlexusProfile -> prefs.plexusHardDisk = v; TriplexProfile -> prefs.triplexHardDisk = v; M20Profile -> prefs.m20HardDisk = v; C900Profile -> prefs.c900HardDisk = v
                 ArchimedesProfile -> prefs.archimedesHardDisk = v
                 BbcProfile -> prefs.bbcHardDisk = v
                 Apple2gsProfile -> prefs.apple2gsHardDisk = v
@@ -3359,7 +3435,7 @@ class MainActivity : Activity() {
             }
         }
 
-    private fun hasHardDisks(p: MachineProfile) = p === PcProfile || p === Pc1512Profile || p === Pc1640Profile || p === Pc486Profile || p === ApricotProfile || p === PlexusProfile || p === ArchimedesProfile || p === Apple2gsProfile || p === BbcProfile ||
+    private fun hasHardDisks(p: MachineProfile) = p === PcProfile || p === Pc1512Profile || p === Pc1640Profile || isIdePc(p) || p === ApricotProfile || p === PlexusProfile || p === TriplexProfile || p === M20Profile || p === C900Profile || p === ArchimedesProfile || p === Apple2gsProfile || p === BbcProfile ||
         p === LisaProfile || (p === AmigaProfile && emu.model == 1200) || (p === MacProfile && emu.model == 1) || p === AtariStProfile || (p === Apple2Profile && emu.model != 7)
 
     /** Where Amiga hard files live: KilobyteDuo/Amiga. */
@@ -3421,11 +3497,71 @@ class MainActivity : Activity() {
             else File(filesDir, "archimedes").apply { mkdirs() }
     }
 
+    /** Where Triple X hard disc images live: KilobyteDuo/TripleX. */
+    private fun triplexDir(): File {
+        val ext = File(Storage.root, "TripleX")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
+            else File(filesDir, "triplex").apply { mkdirs() }
+    }
+
+    /**
+     * A Triple X hard disc is up to 1 GB: too big to read whole. Its own file is
+     * used where there is one; otherwise it's copied to its folder piece by piece.
+     */
+    private fun loadTriplexDisc(uri: Uri, file: File?, name: String): Boolean {
+        if (!Machines.isAvailable(TriplexProfile)) return false
+        val gz = name.lowercase().endsWith(".img.gz")
+        if (!gz && !name.lowercase().endsWith(".img")) return false
+        fun open() = contentResolver.openInputStream(uri)?.let { if (gz) java.util.zip.GZIPInputStream(it) else it }
+        val head = ByteArray(16)
+        val n = open()?.use { s -> var got = 0; while (got < 16) { val k = s.read(head, got, 16 - got); if (k < 0) break; got += k }; got } ?: return false
+        if (n < 16 || !TriplexProfile.isTriplexDisk(head)) return false
+        fun use(f: File) {
+            if (profile !== TriplexProfile) switchTo(TriplexProfile, 1) else saveHardDisk(sync = true)
+            prefs.triplexHardDisk = f.absolutePath
+            if (emu.attachHardDiskFile(f.absolutePath) != 0) { error("Couldn't open ${f.name}"); return }
+            prefs.gameName = f.name.substringBeforeLast('.')
+            sessionFile().delete()
+            prefs.sessionGame = ""
+            toast("${f.name} is the hard disc")
+        }
+        if (file != null && !gz) { use(file); return true }
+        val to = File(triplexDir(), if (gz) name.dropLast(3) else name)
+        if (to.exists()) { use(to); return true }
+        toast("Copying the hard disc: this takes a minute or two")
+        Thread {
+            val part = File(to.path + ".part")
+            try {
+                open()!!.use { i -> part.outputStream().use { o -> i.copyTo(o, 1 shl 20) } }
+                if (!part.renameTo(to)) throw java.io.IOException("couldn't name it")
+                ui.post { use(to) }
+            } catch (e: Exception) {
+                part.delete()
+                ui.post { error("Couldn't copy the hard disc: ${e.message}") }
+            }
+        }.start()
+        return true
+    }
+
     /** Where Plexus hard disk images live: KilobyteDuo/Plexus. */
     private fun plexusDir(): File {
         val ext = File(Storage.root, "Plexus")
         return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
             else File(filesDir, "plexus").apply { mkdirs() }
+    }
+
+    /** Where Commodore 900 hard disc images live: KilobyteDuo/C900. */
+    private fun c900Dir(): File {
+        val ext = File(Storage.root, "C900")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
+            else File(filesDir, "c900").apply { mkdirs() }
+    }
+
+    /** Where Olivetti M20 hard disc images live: KilobyteDuo/M20. */
+    private fun m20Dir(): File {
+        val ext = File(Storage.root, "M20")
+        return if (Storage.ready() && (ext.isDirectory || ext.mkdirs())) ext
+            else File(filesDir, "m20").apply { mkdirs() }
     }
 
     /** Where Apricot hard disk images live: KilobyteDuo/Apricot. */
@@ -3437,9 +3573,12 @@ class MainActivity : Activity() {
 
     private fun isHardDiskFile(f: File): Boolean = when (profile) {
         PcProfile, Pc1512Profile, Pc1640Profile -> isPcHardDisk(f)
-        Pc486Profile -> Pc486Profile.isHardDisk(f.name.substringAfterLast('.', "").lowercase(), f.length())
+        Pc486Profile, PentiumProfile -> Pc486Profile.isHardDisk(f.name.substringAfterLast('.', "").lowercase(), f.length())
         ApricotProfile -> f.name.substringAfterLast('.', "").lowercase() == "hdd"
         PlexusProfile -> f.name.substringAfterLast('.', "").lowercase() == "img"
+        C900Profile -> f.length() > 2949120 && f.name.substringAfterLast('.', "").lowercase() in setOf("img", "hdd", "bin")
+        M20Profile -> f.length() > 2949120 && f.name.substringAfterLast('.', "").lowercase() in setOf("img", "hdd")
+        TriplexProfile -> f.length() > 2949120 && f.name.substringAfterLast('.', "").lowercase() == "img"
         ArchimedesProfile -> f.name.substringAfterLast('.', "").lowercase() == "hdf"
         BbcProfile -> isBbcHardDisc(f)
         AmigaProfile -> f.name.substringAfterLast('.', "").lowercase() == "hdf"
@@ -3482,7 +3621,7 @@ class MainActivity : Activity() {
     private fun saveHardDisk(sync: Boolean) {
         if (!hasHardDisks(profile) || hardDiskPath.isEmpty() || hdSaving) return
         if (!emu.hardDiskModified) return
-        if (profile === PlexusProfile || profile === ArchimedesProfile || profile === Apple2gsProfile || profile === AmigaProfile || profile === LisaProfile || profile === MacProfile || profile === AtariStProfile || profile === Apple2Profile || profile === Pc486Profile || profile === BbcProfile) {
+        if (profile === PlexusProfile || profile === TriplexProfile || profile === ArchimedesProfile || profile === Apple2gsProfile || profile === AmigaProfile || profile === LisaProfile || profile === MacProfile || profile === AtariStProfile || profile === Apple2Profile || isIdePc(profile) || profile === BbcProfile) {
             // Only the parts that changed go back into the file.
             val path = hardDiskPath
             val flush = {
@@ -3510,32 +3649,41 @@ class MainActivity : Activity() {
         if (sync) write() else Thread { write() }.start()
     }
 
-    // ---- 486 PC: IDE hard disk and CD-ROM drive
+    // ---- 486 and Pentium PCs: IDE hard disk and CD-ROM drive
 
-    /** Opened a CD image, or a hard disk for the 486: use the file where it is. */
-    private fun loadPc486ByPath(f: File): Boolean {
+    private fun isIdePc(p: MachineProfile) = p === Pc486Profile || p === PentiumProfile
+
+    /** The CD image in the running PC's drive, or "". */
+    private var cdPath: String
+        get() = if (profile === PentiumProfile) prefs.pentiumCd else prefs.pc486Cd
+        set(v) { if (profile === PentiumProfile) prefs.pentiumCd = v else prefs.pc486Cd = v }
+
+    /** Opened a CD image, or a hard disk for these PCs: use the file where it is. */
+    private fun loadIdePcByPath(f: File): Boolean {
         val ext = f.name.substringAfterLast('.', "").lowercase()
         val target = loadHint ?: profile
         val cd = Pc486Profile.isCd(ext)
-        val hd = target === Pc486Profile && Pc486Profile.isHardDisk(ext, f.length())
+        val hd = isIdePc(target) && Pc486Profile.isHardDisk(ext, f.length())
         if (!cd && !hd) return false
-        if (profile !== Pc486Profile) switchTo(Pc486Profile, prefs.model(Pc486Profile))
+        // A CD opened from another computer goes to the 486.
+        val pc = if (isIdePc(target)) target else Pc486Profile
+        if (profile !== pc) switchTo(pc, prefs.model(pc))
         if (cd) {
             val err = emu.attachCdFile(f.absolutePath)
             if (err != null) { error(err); return true }
-            prefs.pc486Cd = f.absolutePath
+            cdPath = f.absolutePath
             // A computer that isn't running from a hard disk starts from the CD.
-            if (prefs.pc486HardDisk.isEmpty() || !File(prefs.pc486HardDisk).exists()) {
+            if (hardDiskPath.isEmpty() || !File(hardDiskPath).exists()) {
                 emu.setOptionValue(NativeMachine.OPT_BOOT_CD, 1)
                 emu.reset()
                 toast("${f.name} is in: starting from it")
             } else toast("${f.name} is in the CD-ROM drive")
         } else {
             saveHardDisk(sync = true)
-            prefs.pc486HardDisk = f.absolutePath
+            hardDiskPath = f.absolutePath
             if (emu.attachHardDiskFile(f.absolutePath) != 0) { error("Couldn't open ${f.name}"); return true }
             emu.setOptionValue(NativeMachine.OPT_BOOT_CD, 0)
-            attachPc486Cd()
+            attachCd()
             toast("${f.name} is the hard disk")
         }
         prefs.gameName = f.name.substringBeforeLast('.')
@@ -3543,26 +3691,26 @@ class MainActivity : Activity() {
     }
 
     /** Put the remembered CD back in the drive. */
-    private fun attachPc486Cd() {
-        if (profile !== Pc486Profile) return
-        val path = prefs.pc486Cd
+    private fun attachCd() {
+        if (!isIdePc(profile)) return
+        val path = cdPath
         if (path.isEmpty() || !File(path).exists()) return
         emu.attachCdFile(path)
     }
 
-    private fun pc486HardDiskMenu() {
+    private fun idePcHardDiskMenu() {
         val items = arrayListOf("Make a new hard disk with FreeDOS…", "Make a new blank hard disk (to install an operating system on)…")
-        val has = prefs.pc486HardDisk.isNotEmpty() && File(prefs.pc486HardDisk).exists()
+        val has = hardDiskPath.isNotEmpty() && File(hardDiskPath).exists()
         if (has) items += "Remove the hard disk"
-        val name = if (has) File(prefs.pc486HardDisk).name else "none (open an IMG, HDD or VHD file to use one)"
+        val name = if (has) File(hardDiskPath).name else "none (open an IMG, HDD or VHD file to use one)"
         show(dialog().setTitle("Hard disk (IDE): $name")
             .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
-                    0 -> newPc486HardDisk(freedos = true)
-                    1 -> newPc486HardDisk(freedos = false)
+                    0 -> newIdePcHardDisk(freedos = true)
+                    1 -> newIdePcHardDisk(freedos = false)
                     else -> {
                         saveHardDisk(sync = true)
-                        prefs.pc486HardDisk = ""
+                        hardDiskPath = ""
                         emu.removeHardDisk()
                         emu.reset()
                         toast("Hard disk removed")
@@ -3572,25 +3720,26 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null))
     }
 
-    private fun newPc486HardDisk(freedos: Boolean) {
-        val sizes = if (freedos) intArrayOf(64, 128, 256, 500) else intArrayOf(256, 500, 1000, 2000)
+    private fun newIdePcHardDisk(freedos: Boolean) {
+        val sizes = if (freedos) intArrayOf(64, 128, 256, 500) else if (profile === PentiumProfile) intArrayOf(2000, 4000, 8000) else intArrayOf(256, 500, 1000, 2000)
+        val which = if (profile === PentiumProfile) "Pentium" else "486"
         show(dialog().setTitle(if (freedos) "New FreeDOS hard disk" else "New blank hard disk")
-            .setItems(sizes.map { if (it >= 1000) "${it / 1000} GB" else "$it MB" }.toTypedArray()) { _, which ->
-                val mb = sizes[which]
+            .setItems(sizes.map { if (it >= 1000) "${it / 1000} GB" else "$it MB" }.toTypedArray()) { _, i ->
+                val mb = sizes[i]
                 withStorageAccess {
                     try {
                         saveHardDisk(sync = true)
                         var n = 1
-                        while (File(pcDir(), "486 hard disk $n.img").exists()) n++
-                        val f = File(pcDir(), "486 hard disk $n.img")
+                        while (File(pcDir(), "$which hard disk $n.img").exists()) n++
+                        val f = File(pcDir(), "$which hard disk $n.img")
                         val config = "SWITCHES=/F\r\nIDLEHALT=1\r\nSHELL=COMMAND.COM /E:1024 /P\r\nFILES=40\r\nBUFFERS=20\r\nLASTDRIVE=Z\r\n"
                         val autoexec = PC_AUTOEXEC + "SET BLASTER=A220 I5 D1 H5 T6\r\n"
                         val r = NativeMachine.nPcMakeHardDiskFile(f.absolutePath, mb, if (freedos) asset("pc-freedos.img") else null, config, autoexec)
                         if (r != 0) { f.delete(); throw IllegalStateException("Couldn't make the disk (is there room?)") }
-                        prefs.pc486HardDisk = f.absolutePath
+                        hardDiskPath = f.absolutePath
                         if (emu.attachHardDiskFile(f.absolutePath) != 0) throw IllegalStateException("Couldn't open ${f.name}")
                         emu.setOptionValue(NativeMachine.OPT_BOOT_CD, if (freedos) 0 else 1)
-                        attachPc486Cd()
+                        attachCd()
                         if (!freedos) emu.reset()
                         toast(if (freedos) "Made ${f.name}: FreeDOS starts from it"
                             else "Made ${f.name}: start an operating system's installer from a CD or floppy")
@@ -3602,12 +3751,12 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null))
     }
 
-    private fun pc486CdMenu() {
-        val has = prefs.pc486Cd.isNotEmpty() && File(prefs.pc486Cd).exists()
+    private fun cdMenu() {
+        val has = cdPath.isNotEmpty() && File(cdPath).exists()
         val fromCd = emu.getOption(NativeMachine.OPT_BOOT_CD) == 1
         val items = arrayListOf("Open a CD image (ISO or CUE)…", "Start from the CD: ${onOff(fromCd)}")
         if (has) items += "Eject"
-        val name = if (has) File(prefs.pc486Cd).name else "empty"
+        val name = if (has) File(cdPath).name else "empty"
         show(dialog().setTitle("CD-ROM drive: $name")
             .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
@@ -3615,13 +3764,13 @@ class MainActivity : Activity() {
                         val f = files.firstOrNull() ?: return@browseFiles
                         if (!Pc486Profile.isCd(f.name.substringAfterLast('.', "").lowercase())) { error("Pick an .ISO or .CUE file"); return@browseFiles }
                         val err = emu.attachCdFile(f.absolutePath)
-                        if (err != null) error(err) else { prefs.pc486Cd = f.absolutePath; toast("${f.name} is in the CD-ROM drive") }
+                        if (err != null) error(err) else { cdPath = f.absolutePath; toast("${f.name} is in the CD-ROM drive") }
                     }
                     1 -> confirm(if (fromCd) "Start from the hard disk again? The computer restarts." else "Start from the CD? The computer restarts.") {
                         emu.setOptionValue(NativeMachine.OPT_BOOT_CD, if (fromCd) 0 else 1)
                         emu.reset()
                     }
-                    else -> { emu.ejectCd(); prefs.pc486Cd = ""; toast("CD ejected") }
+                    else -> { emu.ejectCd(); cdPath = ""; toast("CD ejected") }
                 }
             }
             .setNegativeButton("Cancel", null))
@@ -4107,6 +4256,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun triplexHardDiskMenu() {
+        val has = prefs.triplexHardDisk.isNotEmpty() && File(prefs.triplexHardDisk).exists()
+        val name = if (has) File(prefs.triplexHardDisk).name else "none"
+        val msg = "The Triple X runs Torch's Unix from a hard disc image. Open one (IMG, or IMG.GZ) to put it in; " +
+            "Unix's changes are saved back into it.\n\n" +
+            "To switch off, open a Shell, type su, then /etc/powerdown. Any key switches it on again."
+        val d = dialog().setTitle("Hard disc: $name").setMessage(msg)
+        if (has) d.setPositiveButton("Remove the hard disc") { _, _ ->
+            saveHardDisk(sync = true)
+            prefs.triplexHardDisk = ""
+            emu.removeHardDisk()
+            emu.reset()
+            toast("Hard disc removed")
+        }
+        show(d.setNegativeButton("Close", null))
+    }
+
     private fun plexusHardDiskMenu() {
         val has = prefs.plexusHardDisk.isNotEmpty() && File(prefs.plexusHardDisk).exists()
         val name = if (has) File(prefs.plexusHardDisk).name else "none"
@@ -4122,6 +4288,81 @@ class MainActivity : Activity() {
             toast("Hard disk removed")
         }
         show(d.setNegativeButton("Close", null))
+    }
+
+    private fun c900HardDiskMenu() {
+        val items = arrayListOf("Make a new 20 MB disc with OpenCoherent on it…", "Make a new 20 MB disc (blank)…")
+        val has = prefs.c900HardDisk.isNotEmpty() && File(prefs.c900HardDisk).exists()
+        if (has) items += "Remove the hard disc"
+        val name = if (has) File(prefs.c900HardDisk).name else "none (open an image to use one)"
+        show(dialog().setTitle("Hard disc: $name")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which < 2) newC900HardDisk(which == 0) else {
+                    saveHardDisk(sync = true)
+                    prefs.c900HardDisk = ""
+                    emu.removeHardDisk()
+                    toast("Hard disc removed")
+                }
+            }
+            .setNegativeButton("Cancel", null))
+    }
+
+    /** With OpenCoherent (Michal Pleban's continuation of Commodore's Coherent; BSD licence), or blank for its installation floppies. */
+    private fun newC900HardDisk(coherent: Boolean) {
+        withStorageAccess {
+            try {
+                val img = if (coherent) java.util.zip.GZIPInputStream(bundled("disks/c900-opencoherent.imz").inputStream()).use { it.readBytes() }
+                    else ByteArray(C900Profile.HARD_DISC)
+                saveHardDisk(sync = true)
+                var n = 1
+                while (File(c900Dir(), "C900 hard disc $n.hdd").exists()) n++
+                val f = File(c900Dir(), "C900 hard disc $n.hdd")
+                f.writeBytes(img)
+                prefs.c900HardDisk = f.absolutePath
+                val err = emu.load(img, "hdd", true)
+                if (err != null) throw IllegalStateException(err)
+                toast(if (coherent) "Made ${f.name}: log in as root (there's no password)" else "Made ${f.name}: Coherent's installation floppies set it up")
+            } catch (e: Exception) {
+                error(e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun m20HardDiskMenu() {
+        val items = arrayListOf("Make a new 9 MB disc (empty, ready for CP/M)…")
+        val has = prefs.m20HardDisk.isNotEmpty() && File(prefs.m20HardDisk).exists()
+        if (has) items += "Remove the hard disc"
+        val name = if (has) File(prefs.m20HardDisk).name else "none (open an HDD file to use one)"
+        show(dialog().setTitle("Hard disc: $name")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) newM20HardDisk() else {
+                    saveHardDisk(sync = true)
+                    prefs.m20HardDisk = ""
+                    emu.removeHardDisk()
+                    toast("Hard disc removed")
+                }
+            }
+            .setNegativeButton("Cancel", null))
+    }
+
+    /** 180 cylinders of 6 heads and 33 sectors, as CP/M-8000 finds an empty disc (all E5h); PCOS's own VFORMAT and HDISK set it up for PCOS. */
+    private fun newM20HardDisk() {
+        withStorageAccess {
+            try {
+                val img = ByteArray(M20Profile.HARD_DISC) { 0xE5.toByte() }
+                saveHardDisk(sync = true)
+                var n = 1
+                while (File(m20Dir(), "M20 hard disc $n.hdd").exists()) n++
+                val f = File(m20Dir(), "M20 hard disc $n.hdd")
+                f.writeBytes(img)
+                prefs.m20HardDisk = f.absolutePath
+                val err = emu.load(img, "hdd", true)
+                if (err != null) throw IllegalStateException(err)
+                toast("Made ${f.name}: it's drive C in CP/M-8000")
+            } catch (e: Exception) {
+                error(e.message ?: e.toString())
+            }
+        }
     }
 
     private fun apricotHardDiskMenu() {
@@ -4455,4 +4696,4 @@ private const val MDFS_ROM = "sj-mdfs103.rom"
 private val ELK_ADFS = arrayOf("Acorn ADFS 1.00", "PRES ADFS 1.13", "PRES ADFS 1.15")
 private val ELK_DFS = arrayOf("ACP 1770 DFS 2.10", "ACP Advanced 1770 DFS 2.00")
 
-private val ROM_SIZES = mapOf("atom-nfs.rom" to 4096, "lynx.rom" to 73728, "newbrain.rom" to 185344, "sol20.rom" to 8192, "coco-disk.rom" to 8192, "dragondos.rom" to 8192, "electron-adfs.rom" to 16384, "electron-dfs.rom" to 16384, "electron-plus1.rom" to 4096, "pcw-printer.rom" to 1024, "electron-adfs113.rom" to 16384, "electron-adfs115.rom" to 16384, "electron-dfs200.rom" to 16384, "apple2-disk2.rom" to 256, "apple2-ssc.rom" to 2048, "apple2-video.rom" to 2048, "apple2.rom" to 12288, "apple2e-enh.rom" to 16384, "apple2e-video.rom" to 4096, "apple2e.rom" to 16384, "apple2gs.chr" to 4096, "apple2gs.rom" to 262144, "apple2plus.rom" to 12288, "apricot-bios.rom" to 16384, "archimedes-cmos.bin" to 256, "ataribas.rom" to 8192, "atarixl.rom" to 16384, "atom-basic.rom" to 4096, "atom-dos.rom" to 4096, "atom-float.rom" to 4096, "atom-kernel.rom" to 4096, "amcom-enet614b.rom" to 16384, "amcom-enet623m.rom" to 16384, "amcom-wfs634b.rom" to 16384, "bbc-adfs130.rom" to 16384, "bbc-dnfs.rom" to 16384, "bbcmaster-anfs425.rom" to 16384, "bbc-basic2.rom" to 16384, "bbc-dfs226.rom" to 16384, "bbc-os12.rom" to 16384, "bbc-teletext.rom" to 46080, "bbc-tube6502.rom" to 2048, "bbcbplus-mos200.rom" to 16384, "bbcmc-mos510.rom" to 65536, "bbc-pandora200.rom" to 32768, "bbcabc-mos200.rom" to 16384, "bbc-tubez80.rom" to 4096, "bbctorch-cccp102.rom" to 8192, "bbctorch-mcp121abl.rom" to 16384, "bbctorch-mcp121abw.rom" to 16384, "bbctorch-mcp122abm.rom" to 16384, "bbc-znos101.rom" to 8192, "bbc-m512bios.rom" to 16384, "bbc-ats30.rom" to 16384, "bbc-dfs8271.rom" to 16384, "bbc-tube65c102.rom" to 4096, "bbc-armeval101.rom" to 16384, "bbcmaster-mos320.cmos" to 64, "bbcmaster-mos320.rom" to 131072, "c128-basic.rom" to 32768, "c128-chargen.rom" to 8192, "c128-kernal.rom" to 16384, "c64-1541.rom" to 16384, "c64-basic.rom" to 8192, "c64-chargen.rom" to 4096, "c64-kernal.rom" to 8192, "cga-font.rom" to 2048, "coco2.rom" to 16384, "cpc-amsdos.rom" to 16384, "cpc-rs232.rom" to 8192, "cpc464.rom" to 32768, "cpc6128.rom" to 32768, "dragon32.rom" to 16384, "dragon64.rom" to 32768, "electron-os100.rom" to 16384, "emutos-192uk.img" to 196608, "kick13.rom" to 262144, "kick204.rom" to 524288, "kick31.rom" to 524288, "lisa.rom" to 16640, "mac-system3.img" to 819200, "mac-system608.img" to 819200, "macplus.rom" to 131072, "max80-boot.rom" to 512, "rm380z.rom" to 7680, "rm480z.rom" to 40960, "rm480z-mq2.rom" to 8192, "nimbus.rom" to 65536, "nimbus-hexec.rom" to 4096, "nimbus-eeprom.bin" to 32, "osborne1.rom" to 6144, "osbexec.rom" to 8192, "kayproii.rom" to 6144, "msx-disk.rom" to 16384, "msx-rs232.rom" to 16384, "msx1-bios.rom" to 32768, "msx2-bios.rom" to 32768, "msx2-sub.rom" to 16384, "oric-atmos.rom" to 16384, "oric-microdisc.rom" to 8192, "oric1.rom" to 16384, "pc-freedos.img" to 368640, "seabios.bin" to 131072, "vgabios-stdvga.bin" to 39424, "pcxt.rom" to 65536, "pc1512.rom" to 24576, "pc1640.rom" to 49152, "pet.rom" to 79872, "plexus-u15.rom" to 32768, "plexus-u17.rom" to 32768, "plus4-3plus1-hi.rom" to 16384, "plus4-3plus1-lo.rom" to 16384, "plus4-basic.rom" to 16384, "plus4-kernal.rom" to 16384, "ql-ipc.rom" to 2048, "ql-js.rom" to 49152, "ql-minerva.rom" to 49152, "ql-tk2.rom" to 16384, "rainbow.rom" to 37376, "riscos311.rom" to 2097152, "spectrum-if1.rom" to 8192, "spectrum-pentagon.rom" to 32768, "spectrum-plus2.rom" to 32768, "spectrum-plus3.rom" to 65536, "spectrum-trdos.rom" to 16384, "spectrum128-0.rom" to 16384, "spectrum128-1.rom" to 16384, "spectrum48.rom" to 16384, "tandy1000.rom" to 65536, "ti99-rs232.rom" to 4096, "ti99.rom" to 81920, "tos100uk.img" to 196608, "tos102uk.img" to 196608, "tos104uk.img" to 196608, "trs80-model1.rom" to 12288, "trs80-model3.rom" to 14336, "vic20-basic.rom" to 8192, "vic20-chargen.rom" to 4096, "vic20-kernal-ntsc.rom" to 8192, "vic20-kernal.rom" to 8192, "victor9k-bios.rom" to 8192, "victor9k-gcr.rom" to 2048, "victor9k-kb.rom" to 1024, "victor9k-scp.rom" to 1024, "zx81.rom" to 8192)
+private val ROM_SIZES = mapOf("acornsys-dos3.rom" to 4096, "acornsys-dos5.rom" to 4096, "acornsys-char80.rom" to 2048, "acornsys-basic.rom" to 4096, "acornsys-float.rom" to 4096, "atom-nfs.rom" to 4096, "lynx.rom" to 73728, "newbrain.rom" to 185344, "sol20.rom" to 8192, "sorcerer.rom" to 30720, "triplex.rom" to 16388, "m20.rom" to 16384, "c900.rom" to 32768, "coco-disk.rom" to 8192, "dragondos.rom" to 8192, "electron-adfs.rom" to 16384, "electron-dfs.rom" to 16384, "electron-plus1.rom" to 4096, "pcw-printer.rom" to 1024, "electron-adfs113.rom" to 16384, "electron-adfs115.rom" to 16384, "electron-dfs200.rom" to 16384, "apple2-disk2.rom" to 256, "apple2-ssc.rom" to 2048, "apple2-video.rom" to 2048, "apple2.rom" to 12288, "apple2e-enh.rom" to 16384, "apple2e-video.rom" to 4096, "apple2e.rom" to 16384, "apple2gs.chr" to 4096, "apple2gs.rom" to 262144, "apple2plus.rom" to 12288, "apricot-bios.rom" to 16384, "archimedes-cmos.bin" to 256, "ataribas.rom" to 8192, "atarixl.rom" to 16384, "atom-basic.rom" to 4096, "atom-dos.rom" to 4096, "atom-float.rom" to 4096, "atom-kernel.rom" to 4096, "amcom-enet614b.rom" to 16384, "amcom-enet623m.rom" to 16384, "amcom-wfs634b.rom" to 16384, "bbc-adfs130.rom" to 16384, "bbc-dnfs.rom" to 16384, "bbcmaster-anfs425.rom" to 16384, "bbc-basic2.rom" to 16384, "bbc-dfs226.rom" to 16384, "bbc-os12.rom" to 16384, "bbc-teletext.rom" to 46080, "bbc-tube6502.rom" to 2048, "bbcbplus-mos200.rom" to 16384, "bbcmc-mos510.rom" to 65536, "bbc-pandora200.rom" to 32768, "bbcabc-mos200.rom" to 16384, "bbc-tubez80.rom" to 4096, "bbctorch-cccp102.rom" to 8192, "bbctorch-mcp121abl.rom" to 16384, "bbctorch-mcp121abw.rom" to 16384, "bbctorch-mcp122abm.rom" to 16384, "bbc-znos101.rom" to 8192, "bbc-m512bios.rom" to 16384, "bbc-ats30.rom" to 16384, "bbc-dfs8271.rom" to 16384, "bbc-tube65c102.rom" to 4096, "bbc-armeval101.rom" to 16384, "bbcmaster-mos320.cmos" to 64, "bbcmaster-mos320.rom" to 131072, "c128-basic.rom" to 32768, "c128-chargen.rom" to 8192, "c128-kernal.rom" to 16384, "c64-1541.rom" to 16384, "c64-basic.rom" to 8192, "c64-chargen.rom" to 4096, "c64-kernal.rom" to 8192, "cga-font.rom" to 2048, "coco2.rom" to 16384, "cpc-amsdos.rom" to 16384, "cpc-rs232.rom" to 8192, "cpc464.rom" to 32768, "cpc6128.rom" to 32768, "dragon32.rom" to 16384, "dragon64.rom" to 32768, "electron-os100.rom" to 16384, "emutos-192uk.img" to 196608, "kick13.rom" to 262144, "kick204.rom" to 524288, "kick31.rom" to 524288, "lisa.rom" to 16640, "mac-system3.img" to 819200, "mac-system608.img" to 819200, "macplus.rom" to 131072, "max80-boot.rom" to 512, "rm380z.rom" to 7680, "rm480z.rom" to 40960, "rm480z-mq2.rom" to 8192, "nimbus.rom" to 65536, "nimbus-hexec.rom" to 4096, "nimbus-eeprom.bin" to 32, "osborne1.rom" to 6144, "osbexec.rom" to 8192, "kayproii.rom" to 6144, "msx-disk.rom" to 16384, "msx-rs232.rom" to 16384, "msx1-bios.rom" to 32768, "msx2-bios.rom" to 32768, "msx2-sub.rom" to 16384, "oric-atmos.rom" to 16384, "oric-microdisc.rom" to 8192, "oric1.rom" to 16384, "pc-freedos.img" to 368640, "seabios.bin" to 131072, "vgabios-stdvga.bin" to 39424, "vgabios-cirrus.bin" to 39424, "pcxt.rom" to 65536, "pc1512.rom" to 24576, "pc1640.rom" to 49152, "pet.rom" to 79872, "plexus-u15.rom" to 32768, "plexus-u17.rom" to 32768, "plus4-3plus1-hi.rom" to 16384, "plus4-3plus1-lo.rom" to 16384, "plus4-basic.rom" to 16384, "plus4-kernal.rom" to 16384, "ql-ipc.rom" to 2048, "ql-js.rom" to 49152, "ql-minerva.rom" to 49152, "ql-tk2.rom" to 16384, "rainbow.rom" to 37376, "riscos311.rom" to 2097152, "spectrum-if1.rom" to 8192, "spectrum-pentagon.rom" to 32768, "spectrum-plus2.rom" to 32768, "spectrum-plus3.rom" to 65536, "spectrum-trdos.rom" to 16384, "spectrum128-0.rom" to 16384, "spectrum128-1.rom" to 16384, "spectrum48.rom" to 16384, "tandy1000.rom" to 65536, "ti99-rs232.rom" to 4096, "ti99.rom" to 81920, "tos100uk.img" to 196608, "tos102uk.img" to 196608, "tos104uk.img" to 196608, "trs80-model1.rom" to 12288, "trs80-model3.rom" to 14336, "vic20-basic.rom" to 8192, "vic20-chargen.rom" to 4096, "vic20-kernal-ntsc.rom" to 8192, "vic20-kernal.rom" to 8192, "victor9k-bios.rom" to 8192, "victor9k-gcr.rom" to 2048, "victor9k-kb.rom" to 1024, "victor9k-scp.rom" to 1024, "zx81.rom" to 8192)

@@ -4,6 +4,7 @@
 #include "core/hosttime.h"
 #include "pc486.h"
 #include "../../core/i387.h"
+#include <zlib.h>
 
 void CpuX86::serialize(StateIO& s) {
     s.arr(r); s.v(eip); s.v(eflags);
@@ -18,6 +19,7 @@ void CpuX86::serialize(StateIO& s) {
         if (!fpu) fpu = new I387(this);
         fpu->serialize(s);
     }
+    if (model >= M586) serialize586(s);
     if (!s.saving) { setCpl(cpl); excDepth = -1; flushTlb(); }
 }
 
@@ -66,6 +68,11 @@ void IdeChannel::serialize(StateIO& s) {
     }
 }
 
+void Sb16::serializeMore(StateIO& s) {
+    s.v(kind); s.v(tcRate); s.v(byTc); s.v(needRef); s.v(adLevel); s.v(adStep); s.v(adByte); s.v(adLeft);
+    s.deque(mpuQ); s.v(mpuUart); s.arr(asp);
+}
+
 static void kbcState(StateIO& s, Kbc8042& k) {
     s.v(k.cmdByte); s.v(k.outPort); s.v(k.outBuf); s.v(k.obf); s.v(k.auxObf); s.v(k.sysFlag); s.v(k.lastWasCmd);
     s.v(k.pending); s.deque(k.ctrlQ); s.deque(k.kbdQ); s.deque(k.auxQ); s.v(k.delayUs);
@@ -89,15 +96,63 @@ static void dmaState(StateIO& s, Dma8237& d) {
     s.arr(d.mask); s.arr(d.status); s.arr(d.request); s.arr(d.flip); s.arr(d.cmd); s.arr(d.pageExtra); s.v(d.temp);
 }
 
-std::vector<uint8_t> Pc486::saveState() {
-    std::vector<uint8_t> out;
-    out.reserve(4u << 20);
-    StateIO s(out);
-    uint32_t magic = 0x36383442;   // "B486"
-    uint32_t version = 2;
-    s.v(magic); s.v(version);
-    s.v(ramSize);
-    s.sparse(ram.data(), ram.size());
+// Memory, compressed as it goes: a run of (count of pages, 1 if they hold something) and
+// those pages' bytes. 256 MB of mostly nothing comes to very little.
+static void packRam(std::vector<uint8_t>& out, const uint8_t* ram, uint32_t size) {
+    z_stream z{};
+    deflateInit(&z, 1);
+    std::vector<uint8_t> buf(1u << 18);
+    auto put = [&](const void* p, size_t n, int flush) {
+        z.next_in = static_cast<Bytef*>(const_cast<void*>(p)); z.avail_in = uInt(n);
+        do {
+            z.next_out = buf.data(); z.avail_out = uInt(buf.size());
+            deflate(&z, flush);
+            out.insert(out.end(), buf.data(), buf.data() + (buf.size() - z.avail_out));
+        } while (z.avail_out == 0);
+    };
+    auto empty = [&](uint32_t page) { const uint8_t* p = ram + (size_t(page) << 12); return !p[0] && !memcmp(p, p + 1, 4095); };
+    const uint32_t pages = size >> 12;
+    for (uint32_t i = 0; i < pages;) {
+        uint32_t n = 1, run[2];
+        const bool e = empty(i);
+        while (i + n < pages && empty(i + n) == e) n++;
+        run[0] = n; run[1] = !e;
+        put(run, sizeof run, Z_NO_FLUSH);
+        if (!e) put(ram + (size_t(i) << 12), size_t(n) << 12, Z_NO_FLUSH);
+        i += n;
+    }
+    put(nullptr, 0, Z_FINISH);
+    deflateEnd(&z);
+}
+
+// Into memory that's already clear.
+static bool unpackRam(const uint8_t* in, size_t len, uint8_t* ram, uint32_t size) {
+    z_stream z{};
+    if (inflateInit(&z) != Z_OK) return false;
+    z.next_in = const_cast<Bytef*>(in); z.avail_in = uInt(len);
+    auto get = [&](void* p, size_t n) {
+        z.next_out = static_cast<Bytef*>(p); z.avail_out = uInt(n);
+        while (z.avail_out) { int r = inflate(&z, Z_NO_FLUSH); if (r != Z_OK) break; }
+        return z.avail_out == 0;
+    };
+    const uint32_t pages = size >> 12;
+    bool ok = true;
+    for (uint32_t i = 0; ok && i < pages;) {
+        uint32_t run[2];
+        ok = get(run, sizeof run) && run[0] && run[0] <= pages - i;
+        if (ok && run[1]) ok = get(ram + (size_t(i) << 12), size_t(run[0]) << 12);
+        if (ok) i += run[0];
+    }
+    inflateEnd(&z);
+    return ok;
+}
+
+static constexpr uint32_t MAGIC_486 = 0x36383442, MAGIC_P5 = 0x36383542;     // "B486", "B586"
+static constexpr uint32_t VERSION_486 = 3, VERSION_P5 = 1;
+
+// Everything after the memory, both ways.
+void Pc486::serialize(StateIO& s, uint32_t version) {
+    const bool p5 = board == BOARD_P5;
     cpu.serialize(s);
     for (auto& p : pic) s.v(p);
     s.v(pit); s.v(rtc);
@@ -109,45 +164,78 @@ std::vector<uint8_t> Pc486::saveState() {
     sb.serialize(s);
     nic.serialize(s);
     std::vector<uint8_t> uart;
-    com1.save(uart);
+    if (s.saving) com1.save(uart);
     s.bytes(uart);
+    if (!s.saving && uart.size() >= size_t(Uart16450::STATE_SIZE)) com1.load(uart.data());
     s.v(com1Irq); s.v(port61); s.v(port92); s.v(postCode); s.v(cfgKey); s.v(cfgPos); s.v(bootCdFirst);
-    for (auto& f : pci) s.raw(f.cfg, 256);
-    s.v(pciAddr); s.v(cpuHz); s.v(now); s.v(pitDone);
+    pci.serialize(s, p5);
+    s.v(cpuHz); s.v(now); s.v(pitDone);
+    if (p5 || version >= 3) {
+        s.v(fdc.rate); s.v(pitBase); s.v(pitFrac); s.arr(joyUntil);
+        sb.serializeMore(s);
+    } else {
+        // The 8254's clock used to be worked out from the cycles since power-on.
+        pitBase = uint64_t(double(now) * (Pit8254::HZ / double(cpuHz))); pitFrac = 0;
+    }
+    pitAt = now;
+    if (p5) {
+        s.arr(ideEvent); s.v(isaLines); s.v(pciLines);
+        for (auto& c : ide) for (auto& d : c.dev) { s.v(d.dma); s.v(d.mwdma); s.v(d.atapiDma); }
+    }
+}
+
+std::vector<uint8_t> Pc486::saveState() {
+    std::vector<uint8_t> out;
+    out.reserve(4u << 20);
+    StateIO s(out);
+    const bool p5 = board == BOARD_P5;
+    uint32_t magic = p5 ? MAGIC_P5 : MAGIC_486, version = p5 ? VERSION_P5 : VERSION_486;
+    pitRebase();
+    s.v(magic); s.v(version); s.v(ramSize);
+    if (p5) {
+        uint8_t card = voodoo ? 1 : 0;
+        s.v(card);
+        uint32_t len = 0;
+        const size_t at = out.size();
+        s.v(len);
+        packRam(out, ram.p, ramSize);
+        len = uint32_t(out.size() - at - 4);
+        memcpy(&out[at], &len, 4);
+    } else s.sparse(ram.p, ramSize);
+    serialize(s, version);
     return out;
 }
 
 bool Pc486::loadState(const uint8_t* data, size_t len) {
     StateIO s(data, len);
-    uint32_t magic = 0, version = 0;
+    const bool p5 = board == BOARD_P5;
+    uint32_t magic = 0, version = 0, size = 0;
     s.v(magic); s.v(version);
-    if (magic != 0x36383442 || version != 2) return false;
-    uint32_t size = 0;
+    if (p5 ? magic != MAGIC_P5 || version != VERSION_P5 : magic != MAGIC_486 || version < 2 || version > VERSION_486) return false;
     s.v(size);
-    if (!s.ok || size < (4u << 20) || size > (256u << 20)) return false;
-    if (size != ramSize) { ramSize = size; ram.assign(ramSize, 0); setupMaps(); }
-    s.sparse(ram.data(), ram.size());
-    cpu.serialize(s);
-    for (auto& p : pic) s.v(p);
-    s.v(pit); s.v(rtc);
-    dmaState(s, dma);
-    kbcState(s, kbc);
-    vga.serialize(s);
-    for (auto& c : ide) c.serialize(s);
-    fdcState(s, fdc);
-    sb.serialize(s);
-    nic.serialize(s);
-    std::vector<uint8_t> uart;
-    s.bytes(uart);
-    if (uart.size() >= size_t(Uart16450::STATE_SIZE)) com1.load(uart.data());
-    s.v(com1Irq); s.v(port61); s.v(port92); s.v(postCode); s.v(cfgKey); s.v(cfgPos); s.v(bootCdFirst);
-    for (auto& f : pci) s.raw(f.cfg, 256);
-    s.v(pciAddr); s.v(cpuHz); s.v(now); s.v(pitDone);
-    if (!s.ok) { hardReset(); return false; }
-    com1.setup(&serial, double(cpuHz));
+    if (!s.ok || size < (4u << 20) || size > (256u << 20) || (size & 0xFFFFF)) return false;
+    const bool wanted = voodooOn;
+    if (p5) { uint8_t card = 0; s.v(card); voodooOn = card != 0; }
+    ramSize = size;
+    hardReset();                         // memory's clear, and nothing's left over from before
+    voodooOn = wanted;                   // (the setting comes back at the next power-on)
+    if (ramSize != size) return false;
+    memset(ram.p + 0xE0000, 0, 0x20000);     // the reset copied the BIOS there, and blank pages aren't in the state
+    if (p5) {
+        uint32_t n = 0;
+        s.v(n);
+        s.ok = s.ok && n <= s.len - s.pos && unpackRam(s.in + s.pos, n, ram.p, ramSize);
+        s.pos += n;
+    } else s.sparse(ram.p, ramSize);
+    if (s.ok) serialize(s, version);
+    if (!s.ok || cpuHz < 1000000) { cpuHz = std::max<int64_t>(cpuHz, 66000000); hardReset(); return false; }
+    if (!p5) isaLines = uint16_t(pic[0].lines | (pic[1].lines << 8)) & ~4u;
+    setClock(cpuHz);
+    pendingReset = RESET_NONE;
     setupMaps();
     updateBankMap();
     syncA20();
+    ramWritten(0, ramSize);
     // The clock carries on from the host's time.
     time_t t = time(nullptr);
     rtc.seconds = int64_t(t) + hostUtcOffset(t);

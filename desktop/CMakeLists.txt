@@ -149,10 +149,10 @@ set(FONT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/DejaVuSans.ttf ${CMAK
 list(APPEND LICENCE_FILES ${ROOT}/LICENSE)
 
 if(RETROBEEB)
-    # the BBC's, Electron's and Atom's ROMs (and its network and second processor ROMs) only,
+    # the BBC's, Electron's, Atom's and Systems' ROMs (and its network and second processor ROMs) only,
     # without the other computers' free ROMs' notices or template disks
-    list(FILTER ROM_FILES INCLUDE REGEX "/(bbc[^/]*|amcom-[^/]*|electron-[^/]*|atom-[^/]*)$")
-    list(FILTER LICENCE_FILES EXCLUDE REGEX "/(emutos\\.txt|minerva-[^/]*|open-roms-[^/]*|seabios[^/]*)$")
+    list(FILTER ROM_FILES INCLUDE REGEX "/(bbc[^/]*|amcom-[^/]*|electron-[^/]*|atom-[^/]*|acornsys-[^/]*)$")
+    list(FILTER LICENCE_FILES EXCLUDE REGEX "/(emutos\\.txt|minerva-[^/]*|open-roms-[^/]*|seabios[^/]*|opencoherent\\.txt)$")
     set(DISK_FILES)
     # the discs that come with RetroBeeb, put in its games folder on first run
     file(GLOB INCLUDED_DISCS ${ROOT}/app/src/retrobeeb/assets/discs/*)

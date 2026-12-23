@@ -118,7 +118,7 @@ struct AcornScsi {
 
     void loadBlock() {
         if (block >= sectors()) { finish(false, 0x21); return; }
-        memcpy(buf, (lv ? lv->disc.data : disc->data) + uint64_t(block) * 256, 256);
+        if (!(lv ? lv->disc : *disc).read(uint64_t(block) * 256, buf, 256)) memset(buf, 0, 256);
         bufPos = 0; bufLen = 256;
         phase = DATAIN;
     }
@@ -145,7 +145,7 @@ struct AcornScsi {
             return;
         }
         case 0x04:                                                    // FORMAT UNIT: clear the disc
-            if (disc->writable) { memset(disc->data, 0, size_t(disc->size)); disc->dirty = dirty = true; }
+            if (disc->writable) { disc->clear(); dirty = true; }
             finish(true); return;
         case 0x08:                                                    // READ (6)
             block = lba; blocks = cmd[4] ? cmd[4] : 256;
@@ -264,7 +264,7 @@ struct AcornScsi {
         }
         if (cmd[0] == 0x0A || cmd[0] == 0x2A) {
             if (disc->writable) {
-                memcpy(disc->data + uint64_t(block) * 256, buf, 256);
+                disc->write(uint64_t(block) * 256, buf, 256);
                 disc->dirty = dirty = true;
             }
             if (blocks > 1) { blocks--; block++; bufPos = 0; bufLen = 256; return; }

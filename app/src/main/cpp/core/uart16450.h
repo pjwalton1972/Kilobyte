@@ -43,6 +43,7 @@ public:
                 if (dlab) { dll = v; return; }
                 if (mcr & 0x10) { rbr = v; lsr |= 1; thrPending = true; return; }   // loopback
                 thr = v; txFull = true; lsr &= uint8_t(~0x60);
+                thrPending = false;                  // the write answers the interrupt; the next one is a new edge
                 break;
             case 1:
                 if (dlab) { dlm = v; return; }

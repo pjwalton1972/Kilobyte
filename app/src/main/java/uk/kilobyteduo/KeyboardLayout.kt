@@ -226,6 +226,16 @@ object Themes {
         brandAccentColor = 0xFF3A3834.toInt(),
         leds = listOf("Num", "Caps", "Scroll"),
     )
+    // The Pentium PC's keyboard, of the Windows 95 years: beige all over.
+    val PC_AT104 = KeyTheme(
+        case = 0xFFDDD8C8.toInt(), key = 0xFFF3F0E6.toInt(), label = 0xFF232220.toInt(),
+        special = 0xFFCBC5B4.toInt(), specialLabel = 0xFF1C1B19.toInt(),
+        function = 0xFFCBC5B4.toInt(), functionLabel = 0xFF1C1B19.toInt(),
+        keyword = 0xFF5A5852.toInt(), symbol = 0xFF5A5852.toInt(),
+        brand = "Pentium ", brandColor = 0xFF1F4FA0.toInt(), brandAccent = "104-key Keyboard",
+        brandAccentColor = 0xFF3A3834.toInt(),
+        leds = listOf("Num", "Caps", "Scroll"),
+    )
     // MSX (Philips VG-8020 style): black case, grey keys, darker grey function keys.
     val MSX = KeyTheme(
         case = 0xFF1A1A1E.toInt(), key = 0xFFBDBDC2.toInt(), label = 0xFF16161A.toInt(),
@@ -432,6 +442,42 @@ object Themes {
         brand = "Sol", brandColor = 0xFFF2F2F2.toInt(), brandAccent = "-20",
         brandAccentColor = 0xFFF2B36A.toInt(),
     )
+    // Exidy Sorcerer: cream case, brown keys with white legends.
+    val SORCERER = KeyTheme(
+        case = 0xFFD9CDB4.toInt(), key = 0xFF4A3B32.toInt(), label = 0xFFF6F1E6.toInt(),
+        special = 0xFF2B2320.toInt(), specialLabel = 0xFFF6F1E6.toInt(),
+        function = 0xFFB4532A.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFFD9C7A8.toInt(), symbol = 0xFFD9C7A8.toInt(),
+        brand = "exidy", brandColor = 0xFF3A2E28.toInt(), brandAccent = " SORCERER",
+        brandAccentColor = 0xFFB4532A.toInt(),
+    )
+    // Commodore 900: beige case, pale keys and grey ones around them.
+    val C900 = KeyTheme(
+        case = 0xFFCFC8B6.toInt(), key = 0xFFF0EDE2.toInt(), label = 0xFF2A2A2C.toInt(),
+        special = 0xFFB3AEA0.toInt(), specialLabel = 0xFF222224.toInt(),
+        function = 0xFF8E8A80.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF55534E.toInt(), symbol = 0xFF55534E.toInt(),
+        brand = "Commodore", brandColor = 0xFF2A2A2C.toInt(), brandAccent = " 900",
+        brandAccentColor = 0xFF55534E.toInt(),
+    )
+    // Olivetti M20: pale case and keys, with COMMAND in yellow.
+    val M20 = KeyTheme(
+        case = 0xFFD9D4C6.toInt(), key = 0xFFF1EEE4.toInt(), label = 0xFF26282B.toInt(),
+        special = 0xFFA9ACAB.toInt(), specialLabel = 0xFF1D1F22.toInt(),
+        function = 0xFFE3B93A.toInt(), functionLabel = 0xFF26282B.toInt(),
+        keyword = 0xFF5C5E60.toInt(), symbol = 0xFF5C5E60.toInt(),
+        brand = "olivetti", brandColor = 0xFF26282B.toInt(), brandAccent = " M20",
+        brandAccentColor = 0xFF5C5E60.toInt(),
+    )
+    // Torch Triple X: dark grey case, pale keys and Torch's red.
+    val TRIPLEX = KeyTheme(
+        case = 0xFF3A3B3F.toInt(), key = 0xFFE4E1D8.toInt(), label = 0xFF1E1E20.toInt(),
+        special = 0xFF9A9A98.toInt(), specialLabel = 0xFF1A1A1C.toInt(),
+        function = 0xFFB3261E.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFF55544F.toInt(), symbol = 0xFF55544F.toInt(),
+        brand = "TORCH", brandColor = 0xFFF2F0EA.toInt(), brandAccent = " Triple X",
+        brandAccentColor = 0xFFE0443A.toInt(),
+    )
     // Grundy NewBrain: charcoal case, black keys with cream legends.
     val GRUNDY_NEWBRAIN = KeyTheme(
         case = 0xFF1E1E20.toInt(), key = 0xFF101012.toInt(), label = 0xFFEAE5D8.toInt(),
@@ -511,6 +557,15 @@ object Themes {
         function = 0xFFB3261E.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
         keyword = 0xFFE7C35A.toInt(), symbol = 0xFFF4F1EA.toInt(),
         brand = "Acorn ", brandColor = 0xFF1E1D1B.toInt(), brandAccent = "Atom",
+        brandAccentColor = 0xFFB3261E.toInt(),
+    )
+    // Acorn System 3 and 5: the keyboard the Atom's case came from.
+    val ACORN_SYSTEM = KeyTheme(
+        case = 0xFFE3DCC8.toInt(), key = 0xFF1E1D1B.toInt(), label = 0xFFF4F1EA.toInt(),
+        special = 0xFF1E1D1B.toInt(), specialLabel = 0xFFF4F1EA.toInt(),
+        function = 0xFFB3261E.toInt(), functionLabel = 0xFFFFFFFF.toInt(),
+        keyword = 0xFFE7C35A.toInt(), symbol = 0xFFF4F1EA.toInt(),
+        brand = "Acorn ", brandColor = 0xFF1E1D1B.toInt(), brandAccent = "System",
         brandAccentColor = 0xFFB3261E.toInt(),
     )
     // Acorn Electron: cream case, dark grey keys, red BREAK.
@@ -1247,6 +1302,7 @@ object PcLayout {
     const val LSHIFT = 0x2A
     const val RSHIFT = 0x36
     const val ALT = 0x38
+    const val WIN = 0x15B
     const val SPACE = 0x39
     const val CAPS = 0x3A
     const val UP = 0x148
@@ -1383,6 +1439,13 @@ object PcLayout {
 
     val at101 = KeyboardLayout("486 PC", at101Rows(), theme = Themes.PC_AT101)
     val at101Compact = KeyboardLayout("486 PC", at101CompactRows(), theme = Themes.PC_AT101)
+
+    /** The Pentium's: the same with Windows and menu keys beside the space bar. */
+    private fun with104(rows: List<List<KeyDef>>, bottom: List<KeyDef>) = rows.dropLast(1) + listOf(bottom + rows.last().dropWhile { it.code != LEFT }.let { listOf(KeyDef.gap(0.3f)) + it })
+    val at104 = KeyboardLayout("Pentium PC", with104(at101Rows(), listOf(s("Ctrl", CTRL, 1.5f, true), s("Win", WIN, 1.25f), s("Alt", ALT, 1.25f, true),
+        KeyDef("", SPACE, weight = 5.75f), s("Alt", 0x138, 1.25f, true), s("Win", 0x15C, 1.25f), s("Menu", 0x15D, 1.25f), s("Ctrl", 0x11D, 1.5f, true))), theme = Themes.PC_AT104)
+    val at104Compact = KeyboardLayout("Pentium PC", at101CompactRows().dropLast(1) + listOf(listOf(s("Ctrl", CTRL, 1.4f, true), s("Win", WIN, 1.1f), s("Alt", ALT, 1.2f, true),
+        KeyDef("", SPACE, weight = 6.1f), s("Alt", 0x138, 1.2f, true), s("←", LEFT), s("↑", UP), s("↓", DOWN), s("→", RIGHT))), theme = Themes.PC_AT104)
 
     val xt = KeyboardLayout("IBM PC/XT", xtRows(), theme = Themes.IBM_XT)
     val xtCompact = KeyboardLayout("IBM PC/XT", compactRows(false), theme = Themes.IBM_XT)
@@ -1942,6 +2005,49 @@ object AtomLayout {
     )
 }
 
+/**
+ * Acorn System keyboard: it sends ASCII, so a key's code is its character on its own, the cursor
+ * and COPY keys are CTRL codes plus 0xC0, and SHIFT and the rest are above them.
+ */
+object AcornSystemLayout {
+    const val RETURN = 0x0D
+    const val SPACE = 0x20
+    const val ESC = 0x1B
+    const val TAB = 0x09
+    const val DELETE = 0x7F
+    const val BREAK = 0x80
+    const val SHIFT = 0xE0
+    const val CTRL = 0xE1
+    const val CAPS = 0xE2
+    const val REPT = 0xE3
+    const val COPY = 0xC0 + 0x11
+    const val LEFT = 0xC0 + 0x01
+    const val RIGHT = 0xC0 + 0x13
+    const val UP = 0xC0 + 0x17
+    const val DOWN = 0xC0 + 0x1A
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun n(c: Char, sym: String = "") = KeyDef(c.toString(), c.code, symbol = sym)
+
+    val layout = KeyboardLayout(
+        "Acorn System",
+        listOf(
+            listOf(s("ESC", ESC, 1.2f), n('1', "!"), n('2', "\""), n('3', "#"), n('4', "$"), n('5', "%"), n('6', "&"), n('7', "'"),
+                n('8', "("), n('9', ")"), n('0'), n('-', "="), n(':', "*"), n('^', "~"),
+                KeyDef("BREAK", BREAK, weight = 1.2f, style = KeyDef.FUNCTION)),
+            listOf(s("TAB", TAB, 1.4f), n('Q'), n('W'), n('E'), n('R'), n('T'), n('Y'), n('U'), n('I'), n('O'), n('P'),
+                n('@'), n('\\', "|"), s("DELETE", DELETE, 1.4f)),
+            listOf(s("CTRL", CTRL, 1.7f, true), n('A'), n('S'), n('D'), n('F'), n('G'), n('H'), n('J'), n('K'), n('L'),
+                n(';', "+"), n('['), n(']'), s("RETURN", RETURN, 1.8f)),
+            listOf(s("SHIFT", SHIFT, 2.0f, true), n('Z'), n('X'), n('C'), n('V'), n('B'), n('N'), n('M'), n(',', "<"), n('.', ">"),
+                n('/', "?"), s("SHIFT", SHIFT, 1.6f, true), s("▲", UP), s("COPY", COPY, 1.2f)),
+            listOf(s("CAPS", CAPS, 1.4f), s("RPT", REPT, 1.2f, true), KeyDef("", SPACE, weight = 8f), s("◀", LEFT), s("▼", DOWN), s("▶", RIGHT)),
+        ),
+        theme = Themes.ACORN_SYSTEM,
+    )
+}
+
 /** Commodore 16 / Plus/4: keys send column * 8 + row of the matrix ($FD30 column, $FF08 row). */
 object Plus4Layout {
     const val RETURN = 1
@@ -2312,6 +2418,184 @@ object Sol20Layout {
             listOf(s("UPPER CASE", UPPER, 2.25f), KeyDef("", SPACE, weight = 10.75f), KeyDef.gap(2f)),
         ),
         theme = Themes.SOL20,
+    )
+}
+
+/** Commodore 900: a key's code is the keyboard's own, 1 to 98 (an IBM PC's, with more after 83). */
+object C900Layout {
+    const val ESC = 1
+    const val BACKSPACE = 14
+    const val TAB = 15
+    const val RETURN = 28
+    const val CTRL = 29
+    const val LSHIFT = 42
+    const val RSHIFT = 54
+    const val ALT = 56
+    const val SPACE = 57
+    const val CAPS = 58
+    const val F1 = 59
+    const val HELP = 84
+    const val DEL = 85
+    const val F12 = 86
+    const val ENTER = 94
+    const val UP = 95
+    const val LEFT = 96
+    const val RIGHT = 97
+    const val DOWN = 98
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun f(label: String, code: Int, w: Float = 1f) = KeyDef(label, code, weight = w, style = KeyDef.FUNCTION)
+    private fun n(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+    private fun letters(text: String, first: Int) = text.mapIndexed { i, c -> n(c.toString(), first + i) }
+
+    val layout = KeyboardLayout(
+        "Commodore 900",
+        listOf(
+            (0 until 10).map { f("F${it + 1}", F1 + it, 1.35f) } + listOf(f("HELP", HELP, 1.5f), KeyDef.gap(0.5f), s("↑", UP), s("↓", DOWN), s("←", LEFT), s("→", RIGHT)),
+            listOf(s("ESC", ESC), n("1", 2, "!"), n("2", 3, "@"), n("3", 4, "#"), n("4", 5, "$"), n("5", 6, "%"), n("6", 7, "^"), n("7", 8, "&"),
+                n("8", 9, "*"), n("9", 10, "("), n("0", 11, ")"), n("-", 12, "_"), n("=", 13, "+"), s("BACK SPACE", BACKSPACE, 2f), KeyDef.gap(0.5f),
+                s("7", 71), s("8", 72), s("9", 73), s("-", 74)),
+            listOf(s("TAB", TAB, 1.5f)) + letters("QWERTYUIOP", 16) + listOf(n("[", 26, "{"), n("]", 27, "}"), n("\\", 43, "|"), s("DEL", DEL),
+                s("4", 75), s("5", 76), s("6", 77), s("+", 78)),
+            listOf(s("CTRL", CTRL, 1.75f, true)) + letters("ASDFGHJKL", 30) + listOf(n(";", 39, ":"), n("'", 40, "\""), n("`", 41, "~"),
+                s("RETURN", RETURN, 1.25f), KeyDef.gap(0.5f), s("1", 79), s("2", 80), s("3", 81), s("*", 55)),
+            listOf(s("SHIFT", LSHIFT, 2.25f, true)) + letters("ZXCVBNM", 44) + listOf(n(",", 51, "<"), n(".", 52, ">"), n("/", 53, "?"),
+                s("SHIFT", RSHIFT, 2.75f, true), KeyDef.gap(0.5f), s("0", 82), s(".", 89), s("ENTER", ENTER), s("/", 90)),
+            listOf(s("CAPS", CAPS, 1.5f), s("ALT", ALT, 1.5f, true), KeyDef("", SPACE, weight = 9f), KeyDef.gap(7.5f)),
+        ),
+        theme = Themes.C900,
+    )
+}
+
+/** Olivetti M20 (British): a key's code is the M20's own number for it; the keys that shift it are 72 to 74. */
+object M20Layout {
+    const val RESET = 0
+    const val BACKSLASH = 1
+    const val SPACE = 48
+    const val RETURN = 49
+    const val S1 = 50
+    const val S2 = 51
+    const val SHIFT = 72
+    const val CTRL = 73
+    const val COMMAND = 74
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun n(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+    fun letter(c: Char) = 2 + (c - 'A')
+    fun digit(d: Int) = 28 + d
+    fun pad(d: Int) = if (d == 0) 53 else 54 + d
+    private fun letters(text: String) = text.map { n(it.toString(), letter(it)) }
+
+    val layout = KeyboardLayout(
+        "Olivetti M20",
+        listOf(
+            listOf(s("RESET", RESET, 1.25f)) + (1..9).map { n("$it", digit(it), "!\"£\$%&'()"[it - 1].toString()) } +
+                listOf(n("0", digit(0), "_"), n("-", 38, "="), n("^", 39, "~"), s("S2", S2, 1.5f), KeyDef.gap(0.5f),
+                    s("7", pad(7)), s("8", pad(8)), s("9", pad(9)), s("+", 64)),
+            listOf(KeyDef("COMMAND", COMMAND, weight = 1.75f, modifier = true, style = KeyDef.FUNCTION)) + letters("QWERTYUIOP") +
+                listOf(n("@", 40, "`"), n("[", 41, "{"), s("S1", S1), KeyDef.gap(0.5f), s("4", pad(4)), s("5", pad(5)), s("6", pad(6)), s("-", 65)),
+            listOf(s("CTRL", CTRL, 1.25f, true)) + letters("ASDFGHJKL") + listOf(n(";", 42, "+"), n(":", 43, "*"), n("]", 44, "}"),
+                s("⏎", RETURN, 1.5f), KeyDef.gap(0.5f), s("1", pad(1)), s("2", pad(2)), s("3", pad(3)), s("*", 66)),
+            listOf(s("SHIFT", SHIFT, 1.75f, true), n("\\", BACKSLASH, "|")) + letters("ZXCVBNM") + listOf(n(",", 45, "<"), n(".", 46, ">"), n("/", 47, "?"),
+                s("SHIFT", SHIFT, 2f, true), KeyDef.gap(0.5f), s("0", pad(0)), s(".", 52), s("00", 54), s("/", 67)),
+            listOf(KeyDef.gap(3.25f), KeyDef("", SPACE, weight = 8.5f), KeyDef.gap(7.5f)),
+        ),
+        theme = Themes.M20,
+    )
+}
+
+/** Torch Triple X: a key's code is the keyboard's own, 1 to 90 (near enough an IBM PC's). */
+object TriplexLayout {
+    const val ESC = 1
+    const val BACKSPACE = 14
+    const val TAB = 15
+    const val RETURN = 28
+    const val CTRL = 29
+    const val LSHIFT = 42
+    const val RSHIFT = 54
+    const val HELP = 55
+    const val SPACE = 57
+    const val CAPS = 58
+    const val F1 = 59
+    const val DIAMOND = 70
+    const val UP = 87
+    const val DOWN = 88
+    const val LEFT = 89
+    const val RIGHT = 90
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun f(label: String, code: Int, w: Float = 1f) = KeyDef(label, code, weight = w, style = KeyDef.FUNCTION)
+    private fun n(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+    private fun letters(text: String, first: Int) = text.mapIndexed { i, c -> n(c.toString(), first + i) }
+
+    val layout = KeyboardLayout(
+        "Torch Triple X",
+        listOf(
+            (0 until 10).map { f("F${it + 1}", F1 + it, 1.35f) } + listOf(f("HELP", HELP, 1.5f), KeyDef.gap(0.5f), s("↑", UP), s("↓", DOWN), s("←", LEFT), s("→", RIGHT)),
+            listOf(s("ESC", ESC), n("1", 2, "!"), n("2", 3, "@"), n("3", 4, "#"), n("4", 5, "$"), n("5", 6, "%"), n("6", 7, "^"), n("7", 8, "&"),
+                n("8", 9, "*"), n("9", 10, "("), n("0", 11, ")"), n("-", 12, "_"), n("=", 13, "+"), s("BACK SPACE", BACKSPACE, 2f), KeyDef.gap(0.5f),
+                s("7", 71), s("8", 72), s("9", 73), s("-", 74)),
+            listOf(s("TAB", TAB, 1.5f)) + letters("QWERTYUIOP", 16) + listOf(n("[", 26, "{"), n("]", 27, "}"), n("\\", 43, "|"), KeyDef.gap(0.5f), KeyDef.gap(0.5f),
+                s("4", 75), s("5", 76), s("6", 77), s("+", 78)),
+            listOf(s("CTRL", CTRL, 1.75f, true)) + letters("ASDFGHJKL", 30) + listOf(n(";", 39, ":"), n("'", 40, "\""), n("`", 41, "~"),
+                s("RETURN", RETURN, 1.25f), KeyDef.gap(0.5f), s("1", 79), s("2", 80), s("3", 81), s("*", 85)),
+            listOf(s("SHIFT", LSHIFT, 2.25f, true)) + letters("ZXCVBNM", 44) + listOf(n(",", 51, "<"), n(".", 52, ">"), n("/", 53, "?"),
+                s("SHIFT", RSHIFT, 2.75f, true), KeyDef.gap(0.5f), s("0", 83), s(".", 82), s("ENTER", 84), s("/", 86)),
+            listOf(s("CAPS", CAPS, 1.75f), s("◆", DIAMOND, 1.25f, true), KeyDef("", SPACE, weight = 9f), KeyDef.gap(7.5f)),
+        ),
+        theme = Themes.TRIPLEX,
+    )
+}
+
+/** Exidy Sorcerer: a key's code is its row x 8 + its bit, as Sorcerer in machines/sorcerer/sorcerer.h. */
+object SorcererLayout {
+    const val SHIFT = 4
+    const val LOCK = 3
+    const val CTRL = 2
+    const val GRAPHIC = 1
+    const val STOP = 0
+    const val SEL = 12
+    const val TAB = 11
+    const val SPACE = 10
+    const val REPEAT = 9
+    const val CLEAR = 8
+    const val LINEFEED = 90
+    const val RETURN = 89
+    const val RUB = 88
+    const val RESET = 0x80
+    private fun k(row: Int, bit: Int) = row * 8 + bit
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) =
+        KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun n(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+
+    val layout = KeyboardLayout(
+        "Exidy Sorcerer",
+        listOf(
+            listOf(s("ESC (SEL)", SEL, 1.25f), n("1", k(2, 4), "!"), n("2", k(3, 4), "\""), n("3", k(4, 4), "#"), n("4", k(4, 3), "$"),
+                n("5", k(5, 4), "%"), n("6", k(6, 4), "&"), n("7", k(7, 4), "'"), n("8", k(8, 4), "("), n("9", k(8, 3), ")"), n("0", k(9, 4)),
+                n(":", k(10, 4), "*"), n("-", k(11, 4), "="), n("^", k(11, 3), "~"), s("RUB _", RUB, 1.25f), KeyDef.gap(0.5f),
+                s("7", k(13, 4)), s("8", k(13, 3)), s("9", k(14, 4)), s("-", k(12, 3))),
+            listOf(s("TAB (SKIP)", TAB, 1.5f), n("Q", k(2, 3)), n("W", k(3, 3)), n("E", k(4, 2)), n("R", k(4, 1)), n("T", k(5, 3)), n("Y", k(6, 3)),
+                n("U", k(7, 3)), n("I", k(7, 1)), n("O", k(8, 2)), n("P", k(9, 3)), n("[", k(10, 3), "{"), n("]", k(10, 2), "}"),
+                n("\\", k(10, 0), "|"), s("LINE\nFEED", LINEFEED), KeyDef.gap(0.5f),
+                s("4", k(13, 2)), s("5", k(14, 2)), s("6", k(14, 3)), s("÷", k(12, 2))),
+            listOf(s("CTRL", CTRL, 1f, true), s("SHIFT\nLOCK", LOCK), n("A", k(2, 2)), n("S", k(3, 2)), n("D", k(3, 1)), n("F", k(4, 0)),
+                n("G", k(5, 2)), n("H", k(6, 2)), n("J", k(7, 2)), n("K", k(7, 0)), n("L", k(8, 1)), n(";", k(9, 2), "+"), n("@", k(10, 1), "`"),
+                s("RETURN", RETURN, 2.5f), KeyDef.gap(0.5f),
+                s("1", k(13, 1)), s("2", k(14, 1)), s("3", k(15, 4)), s("×", k(12, 1))),
+            listOf(s("SHIFT", SHIFT, 2.25f, true), n("Z", k(2, 1)), n("X", k(2, 0)), n("C", k(3, 0)), n("V", k(5, 1)), n("B", k(5, 0)),
+                n("N", k(6, 1)), n("M", k(6, 0)), n(",", k(8, 0), "<"), n(".", k(9, 1), ">"), n("/", k(9, 0), "?"),
+                s("SHIFT", SHIFT, 1.75f, true), s("REPEAT", REPEAT, 1.5f), KeyDef.gap(0.5f),
+                s("0", k(13, 0)), s(".", k(14, 0)), s("=", k(15, 3)), s("+", k(12, 0))),
+            listOf(s("GRAPHIC", GRAPHIC, 1.75f, true), s("CLEAR", CLEAR, 1.25f), KeyDef("", SPACE, weight = 8.5f),
+                KeyDef("STOP", STOP, weight = 1.5f, style = KeyDef.FUNCTION), KeyDef.gap(0.75f), KeyDef("RESET", RESET, weight = 1.75f, style = KeyDef.FUNCTION),
+                KeyDef.gap(4.5f)),
+        ),
+        theme = Themes.SORCERER,
     )
 }
 

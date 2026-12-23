@@ -12,7 +12,7 @@ SRC=$ROOT/app/src/main/java/uk/kilobyteduo
 STUBS=$ROOT/tools/keyboard-preview/stubs
 K=${KOTLIN_LIB:-$HOME/tools/kotlinc/lib}
 W=$(mktemp -d)
-cp $SRC/KeyboardLayout.kt $SRC/Machines.kt $SRC/Typist.kt $HERE/Export.kt $W/
+cp $SRC/Product.kt $SRC/KeyboardLayout.kt $SRC/Machines.kt $SRC/Typist.kt $HERE/Export.kt $W/
 sed 's/System.loadLibrary("kilobyteduo")/Unit/' $SRC/NativeMachine.kt > $W/NativeMachine.kt
 java -Xmx2g -cp $K/kotlin-compiler.jar:$K/kotlin-stdlib.jar:$K/kotlin-script-runtime.jar:$K/kotlin-reflect.jar:$K/trove4j.jar:$K/kotlinx-coroutines-core-jvm.jar:$K/annotations-13.0.jar \
   org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -nowarn -no-stdlib -cp $K/kotlin-stdlib.jar -d $W/classes \

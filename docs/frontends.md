@@ -36,6 +36,7 @@ own browser (ZIPs, multi-disk sets, auto-start and disk write-back included).
 | Macintosh | `mac` | 1 = Macintosh Plus, 2 = Macintosh 512Ke |
 | MSX | `msx` | 1 = MSX1, 2 = MSX2 |
 | Acorn Atom | `atom` | 1 |
+| Acorn System 3 and 5 | `acornsys` | 3, 5 |
 | Commodore 16 / Plus/4 | `plus4` | 4 = Plus/4, 16 = C16 |
 | Commodore 128 | `c128` | 128 |
 | Victor 9000 | `victor9k` | 1 |
@@ -55,6 +56,12 @@ own browser (ZIPs, multi-disk sets, auto-start and disk write-back included).
 | Grundy NewBrain | `newbrain` | 1 |
 | Altair 8800 and IMSAI 8080 | `altair` | 1 Altair, 2 IMSAI |
 | Processor Technology Sol-20 | `sol20` | 1 SOLOS, 2 DPMON |
+| Torch Triple X | `triplex` | 1 |
+| Commodore 900 | `c900` | 1 graphics, 2 text |
+| 486 PC | `pc486` | 66 = DX2-66, 100 = DX4-100, 33 = DX-33 |
+| Pentium PC | `pentium` | 233 (its speed is a setting) |
+| Olivetti M20 | `m20` | 1 black and white, 2 four colours, 3 eight colours, 4 128K |
+| Exidy Sorcerer | `sorcerer` | 1 BASIC, 2 Word Processor, 3 Development PAC, 4 no ROM PAC |
 | Acorn Archimedes A3000 | `archimedes` | 3000 |
 | Apple IIGS | `apple2gs` | 3 |
 | Apple Lisa | `lisa` | 2 |

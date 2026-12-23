@@ -44,8 +44,8 @@ class Typist private constructor(private val steps: ArrayDeque<Step>) {
         private const val LINE_GAP = 10
 
         /** Computers whose unshifted letter keys type lower case. */
-        private val LOWERCASE = setOf("pc", "atarist", "mac", "amiga", "archimedes", "apple2gs", "lisa", "apricot",
-            "victor9k", "plexus", "rainbow", "ql", "msx", "cpc", "ti99", "max80", "spectrum")
+        private val LOWERCASE = setOf("pc", "pc486", "pentium", "atarist", "mac", "amiga", "archimedes", "apple2gs", "lisa", "apricot",
+            "victor9k", "plexus", "triplex", "m20", "c900", "rainbow", "ql", "msx", "cpc", "ti99", "max80", "spectrum")
 
         /**
          * Plan how to type [text] on [profile]'s keyboard. Characters the keyboard
@@ -92,6 +92,8 @@ class Typist private constructor(private val steps: ArrayDeque<Step>) {
                 keys.firstOrNull { it.label == s }?.let { return@getOrPut press(it) }
                 if (c == '0') keys.firstOrNull { it.label == "Ø" }?.let { return@getOrPut press(it) }
                 keys.firstOrNull { it.symbol == s }?.let { k -> return@getOrPut symShift?.let { press(k, it) } }
+                // the British M20's £ is every other M20's #
+                if (c == '#' && profile.family == "m20") keys.firstOrNull { it.symbol == "£" }?.let { k -> return@getOrPut symShift?.let { press(k, it) } }
                 // A single character on the key front, with the function key.
                 if (fn != null) keys.firstOrNull { it.keyword == s }?.let { return@getOrPut press(it, fn) }
                 null

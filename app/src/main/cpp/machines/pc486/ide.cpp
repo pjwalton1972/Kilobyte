@@ -7,12 +7,7 @@
 #include <algorithm>
 #if defined(_WIN32) || defined(__SWITCH__) || defined(__vita__)
 #define NO_MAPPING 1        // no memory-mapped files on Windows (here) or the consoles
-#endif
-#if defined(__SWITCH__) || defined(__vita__)
-#define _fseeki64 fseeko
-#define _ftelli64 ftello
-#endif
-#ifndef NO_MAPPING
+#else
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -21,73 +16,83 @@
 
 // ---------------------------------------------------------------- DiskImage
 
+static bool seekTo(FILE* f, uint64_t at) {
+#ifdef _WIN32
+    return _fseeki64(f, int64_t(at), SEEK_SET) == 0;
+#else
+    return fseeko(f, off_t(at), SEEK_SET) == 0;
+#endif
+}
+
 bool DiskImage::open(const std::string& p, bool rw) {
     close();
-#ifdef NO_MAPPING
-    // No mapping here: read it all in (writes are flushed back by flush()).
-    FILE* f = fopen(p.c_str(), rw ? "r+b" : "rb");
-    if (!f && rw) { f = fopen(p.c_str(), "rb"); rw = false; }
-    if (!f) return false;
-    _fseeki64(f, 0, SEEK_END);
-    long long len = _ftelli64(f);
-    _fseeki64(f, 0, SEEK_SET);
-    if (len <= 0) { fclose(f); return false; }
-    mem.resize(size_t(len));
-    bool ok = fread(mem.data(), 1, mem.size(), f) == mem.size();
-    fclose(f);
-    if (!ok) { mem.clear(); return false; }
-    data = mem.data();
-    mapped = false; fd = -1;
-    size = uint64_t(len);
-    writable = rw;
-    path = p;
-    dirty = false;
-    return true;
-#else
-    int f = ::open(p.c_str(), rw ? O_RDWR : O_RDONLY);
-    if (f < 0 && rw) { f = ::open(p.c_str(), O_RDONLY); rw = false; }
-    if (f < 0) return false;
+#ifndef NO_MAPPING
+    int d = ::open(p.c_str(), rw ? O_RDWR : O_RDONLY);
+    if (d < 0 && rw) { d = ::open(p.c_str(), O_RDONLY); rw = false; }
+    if (d < 0) return false;
     struct stat st;
-    if (fstat(f, &st) != 0 || st.st_size <= 0) { ::close(f); return false; }
-    void* m = mmap(nullptr, size_t(st.st_size), rw ? (PROT_READ | PROT_WRITE) : PROT_READ, MAP_SHARED, f, 0);
-    if (m == MAP_FAILED) {
-        // No mapping: read it all in (writes are flushed back by flush()).
-        mem.resize(size_t(st.st_size));
-        size_t got = 0;
-        while (got < mem.size()) { ssize_t n = pread(f, mem.data() + got, mem.size() - got, off_t(got)); if (n <= 0) break; got += size_t(n); }
-        ::close(f);
-        if (got != mem.size()) { mem.clear(); return false; }
-        data = mem.data();
-        mapped = false; fd = -1;
-    } else {
-        data = static_cast<uint8_t*>(m);
-        mapped = true; fd = f;
+    if (fstat(d, &st) != 0 || st.st_size <= 0) { ::close(d); return false; }
+    if (uint64_t(st.st_size) <= SIZE_MAX) {
+        void* m = mmap(nullptr, size_t(st.st_size), rw ? (PROT_READ | PROT_WRITE) : PROT_READ, MAP_SHARED, d, 0);
+        if (m != MAP_FAILED) { data = static_cast<uint8_t*>(m); mapped = true; fd = d; size = uint64_t(st.st_size); }
     }
-    size = uint64_t(st.st_size);
+    if (!mapped) ::close(d);
+#endif
+    if (!mapped) {
+        file = fopen(p.c_str(), rw ? "r+b" : "rb");
+        if (!file && rw) { file = fopen(p.c_str(), "rb"); rw = false; }
+        if (!file) return false;
+#ifdef _WIN32
+        _fseeki64(file, 0, SEEK_END);
+        long long len = _ftelli64(file);
+#else
+        fseeko(file, 0, SEEK_END);
+        long long len = (long long)ftello(file);
+#endif
+        if (len <= 0) { fclose(file); file = nullptr; return false; }
+        size = uint64_t(len);
+    }
     writable = rw;
     path = p;
     dirty = false;
     return true;
-#endif
 }
 
 void DiskImage::close() {
 #ifndef NO_MAPPING
-    if (mapped && data) { munmap(data, size_t(size)); ::close(fd); }
+    if (mapped) { munmap(data, size_t(size)); ::close(fd); }
 #endif
-    data = nullptr; size = 0; mapped = false; fd = -1; mem.clear(); dirty = false;
+    if (file) fclose(file);
+    file = nullptr; data = nullptr; size = 0; mapped = false; fd = -1; mem.clear(); dirty = false; path.clear();
+}
+
+bool DiskImage::read(uint64_t at, void* to, size_t n) const {
+    if (at > size || n > size - at) return false;
+    if (data) { memcpy(to, data + at, n); return true; }
+    return seekTo(file, at) && fread(to, 1, n, file) == n;
+}
+
+bool DiskImage::write(uint64_t at, const void* from, size_t n) {
+    if (!writable || at > size || n > size - at) return false;
+    dirty = true;
+    if (data) { memcpy(data + at, from, n); return true; }
+    return seekTo(file, at) && fwrite(from, 1, n, file) == n;
+}
+
+bool DiskImage::clear() {
+    const std::vector<uint8_t> zero(65536, 0);
+    bool ok = true;
+    for (uint64_t at = 0; ok && at < size; at += zero.size()) ok = write(at, zero.data(), size_t(std::min<uint64_t>(zero.size(), size - at)));
+    return ok;
 }
 
 bool DiskImage::flush() {
     if (!dirty) return true;
+    bool ok = false;
+    if (file) ok = fflush(file) == 0;
 #ifndef NO_MAPPING
-    if (mapped) { msync(data, size_t(size), MS_ASYNC); dirty = false; return true; }
+    if (mapped) { msync(data, size_t(size), MS_ASYNC); ok = true; }
 #endif
-    if (path.empty()) return false;
-    FILE* f = fopen(path.c_str(), "r+b");
-    if (!f) return false;
-    bool ok = fwrite(mem.data(), 1, mem.size(), f) == mem.size();
-    fclose(f);
     if (ok) dirty = false;
     return ok;
 }
@@ -103,8 +108,9 @@ bool CdImage::openIso(const std::string& p) {
     t.sectorSize = 2048;
     // A raw image (2352-byte sectors starting with the sync pattern)?
     static const uint8_t sync[12] = { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0 };
-    if (f->size >= 2352 && f->size % 2352 == 0 && memcmp(f->data, sync, 12) == 0) {
-        t.sectorSize = 2352; t.dataOffset = f->data[15] == 2 ? 24 : 16;
+    uint8_t head[16];
+    if (f->size >= 2352 && f->size % 2352 == 0 && f->read(0, head, 16) && memcmp(head, sync, 12) == 0) {
+        t.sectorSize = 2352; t.dataOffset = head[15] == 2 ? 24 : 16;
     }
     t.length = uint32_t(f->size / t.sectorSize);
     tracks.push_back(t);
@@ -206,9 +212,7 @@ bool CdImage::readData(uint32_t lba, uint8_t* out) const {
     if (!t || t->audio) return false;
     const DiskImage* f = files[t->file];
     uint64_t off = t->fileOffset + uint64_t(lba - t->start) * t->sectorSize + t->dataOffset;
-    if (off + 2048 > f->size) return false;
-    memcpy(out, f->data + off, 2048);
-    return true;
+    return f->read(off, out, 2048);
 }
 
 bool CdImage::readRaw(uint32_t lba, uint8_t* out) const {
@@ -216,11 +220,7 @@ bool CdImage::readRaw(uint32_t lba, uint8_t* out) const {
     if (!t) return false;
     const DiskImage* f = files[t->file];
     uint64_t off = t->fileOffset + uint64_t(lba - t->start) * t->sectorSize;
-    if (t->sectorSize == 2352) {
-        if (off + 2352 > f->size) return false;
-        memcpy(out, f->data + off, 2352);
-        return true;
-    }
+    if (t->sectorSize == 2352) return f->read(off, out, 2352);
     // Build a Mode 1 sector around the 2048 bytes.
     memset(out, 0, 2352);
     static const uint8_t sync[12] = { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0 };
@@ -228,9 +228,7 @@ bool CdImage::readRaw(uint32_t lba, uint8_t* out) const {
     uint32_t a = lba + 150;
     auto bcd = [](int v) { return uint8_t(((v / 10) << 4) | (v % 10)); };
     out[12] = bcd(int(a / 4500)); out[13] = bcd(int((a / 75) % 60)); out[14] = bcd(int(a % 75)); out[15] = 1;
-    if (off + t->sectorSize > f->size) return false;
-    memcpy(out + 16, f->data + off + t->dataOffset, 2048);
-    return true;
+    return f->read(off + t->dataOffset, out + 16, 2048);
 }
 
 // ---------------------------------------------------------------- devices
@@ -252,12 +250,12 @@ void IdeDevice::reset() {
     error = 1;
     setSignature();
     status = kind == CDROM ? 0x00 : (kind == DISK ? 0x50 : 0x00);
-    bufPos = bufLen = 0; cmd = 0; remainingSectors = 0; irqPending = false;
+    bufPos = bufLen = 0; cmd = 0; remainingSectors = 0; irqPending = false; dma = DMA_NONE; atapiDma = false;
     if (kind == DISK) { curHeads = heads; curSpt = spt; }
     playing = false; paused = false;
 }
 
-void IdeDevice::identify() {
+void IdeDevice::identify(bool canDma) {
     uint16_t* w = reinterpret_cast<uint16_t*>(buf);
     memset(w, 0, 512);
     w[0] = 0x0040;
@@ -269,7 +267,7 @@ void IdeDevice::identify() {
     w[49] = 0x0200;
     w[51] = 0x0200;
     w[53] = 0x0007;
-    uint32_t cc = uint32_t(std::min<uint64_t>(sectors / (curHeads * curSpt), 65535));
+    uint32_t cc = uint32_t(std::min<uint64_t>(sectors / (curHeads * curSpt), sectors > 16383ull * 16 * 63 ? 16383 : 65535));
     w[54] = uint16_t(cc); w[55] = uint16_t(curHeads); w[56] = uint16_t(curSpt);
     uint32_t chsCap = cc * curHeads * curSpt;
     w[57] = uint16_t(chsCap); w[58] = uint16_t(chsCap >> 16);
@@ -281,10 +279,11 @@ void IdeDevice::identify() {
     w[80] = 0x007E;
     w[82] = 0x4000; w[83] = uint16_t(0x4000 | (sectors > 0x0FFFFFFF ? 0x0400 : 0)); w[84] = 0x4000;
     w[85] = 0x4000; w[86] = uint16_t(sectors > 0x0FFFFFFF ? 0x0400 : 0); w[87] = 0x4000;
+    if (canDma) { w[49] |= 0x0100; w[53] = 0x0003; w[63] = uint16_t(0x0007 | (0x0100 << mwdma)); }
     w[100] = uint16_t(sectors); w[101] = uint16_t(sectors >> 16); w[102] = uint16_t(sectors >> 32);
 }
 
-void IdeDevice::identifyPacket() {
+void IdeDevice::identifyPacket(bool canDma) {
     uint16_t* w = reinterpret_cast<uint16_t*>(buf);
     memset(w, 0, 512);
     w[0] = 0x85C0;
@@ -298,6 +297,7 @@ void IdeDevice::identifyPacket() {
     w[65] = w[66] = w[67] = w[68] = 120;
     w[71] = 30; w[72] = 30;
     w[80] = 0x001E;
+    if (canDma) { w[49] |= 0x0100; w[63] = uint16_t(0x0007 | (0x0100 << mwdma)); }
 }
 
 // ---------------------------------------------------------------- channel
@@ -309,6 +309,7 @@ void IdeChannel::writeControl(uint8_t v) {
         for (auto& d : dev) if (d.kind != IdeDevice::NONE) { d.reset(); d.status = 0x80; }
     } else if (!(v & 4) && wasReset) {
         for (auto& d : dev) if (d.kind != IdeDevice::NONE) { d.status = d.kind == IdeDevice::DISK ? 0x50 : 0x00; d.setSignature(); d.error = 1; }
+        for (auto& d : dev) d.select = 0xA0;             // drive 0 is selected
     }
     updateIrq();
 }
@@ -358,7 +359,7 @@ void IdeChannel::write(int reg, uint8_t v) {
 
 uint64_t IdeChannel::curLba(IdeDevice& d) const {
     if (d.select & 0x40) {
-        if (d.cmd == 0x24 || d.cmd == 0x34 || d.cmd == 0x29 || d.cmd == 0x39 || d.cmd == 0x42)
+        if (d.cmd == 0x24 || d.cmd == 0x34 || d.cmd == 0x29 || d.cmd == 0x39 || d.cmd == 0x42 || d.cmd == 0x25 || d.cmd == 0x35)
             return uint64_t(d.sector) | (uint64_t(d.lcyl) << 8) | (uint64_t(d.hcyl) << 16)
                  | (uint64_t(d.hobSector) << 24) | (uint64_t(d.hobLcyl) << 32) | (uint64_t(d.hobHcyl) << 40);
         return uint64_t(d.sector) | (uint64_t(d.lcyl) << 8) | (uint64_t(d.hcyl) << 16) | (uint64_t(d.select & 15) << 24);
@@ -371,7 +372,7 @@ uint64_t IdeChannel::curLba(IdeDevice& d) const {
 void IdeChannel::setLba(IdeDevice& d, uint64_t l) {
     if (d.select & 0x40) {
         d.sector = uint8_t(l); d.lcyl = uint8_t(l >> 8); d.hcyl = uint8_t(l >> 16);
-        if (d.cmd == 0x24 || d.cmd == 0x34 || d.cmd == 0x29 || d.cmd == 0x39) { d.hobSector = uint8_t(l >> 24); d.hobLcyl = uint8_t(l >> 32); d.hobHcyl = uint8_t(l >> 40); }
+        if (d.cmd == 0x24 || d.cmd == 0x34 || d.cmd == 0x29 || d.cmd == 0x39 || d.cmd == 0x25 || d.cmd == 0x35) { d.hobSector = uint8_t(l >> 24); d.hobLcyl = uint8_t(l >> 32); d.hobHcyl = uint8_t(l >> 40); }
         else d.select = uint8_t((d.select & 0xF0) | ((l >> 24) & 15));
         return;
     }
@@ -392,10 +393,13 @@ void IdeChannel::abort(IdeDevice& d) {
 void IdeChannel::command(IdeDevice& d, uint8_t c) {
     d.cmd = c;
     d.error = 0;
+    d.dma = IdeDevice::DMA_NONE;
+    d.irqPending = false; updateIrq();
     if (d.kind == IdeDevice::CDROM) {
         switch (c) {
         case 0xA0:   // PACKET
-            if (d.feature & 1) { abort(d); return; }
+            if ((d.feature & 1) && !canDma) { abort(d); return; }
+            d.atapiDma = (d.feature & 1) != 0;
             d.byteLimit = d.lcyl | (d.hcyl << 8);
             if (d.byteLimit == 0 || d.byteLimit == 0xFFFF) d.byteLimit = 0xFFFE;
             d.byteLimit &= ~1;
@@ -404,17 +408,18 @@ void IdeChannel::command(IdeDevice& d, uint8_t c) {
             d.bufPos = 0; d.bufLen = 12;
             d.atapiChunk = 0; d.atapiSectors = 0;
             return;
-        case 0xA1: d.identifyPacket(); d.bufPos = 0; d.bufLen = 512; d.status = 0x58; raise(d); return;
+        case 0xA1: d.identifyPacket(canDma); d.bufPos = 0; d.bufLen = 512; d.status = 0x58; raise(d); return;
         case 0x08: d.reset(); d.status = 0x00; return;
         case 0x90: d.setSignature(); d.error = 1; d.status = 0x00; raise(d); return;
         case 0xEC: d.setSignature(); abort(d); return;
-        case 0xEF: case 0xE0: case 0xE1: case 0xE3: case 0xE6: case 0xE7: d.status = 0x50; raise(d); return;
+        case 0xEF: setFeatures(d); return;
+        case 0xE0: case 0xE1: case 0xE3: case 0xE6: case 0xE7: d.status = 0x50; raise(d); return;
         case 0xE5: d.nsect = 0xFF; d.status = 0x50; raise(d); return;
         default: abort(d); return;
         }
     }
     switch (c) {
-    case 0xEC: d.identify(); d.bufPos = 0; d.bufLen = 512; d.status = 0x58; raise(d); return;
+    case 0xEC: d.identify(canDma); d.bufPos = 0; d.bufLen = 512; d.status = 0x58; raise(d); return;
     case 0x20: case 0x21: case 0x24: case 0xC4: case 0x29: {
         bool ext = c == 0x24 || c == 0x29;
         uint32_t n = ext ? (d.nsect | (d.hobNsect << 8)) : d.nsect;
@@ -436,6 +441,18 @@ void IdeChannel::command(IdeDevice& d, uint8_t c) {
         d.status = 0x58;
         return;
     }
+    case 0xC8: case 0xC9: case 0x25: case 0xCA: case 0xCB: case 0x35: {      // READ / WRITE DMA
+        if (!canDma) { abort(d); return; }
+        bool ext = c == 0x25 || c == 0x35;
+        uint32_t n = ext ? (d.nsect | (d.hobNsect << 8)) : d.nsect;
+        if (!n) n = ext ? 65536 : 256;
+        d.remainingSectors = n;
+        d.lba = curLba(d);
+        if (d.lba == ~0ull || d.lba + n > d.sectors) { d.error = 0x10; d.status = 0x51; raise(d); return; }
+        startDma(d, c == 0xC8 || c == 0xC9 || c == 0x25 ? IdeDevice::DMA_IN : IdeDevice::DMA_OUT);
+        return;
+    }
+    case 0xEF: setFeatures(d); return;
     case 0x40: case 0x41: case 0x42: {
         d.lba = curLba(d);
         uint32_t n = d.nsect ? d.nsect : 256;
@@ -454,7 +471,7 @@ void IdeChannel::command(IdeDevice& d, uint8_t c) {
         raise(d); return;
     case 0xE5: d.nsect = 0xFF; d.status = 0x50; raise(d); return;
     case 0xF8: setLba(d, d.sectors - 1); d.status = 0x50; raise(d); return;
-    case 0x70: case 0xEF: case 0xE0: case 0xE1: case 0xE2: case 0xE3: case 0xE6: case 0xE7: case 0xEA:
+    case 0x70: case 0xE0: case 0xE1: case 0xE2: case 0xE3: case 0xE6: case 0xE7: case 0xEA:
     case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17:
     case 0x18: case 0x19: case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F:
         if (c == 0xE7 || c == 0xEA) d.disk->flush();
@@ -464,6 +481,16 @@ void IdeChannel::command(IdeDevice& d, uint8_t c) {
     }
 }
 
+// SET FEATURES: the transfer mode matters (IDENTIFY gives it back), the rest is taken as read.
+void IdeChannel::setFeatures(IdeDevice& d) {
+    if (d.feature == 0x03) {
+        int kind = d.nsect >> 3, mode = d.nsect & 7;
+        if (kind == 4 && mode <= 2 && canDma) d.mwdma = uint8_t(mode);
+        else if (kind > 1) { abort(d); return; }          // no single-word or Ultra DMA
+    }
+    d.status = 0x50; raise(d);
+}
+
 void IdeChannel::diskRead(IdeDevice& d) {
     if (d.lba == ~0ull || d.lba + d.remainingSectors > d.sectors) { d.error = 0x10; d.status = 0x51; raise(d); return; }
     diskNextRead(d);
@@ -471,7 +498,7 @@ void IdeChannel::diskRead(IdeDevice& d) {
 
 void IdeChannel::diskNextRead(IdeDevice& d) {
     int block = (d.cmd == 0xC4 || d.cmd == 0x29) ? std::min<int>(d.multiple, int(d.remainingSectors)) : 1;
-    memcpy(d.buf, d.disk->data + d.lba * 512, size_t(block) * 512);
+    if (!d.disk->read(d.lba * 512, d.buf, size_t(block) * 512)) { d.error = 0x40; d.status = 0x51; d.bufPos = d.bufLen = 0; raise(d); return; }
     setLba(d, d.lba + block - 1);
     d.lba += block;
     d.remainingSectors -= block;
@@ -482,10 +509,7 @@ void IdeChannel::diskNextRead(IdeDevice& d) {
 
 void IdeChannel::diskWriteSector(IdeDevice& d) {
     int block = d.bufLen / 512;
-    if (d.disk->writable) {
-        memcpy(d.disk->data + d.lba * 512, d.buf, size_t(block) * 512);
-        d.disk->dirty = true;
-    }
+    if (d.disk->writable && !d.disk->write(d.lba * 512, d.buf, size_t(block) * 512)) { d.error = 0x04; d.status = 0x71; d.bufPos = d.bufLen = 0; raise(d); return; }
     setLba(d, d.lba + block - 1);
     d.lba += block;
     d.remainingSectors -= block;
@@ -565,6 +589,7 @@ void IdeChannel::atapiReply(IdeDevice& d, const uint8_t* data, int len, int allo
     int n = std::min(len, alloc);
     if (n <= 0) { atapiDone(d); return; }
     memmove(d.buf, data, size_t(n));
+    if (d.atapiDma) { d.bufPos = 0; d.bufLen = n; startDma(d, IdeDevice::DMA_IN); return; }
     if (n & 1) d.buf[n++] = 0;
     d.bufPos = 0; d.bufLen = n;
     d.atapiChunk = n;
@@ -577,6 +602,7 @@ void IdeChannel::atapiReply(IdeDevice& d, const uint8_t* data, int len, int allo
 void IdeChannel::atapiNextRead(IdeDevice& d) {
     // Fill the buffer with as many sectors as the host's byte limit allows.
     int per = d.atapiChunk > 0 ? d.atapiChunk : 2048;
+    if (d.atapiDma) { d.bufPos = d.bufLen = 0; startDma(d, IdeDevice::DMA_IN); return; }
     int max = std::max(1, std::min(d.byteLimit / per, int(sizeof(d.buf) / per) - 1));
     int n = std::min<int>(max, int(d.atapiSectors));
     for (int i = 0; i < n; i++) {
@@ -670,6 +696,7 @@ void IdeChannel::atapiPacket(IdeDevice& d) {
         int len = p[0] == 0x15 ? p[4] : (p[7] << 8 | p[8]);
         if (!len) { atapiDone(d); return; }
         d.bufPos = 0; d.bufLen = (len + 1) & ~1; d.atapiChunk = -1;
+        if (d.atapiDma) { startDma(d, IdeDevice::DMA_OUT); return; }
         d.lcyl = uint8_t(len); d.hcyl = uint8_t(len >> 8);
         d.nsect = 0;
         d.status = 0x58;
@@ -797,6 +824,141 @@ void IdeChannel::atapiPacket(IdeDevice& d) {
         atapiError(d, 5, 0x20);
         return;
     }
+}
+
+// ---------------------------------------------------------------- bus master
+
+void IdeChannel::resetBus() { control = 0; bmCmd = bmStatus = 0; bmPrd = 0; }
+
+uint32_t IdeChannel::bmRead(int reg, int size) {
+    uint32_t v = 0;
+    for (int i = 0; i < size; i++) {
+        int r = reg + i;
+        uint8_t b = r == 0 ? uint8_t(bmCmd) : r == 2 ? uint8_t(bmStatus) : r >= 4 && r < 8 ? uint8_t(bmPrd >> (8 * (r - 4))) : 0;
+        v |= uint32_t(b) << (8 * i);
+    }
+    return v;
+}
+
+void IdeChannel::bmWrite(int reg, uint32_t v, int size) {
+    for (int i = 0; i < size; i++) {
+        int r = reg + i;
+        uint8_t b = uint8_t(v >> (8 * i));
+        if (r == 0) {
+            bool was = bmCmd & BM_START;
+            bmCmd = b & (BM_START | BM_TO_MEMORY);
+            if (!was && (b & BM_START)) { bmStatus |= BM_ACTIVE; askDma(); }
+            else if (was && !(b & BM_START)) bmStatus &= ~BM_ACTIVE;        // stopped, and what's left is lost
+        } else if (r == 2) {
+            bmStatus = (bmStatus & ~0x60) | (b & 0x60);                     // the drivers' notes: drives set up for DMA
+            bmStatus &= ~(b & (BM_ERROR | BM_IRQ));                         // write 1 to clear
+        } else if (r >= 4 && r < 8) {
+            int s = 8 * (r - 4);
+            bmPrd = ((bmPrd & ~(0xFFu << s)) | (uint32_t(b) << s)) & ~3u;
+        }
+    }
+}
+
+bool IdeChannel::prdNext(PrdWalk& w) {
+    if (w.last) { w.end = true; return false; }
+    uint8_t e[8];
+    memRead(w.at, e, 8);
+    w.addr = (uint32_t(e[0]) | (uint32_t(e[1]) << 8) | (uint32_t(e[2]) << 16) | (uint32_t(e[3]) << 24)) & ~1u;
+    w.left = uint32_t(e[4] | (e[5] << 8)) & 0xFFFE;
+    if (!w.left) w.left = 0x10000;
+    w.last = (e[7] & 0x80) != 0;
+    w.at = (w.at & 0xFFFF0000u) | ((w.at + 8) & 0xFFFF);      // the table doesn't cross 64K
+    return true;
+}
+
+uint32_t IdeChannel::prdPut(PrdWalk& w, const uint8_t* p, uint32_t n) {
+    uint32_t done = 0;
+    while (done < n) {
+        if (!w.left && !prdNext(w)) break;
+        uint32_t k = std::min(n - done, w.left);
+        memWrite(w.addr, p + done, k);
+        w.addr += k; w.left -= k; done += k;
+    }
+    return done;
+}
+
+uint32_t IdeChannel::prdGet(PrdWalk& w, uint8_t* p, uint32_t n) {
+    uint32_t done = 0;
+    while (done < n) {
+        if (!w.left && !prdNext(w)) break;
+        uint32_t k = std::min(n - done, w.left);
+        memRead(w.addr, p + done, k);
+        w.addr += k; w.left -= k; done += k;
+    }
+    return done;
+}
+
+// The drive has a DMA command: it waits for the bus master (or it was waiting for this).
+void IdeChannel::startDma(IdeDevice& d, IdeDevice::Dma way) {
+    d.dma = way;
+    d.status = 0x58;
+    askDma();
+}
+
+void IdeChannel::askDma() {
+    if (!dmaWaiting() || !dmaReady) return;
+    IdeDevice& d = cur();
+    uint64_t bytes = d.kind == IdeDevice::DISK ? uint64_t(d.remainingSectors) * 512
+                   : d.bufLen ? uint64_t(d.bufLen) : uint64_t(d.atapiSectors) * uint32_t(std::max(d.atapiChunk, 1));
+    dmaReady(int(40 + std::min<uint64_t>(bytes, 1u << 26) / 16));      // the command, then 16 MB a second
+}
+
+// Move everything the command and the table agree on, then interrupt.
+void IdeChannel::runDma() {
+    if (!dmaWaiting()) return;
+    IdeDevice& d = cur();
+    const bool in = d.dma == IdeDevice::DMA_IN;
+    if (in != ((bmCmd & BM_TO_MEMORY) != 0)) { bmStatus = (bmStatus & ~BM_ACTIVE) | BM_ERROR; return; }
+    PrdWalk w;
+    w.at = bmPrd;
+    bool complete = true, bad = false;
+    if (d.kind == IdeDevice::DISK) {
+        while (d.remainingSectors) {
+            uint32_t n = std::min<uint32_t>(d.remainingSectors, 128), bytes = n * 512, moved = 0;
+            if (in) {
+                const uint8_t* p = d.disk->view(d.lba * 512, bytes, d.buf);
+                if (!p) { bad = true; break; }
+                moved = prdPut(w, p, bytes);
+            } else {
+                moved = prdGet(w, d.buf, bytes);
+                uint32_t whole = moved & ~511u;
+                if (whole && d.disk->writable && !d.disk->write(d.lba * 512, d.buf, whole)) { bad = true; break; }
+            }
+            if (moved < bytes) { complete = false; d.lba += moved / 512; d.remainingSectors -= moved / 512; break; }
+            setLba(d, d.lba + n - 1);
+            d.lba += n; d.remainingSectors -= n;
+        }
+        if (bad) { d.dma = IdeDevice::DMA_NONE; d.error = in ? 0x40 : 0x04; d.status = uint8_t(in ? 0x51 : 0x71); }
+        else if (complete) { d.dma = IdeDevice::DMA_NONE; d.nsect = 0; d.status = 0x50; }
+    } else if (d.bufLen) {                 // a short reply, or a parameter list
+        uint32_t n = uint32_t(d.bufLen);
+        complete = (in ? prdPut(w, d.buf, n) : prdGet(w, d.buf, n)) == n;
+    } else {
+        const uint32_t per = uint32_t(d.atapiChunk);
+        while (complete && d.atapiSectors) {
+            uint32_t n = std::min<uint32_t>(d.atapiSectors, 65536 / per);
+            for (uint32_t i = 0; i < n; i++) {
+                bool ok = per == 2048 ? d.cd->readData(d.atapiLba + i, d.buf + i * per) : d.cd->readRaw(d.atapiLba + i, d.buf + i * per);
+                if (ok) continue;
+                bmStatus &= ~BM_ACTIVE;
+                d.dma = IdeDevice::DMA_NONE;
+                atapiError(d, 5, d.atapiLba + i >= d.cd->totalSectors ? 0x21 : 0x64);
+                return;
+            }
+            complete = prdPut(w, d.buf, n * per) == n * per;
+            if (complete) { d.atapiLba += n; d.atapiSectors -= n; }
+        }
+    }
+    if (w.end || (w.last && !w.left)) bmStatus &= ~BM_ACTIVE;        // the table is used up
+    if (!complete && !bad) return;         // ...before the drive had finished: it waits, and the driver times out
+    if (bad) bmStatus &= ~BM_ACTIVE;
+    if (d.kind == IdeDevice::CDROM) { d.dma = IdeDevice::DMA_NONE; atapiDone(d); }
+    else raise(d);
 }
 
 void IdeChannel::cdAudio(int32_t* out, int n) {
