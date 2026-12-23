@@ -101,6 +101,11 @@ public:
         update(o1, o2);
     }
 
+    // Cycles until tick() next does something, and whether an interrupt waits
+    // to be taken.
+    int untilByte() const { return byteTimer; }
+    bool interruptWaiting() const { return interruptEdge; }
+
     // Time passing: bytes to and from the wire.
     void tick(int cycles) {
         now += uint64_t(cycles);

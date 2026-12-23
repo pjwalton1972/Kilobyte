@@ -350,6 +350,8 @@ private:
     std::atomic<bool> ttxBusy{false};
     Uint64 ttxNext = 0;
     void ttxRefresh();
+    void ttxLoad(int ch, const TtxService* t, bool again);
+    std::string ttxLoaded[4];
     void startMdfs(bool utility);
     void newEnetDisk(int mb, const std::string& pass);
     void newMdfsHd(int mb);
@@ -437,7 +439,28 @@ private:
     float uiScale = 1;
     void setUiScale(float k);
     // (720 lines in the hand, 1080 in the dock)
-    float screenScale() { int w = 0, h = 0; SDL_GetWindowSize(win, &w, &h); return h >= 1000 ? 2.4f : 1.6f; }
+    std::vector<float> kbLook;          // the on-screen keyboard as last drawn: what it depended on, and its shapes
+    int kbDrawnAt = 0;
+    std::vector<ImDrawVert> kbVtx;
+    std::vector<ImDrawIdx> kbIdx;
+    // The computer emulated on a processor of its own while the last picture is
+    // drawn (see alongside): the picture being drawn is `front`.
+    bool parallel = false, helperQuit = false;
+    int framesRun = 0;
+    bool inStep = true;                 // pictures wait for the screen's refresh (see run)
+    double frameNs = 0;                 // how long a frame of the computer takes, lately
+    std::vector<uint32_t> front;
+    SDL_Thread* helper = nullptr;
+    SDL_Semaphore *helperGo = nullptr, *helperDone = nullptr;
+    void startHelper();
+    void stopHelper();
+    float stickRest = 0;                // (see stickMoved)
+    bool stickSeen = false;
+    float stickMoved(float y, bool ui);
+    uint64_t speedNs = 0;               // (see logSpeed)
+    int speedFrames = 0;
+    void logSpeed();
+    float screenScale() { int w = 0, h = 0; SDL_GetWindowSize(win, &w, &h); return h >= 1000 ? 2.4f : h < 600 ? 1.25f : 1.6f; }
     bool windowOpen();
     void closeWindows();
     void padNavigate();
@@ -445,6 +468,8 @@ private:
     bool sheetOpen = false, sheetWasPaused = false, sheetShown = false;
     int sheetTab = 0;
     std::vector<std::string> sheetPath;      // the submenus opened, by label
+    std::vector<MenuNode> sheetMenus;        // the panel's menus, and when they were made (0: make them again)
+    uint64_t sheetMenusAt = 0;
     float sheetSlide = 0, sheetDrag = 0;     // 0..1 shown; how far this touch has moved
     bool edgeTouch = false, rowTouch = false;
     float edgeX = 0, edgeY = 0;
@@ -625,7 +650,7 @@ void App::applyTeletext() {
     bool on = settings.geti("bbcTeletext", 0), any = false;
     for (int ch = 0; ch < 4; ch++) {
         const TtxService* t = on ? ttxService(settings.get("teletextChannel" + std::to_string(ch))) : nullptr;
-        teletext::setService(ch, t ? ttxRoot() + t->path : "", t ? t->name : "");
+        ttxLoad(ch, t, false);
         any = any || t;
     }
     if (any) ttxNext = 0;                         // (fetch now)
@@ -634,6 +659,17 @@ void App::applyTeletext() {
     size_t c = s.rfind(':');
     int port = c != std::string::npos ? atoi(s.c_str() + c + 1) : 19761;
     teletext::setServer(c != std::string::npos ? s.substr(0, c) : s, port > 0 ? port : 19761);
+}
+
+// A service is thousands of small files, which take a Vita several seconds to
+// read: so not while anything waits, nor again if they're here already.
+void App::ttxLoad(int ch, const TtxService* t, bool again) {
+    std::string path = t ? t->path : "";
+    if (path == ttxLoaded[ch] && !again) return;
+    ttxLoaded[ch] = path;
+    if (!t) { teletext::setService(ch, "", ""); return; }
+    std::string folder = ttxRoot() + path, name = t->name;
+    if (!background::run([ch, folder, name] { teletext::setService(ch, folder, name); })) teletext::setService(ch, folder, name);
 }
 
 void App::ttxRefresh() {
@@ -659,7 +695,7 @@ void App::ttxRefresh() {
             for (int ch = 0; ch < 4; ch++) {
                 const TtxService* t = ttxService(settings.get("teletextChannel" + std::to_string(ch)));
                 if (t && std::find(changed.begin(), changed.end(), t->path) != changed.end())
-                    teletext::setService(ch, root + t->path, t->name);
+                    ttxLoad(ch, t, true);
             }
             if (!failed.empty()) {
                 std::string m = "Teletext: couldn't fetch ";
@@ -1059,7 +1095,7 @@ void App::installIncludedDiscs() {
 
 std::string App::documentsDir(const std::string& sub) {
     const char* d = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
-#if defined(KB_IOS) || defined(KB_SWITCH)
+#if defined(KB_IOS) || defined(KB_CONSOLE)
     std::string dir = std::string(d ? d : prefDir.c_str()) + sub + "/";
 #else
     std::string dir = std::string(d ? d : prefDir.c_str()) + APP_NAME "/" + sub + "/";
@@ -1364,7 +1400,13 @@ void App::runOne(bool withAudio) {
         m->setMouse(int(mouseDx), int(mouseDy), mouseButtons | padMouseButtons | trackButtons);
         mouseDx -= int(mouseDx); mouseDy -= int(mouseDy);
     }
+    uint64_t began = SDL_GetTicksNS();
     int n = netsvc::runFrame(m, pixels.data(), pixels.size(), samples, int(sizeof samples / sizeof samples[0]));
+    uint64_t took = SDL_GetTicksNS() - began;
+    speedNs += took;
+    frameNs += (double(took) - frameNs) / 16;
+    speedFrames++;
+    framesRun++;
     serialExchange();
     // twenty minutes into a game, its screen becomes its picture (if it has none yet), as on Android
     if (++playFrames == 60000 && !gamePath.empty() && !SDL_GetPathInfo(library.shotPath(gamePath).c_str(), nullptr)) saveScreen(library.shotPath(gamePath));
@@ -1563,7 +1605,15 @@ void App::runFrames() {
         // keep about three frames of sound queued: the sound card sets the pace
         int perFrame = int(Machine::SAMPLE_RATE / fps) * 2;
         int guard = 0;
-        while (SDL_GetAudioStreamQueued(audio) < perFrame * 3 && guard++ < 6) runOne(true);
+#ifdef KB_VITA
+        // One frame to a picture is enough to keep up, 60 pictures to 50
+        // frames; a second only to catch up after a hitch. A computer that's
+        // too slow for that anyway is drawn as often as it can be.
+        const int MOST = frameNs > 18000000 ? 1 : 2;
+#else
+        const int MOST = 6;
+#endif
+        while (SDL_GetAudioStreamQueued(audio) < perFrame * 3 && guard++ < MOST) runOne(true);
     } else {
         frameDebt = std::min(frameDebt + elapsed * fps, 4.0);
         while (frameDebt >= 1) { runOne(false); frameDebt -= 1; }
@@ -1607,6 +1657,8 @@ void App::keyEvent(const SDL_KeyboardEvent& k, bool down) {
 
 #ifdef KB_SWITCH
 const char* const PAD_NAMES[12] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "Left Stick (Click)", "Right Stick (Click)", "+", "-"};
+#elif defined(KB_VITA)
+const char* const PAD_NAMES[12] = {"Cross", "Circle", "Square", "Triangle", "L", "R", "L2", "R2", "L3 (Stick Click)", "R3 (Stick Click)", "START", "SELECT"};
 #else
 const char* const PAD_NAMES[12] = {"A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3 (Stick Click)", "R3 (Stick Click)", "Start", "Select"};
 #endif
@@ -1848,7 +1900,7 @@ void App::openLicences() {
 
 // Everything in the menus, built from the current state each time.
 #ifdef KB_RETROBEEB
-// RetroBeeb's menu bar: the same items as Kilobyte's, grouped for the one family.
+// RetroBeeb's menu bar: the same items as Kilobyte's, grouped for Acorn's computers.
 // File keeps opening and states; the drives, tapes and hard disc go to Media;
 // the computer and its running to Machine; the add-ons (Econet among them) to
 // Expansions; the ROM files to Help.
@@ -1879,7 +1931,7 @@ static std::vector<MenuNode> retrobeebMenus(std::vector<MenuNode> in) {
         } else if (top.label == "Computer") {
             for (auto& n : top.children) {
                 if (n.separator) { machine.push_back(n); continue; }
-                if (starts(n.label, {"Second Processor", "Sideways ROMs", "Sideways RAM", "Disc Interface", "Music 5000", "Teletext Adapter", "WiFi Modem", "Econet"})) exp.push_back(n);
+                if (starts(n.label, {"Second Processor", "Sideways ROMs", "Sideways RAM", "Disc Interface", "Plus 3", "Music 5000", "Teletext Adapter", "WiFi Modem", "Econet"})) exp.push_back(n);
                 else if (starts(n.label, {"ROM Files"})) help.push_back(n);
                 else machine.push_back(n);
             }
@@ -2055,8 +2107,8 @@ std::vector<MenuNode> App::buildMenus() {
         if (!nd.empty()) file.push_back(N::sub("New Blank Disk", nd));
 #ifdef KB_RETROBEEB
         if (fam == "bbc") {
-#if !defined(KB_IOS) && !defined(KB_SWITCH)
-            file.push_back(greaseweazleMenu());   // no USB serial for it on an iPhone, iPad or Switch
+#if !defined(KB_IOS) && !defined(KB_CONSOLE)
+            file.push_back(greaseweazleMenu());   // no USB serial for it on an iPhone, iPad or console
 #endif
             file.push_back(laserDiscMenu());
         }
@@ -2667,7 +2719,7 @@ void App::drawWindows() {
         std::string title = std::string("Controller Buttons (") + prof->familyName + ")###buttons";
         if (ImGui::Begin(title.c_str(), &showButtons, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextDisabled("The d-pad and left stick are the joystick. Each computer keeps its own buttons.");
-            if (kbPadUi()) ImGui::TextDisabled("+ is always the menu, and - the keyboard.");
+            if (kbPadUi()) ImGui::TextDisabled(PAD_MENU " is always the menu, and " PAD_KEYS " the keyboard.");
             static std::vector<std::string> acts;
             if (ImGui::IsWindowAppearing() || acts.empty()) acts = allActions();
             if (ImGui::BeginTable("btns", 2, ImGuiTableFlags_SizingFixedFit)) {
@@ -2914,16 +2966,18 @@ void App::drawWindows() {
         if (ImGui::Begin("About " APP_NAME, &showAbout, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::Text(APP_NAME " %s", KILOBYTE_VERSION);
 #ifdef KB_RETROBEEB
-            ImGui::Text("An emulator of the BBC Micro and the computers built round it.");
+            ImGui::Text("An emulator of the BBC Micro, its relations and the computers built round it.");
             ImGui::Separator();
             ImGui::TextUnformatted(
                 "Computers: BBC Micro Model A, B, B+ and B+ 128; BBC Master 128 and Master Compact;\n"
-                "Acorn Cambridge Workstation (32016, Panos); Torch CF240 (Z80, CPN).\n"
+                "Acorn Electron (with Plus 1 and Plus 3) and Atom; Cambridge Workstation (32016, Panos);\n"
+                "Torch CF240 (Z80, CPN).\n"
                 "Second processors: 6502; Master Turbo (65C102); 32016 (Panos); Z80 (CP/M, ZNOS);\n"
                 "80186 (Master 512, DOS Plus); ARM (ARM Evaluation System); Torch Z80 Communicator.\n"
                 "Expansions: Econet (to a RetroBeeb Server over AUN), Teletext Adapter, Music 5000,\n"
                 "sideways ROMs and RAM, 8271 or 1770 discs, SCSI hard disc, WiFi modem.\n"
-                "Files: SSD, DSD, ADF, ADL, IMD discs; UEF tapes; HDF hard discs; T42 teletext; ROM.");
+                "Files: SSD, DSD, ADF, ADL, IMD and (Atom) DSK discs; UEF, ATM and TAP tapes;\n"
+                "HDF hard discs; T42 teletext; ROM.");
             ImGui::Separator();
             ImGui::TextUnformatted(
                 "Included ROMs and discs are the software of Acorn Computers, the BBC, BBC Soft, Torch Computers,\n"
@@ -3149,10 +3203,11 @@ void App::closeWindows() {
 // + (Start) is the panel, - (Select) the keyboard; B goes back a step.
 bool App::padEvent(const SDL_GamepadButtonEvent& e) {
 #ifdef KB_SWITCH
-    const int A = SDL_GAMEPAD_BUTTON_EAST, B = SDL_GAMEPAD_BUTTON_SOUTH, X = SDL_GAMEPAD_BUTTON_NORTH, Y = SDL_GAMEPAD_BUTTON_WEST;
+    const int X = SDL_GAMEPAD_BUTTON_NORTH, Y = SDL_GAMEPAD_BUTTON_WEST;
 #else
-    const int A = SDL_GAMEPAD_BUTTON_SOUTH, B = SDL_GAMEPAD_BUTTON_EAST, X = SDL_GAMEPAD_BUTTON_WEST, Y = SDL_GAMEPAD_BUTTON_NORTH;
+    const int X = SDL_GAMEPAD_BUTTON_WEST, Y = SDL_GAMEPAD_BUTTON_NORTH;
 #endif
+    const int A = kbRightChooses() ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH, B = kbRightChooses() ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST;
     int b = e.button;
     if (!e.down) {
         if (kbPadHeld == b) kbPadHeld = -1;
@@ -3210,6 +3265,23 @@ bool App::padEvent(const SDL_GamepadButtonEvent& e) {
 
 // Before each frame: the controller to ImGui's own navigation while the panel
 // or a window is up, and to nothing of ImGui's while a game has it.
+// The right stick, for scrolling: how far it is from where it rests. A worn one
+// doesn't rest in the middle, and would hold every list at its top.
+float App::stickMoved(float y, bool ui) {
+    if (!ui) { stickSeen = false; return 0; }
+    if (!stickSeen) {
+        stickSeen = true;
+        stickRest = std::fabs(y) < 0.7f ? y : 0;
+#ifdef KB_CONSOLE
+        char b[80];
+        SDL_snprintf(b, sizeof b, "menu opened: the right stick rests at %.2f", double(y));
+        kbStartLog(b);
+#endif
+    }
+    if (std::fabs(y) < std::fabs(stickRest)) stickRest = y;        // (it was being held as the menu opened)
+    y -= stickRest;
+    return std::fabs(y) < 0.35f ? 0 : y;
+}
 void App::padNavigate() {
     ImGuiIO& io = ImGui::GetIO();
     bool ui = sheetOpen || windowOpen();
@@ -3222,18 +3294,16 @@ void App::padNavigate() {
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
     auto button = [&](int b) { return ui && pad && SDL_GetGamepadButton(pad, SDL_GamepadButton(b)); };
     auto axis = [&](int a) { return ui && pad ? float(SDL_GetGamepadAxis(pad, SDL_GamepadAxis(a))) / 32767.0f : 0.0f; };
-#ifdef KB_SWITCH
-    const int A = SDL_GAMEPAD_BUTTON_EAST, B = SDL_GAMEPAD_BUTTON_SOUTH;
-#else
-    const int A = SDL_GAMEPAD_BUTTON_SOUTH, B = SDL_GAMEPAD_BUTTON_EAST;
-#endif
+    const int A = kbRightChooses() ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH, B = kbRightChooses() ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST;
     float x = axis(SDL_GAMEPAD_AXIS_LEFTX), y = axis(SDL_GAMEPAD_AXIS_LEFTY), ry = axis(SDL_GAMEPAD_AXIS_RIGHTY);
+    if (const char* drift = SDL_getenv("KILOBYTE_DRIFT")) ry = float(atof(drift));     // tests: a worn stick
     io.AddKeyEvent(ImGuiKey_GamepadFaceDown, button(A));          // choose
     io.AddKeyEvent(ImGuiKey_GamepadFaceRight, button(B));         // back
     io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -0.5f);
     io.AddKeyEvent(ImGuiKey_GamepadDpadRight, button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > 0.5f);
     io.AddKeyEvent(ImGuiKey_GamepadDpadUp, button(SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -0.5f);
     io.AddKeyEvent(ImGuiKey_GamepadDpadDown, button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > 0.5f);
+    if (SDL_getenv("KILOBYTE_OLDSTICK") == nullptr) ry = stickMoved(ry, ui);
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, ry < -0.2f, std::max(0.0f, -ry));       // the right stick scrolls
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, ry > 0.2f, std::max(0.0f, ry));
 }
@@ -3279,7 +3349,12 @@ void App::drawSwitchRow() {
         if (charging) info += " charging";
         else if (mins > 0) info += "  " + std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " min";
     }
-    if (kbPad) info += std::string(info.empty() ? "" : "    ") + "A: press   B: done   X: DELETE   Y: SPACE   R: RETURN   L: SHIFT";
+    if (kbPad) info += std::string(info.empty() ? "" : "    ") + 
+#ifdef KB_VITA
+        (kbRightChooses() ? "Circle: press   Cross: done" : "Cross: press   Circle: done") + "   Square: DELETE   Triangle: SPACE   R: RETURN   L: SHIFT";
+#else
+        "A: press   B: done   X: DELETE   Y: SPACE   R: RETURN   L: SHIFT";
+#endif
     if (m && m->tapeLoaded() && m->tapePlaying()) info += info.empty() ? "Tape playing" : "   Tape playing";
     // the switch: the keyboards this computer has, and the trackpad
     struct C { const char* label; int id; };
@@ -3399,7 +3474,12 @@ void App::drawSheet() {
     if (ImGui::Button("Close", ImVec2(closeW, fs * 2.2f))) openSheet(false);
     ImGui::PopStyleColor(3);
     // the tabs: the menus, with the app's own (About, licences) last
-    std::vector<MenuNode> tabs = buildMenus();
+    // (kept from one picture to the next: making them looks in folders and at
+    // ROMs, which is slow from a memory card)
+    if (appearing || !sheetMenusAt || SDL_GetTicks() - sheetMenusAt > 3000) {
+    sheetMenusAt = SDL_GetTicks();
+    std::vector<MenuNode>& tabs = sheetMenus;
+    tabs = buildMenus();
     tabs.erase(std::remove_if(tabs.begin(), tabs.end(), [](const MenuNode& n) { return n.children.empty(); }), tabs.end());
     {
         std::vector<MenuNode> app;
@@ -3410,6 +3490,8 @@ void App::drawSheet() {
         if (help != tabs.end()) { help->children.push_back(MenuNode::sep()); for (auto& a : app) help->children.push_back(a); }
         else tabs.push_back(MenuNode::sub("About", app));
     }
+    }
+    const std::vector<MenuNode>& tabs = sheetMenus;
     if (tabs.empty()) { ImGui::PopStyleColor(); ImGui::End(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(); return; }
     sheetTab = std::clamp(sheetTab, 0, int(tabs.size()) - 1);
     // (a finger that has moved is scrolling, not choosing)
@@ -3486,6 +3568,7 @@ void App::drawSheet() {
         else if (!n.children.empty()) { if (row(n.label, n.enabled, 2)) { sheetPath.push_back(n.label); sheetLand = true; sheetLandOn.clear(); } }
         else if (row(n.label, n.enabled, n.checked ? 1 : 0) && n.action) {
             n.action();
+            sheetMenusAt = 0;                                        // (something's changed)
             // what opens a window of its own (a file to choose, a dialog) closes the panel
             if (!n.label.empty() && (n.label.back() == '.' || n.label.find("\xe2\x80\xa6") != std::string::npos)) openSheet(false);
             else if (kbPadUi() && (showAbout || showLicences || showRoms || showButtons || showCatalog || showType)) openSheet(false);
@@ -3495,8 +3578,17 @@ void App::drawSheet() {
     if (sheetLand && !sheetLandOn.empty()) sheetLandOn.clear();     // (that row has gone: the first, next frame)
     ImGui::PopStyleVar(3);
     // a finger drags the list
-    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0, fs * 0.4f)) ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+    ImVec2 rowsAt = ImGui::GetWindowPos(), rowsSize = ImGui::GetWindowSize(), from = io.MouseClickedPos[0];
+    if (io.MouseDown[0] && sheetDrag > fs * 0.4f && from.x >= rowsAt.x && from.x < rowsAt.x + rowsSize.x && from.y >= rowsAt.y && from.y < rowsAt.y + rowsSize.y)
+        ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+    // how far down it is, when there's more than fits
+    float rowsMax = ImGui::GetScrollMaxY(), rowsNow = ImGui::GetScrollY();
     ImGui::EndChild();
+    if (rowsMax > 1) {
+        float bh = std::max(fs * 1.5f, rowsSize.y * rowsSize.y / (rowsSize.y + rowsMax)), by = rowsAt.y + (rowsSize.y - bh) * std::min(1.0f, rowsNow / rowsMax);
+        float bx = rowsAt.x + rowsSize.x + fs * 0.35f;
+        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + fs * 0.25f, by + bh), dim, fs * 0.12f);
+    }
     ImGui::PopStyleColor();
     ImGui::End();
     ImGui::PopStyleVar(4);
@@ -3594,12 +3686,7 @@ void App::drawKeyboard(float top) {
         t.function = k.function; t.functionLabel = k.functionLabel; t.keyword = k.keyword; t.symbol = k.symbol;
         t.brandColor = k.brand; t.brandAccentColor = k.brandAccent;
     }
-    dl->AddRectFilled(ImVec2(0, y0), ImVec2(io.DisplaySize.x, io.DisplaySize.y), argb(t.caseColor));
     std::string brand = std::string(t.brand) + t.brandAccent;
-    if (!brand.empty()) {
-        dl->AddText(ImVec2(insetL + pad + 4, y0 + 2), argb(t.brandColor), t.brand);
-        dl->AddText(ImVec2(insetL + pad + 4 + ImGui::CalcTextSize(t.brand).x, y0 + 2), argb(t.brandAccentColor), t.brandAccent);
-    }
 
     bool mouseIn = io.MousePos.y >= y0 && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !mouseCaptured;
     int hover = -1, idx = 0;
@@ -3729,6 +3816,28 @@ void App::drawKeyboard(float top) {
         }
     }
 
+    // Drawn afresh only when it looks different: it's a lot of shapes and
+    // letters, and the same again in nearly every picture. (And once a second,
+    // so that its letters stay in ImGui's store of them.)
+    std::vector<float> look = {float(hover), float(kbPressed), float(kbPad ? kbCursor : -1), float(ks), y0, keyH, unit, insetL, io.DisplaySize.x,
+                               io.DisplaySize.y, ImGui::GetFontSize(), float(io.Fonts->TexData ? io.Fonts->TexData->UniqueID : 0), float(uintptr_t(l) & 0xFFFFFF)};
+    for (int c : kbLatched) look.push_back(float(kbLocked.count(c) ? -c : c));
+    if (look == kbLook && kbDrawnAt + 60 > ImGui::GetFrameCount()) {
+        dl->PrimReserve(int(kbIdx.size()), int(kbVtx.size()));
+        std::copy(kbVtx.begin(), kbVtx.end(), dl->_VtxWritePtr);
+        for (size_t i = 0; i < kbIdx.size(); i++) dl->_IdxWritePtr[i] = ImDrawIdx(kbIdx[i] + dl->_VtxCurrentIdx);
+        dl->_VtxWritePtr += kbVtx.size();
+        dl->_IdxWritePtr += kbIdx.size();
+        dl->_VtxCurrentIdx += unsigned(kbVtx.size());
+        return;
+    }
+    int vtxFrom = dl->VtxBuffer.Size, idxFrom = dl->IdxBuffer.Size;
+    unsigned baseFrom = dl->_VtxCurrentIdx;
+    dl->AddRectFilled(ImVec2(0, y0), ImVec2(io.DisplaySize.x, io.DisplaySize.y), argb(t.caseColor));
+    if (!brand.empty()) {
+        dl->AddText(ImVec2(insetL + pad + 4, y0 + 2), argb(t.brandColor), t.brand);
+        dl->AddText(ImVec2(insetL + pad + 4 + ImGui::CalcTextSize(t.brand).x, y0 + 2), argb(t.brandAccentColor), t.brandAccent);
+    }
     float fontSize = std::clamp(keyH * 0.30f, 9.0f, kbPadUi() ? 33.0f : 22.0f);
     ImFont* font = ImGui::GetFont();
     for (size_t i = 0; i < placed.size(); i++) {
@@ -3765,6 +3874,12 @@ void App::drawKeyboard(float top) {
         dl->AddRect(ImVec2(p.a.x - 3, p.a.y - 3), ImVec2(p.b.x + 3, p.b.y + 3), IM_COL32(0, 0, 0, 255), 6.0f, ImDrawFlags_None, 7.0f);
         dl->AddRect(ImVec2(p.a.x - 3, p.a.y - 3), ImVec2(p.b.x + 3, p.b.y + 3), IM_COL32(255, 220, 40, 255), 6.0f, ImDrawFlags_None, 4.0f);
     }
+    kbLook = std::move(look);
+    kbDrawnAt = ImGui::GetFrameCount();
+    kbVtx.assign(dl->VtxBuffer.Data + vtxFrom, dl->VtxBuffer.Data + dl->VtxBuffer.Size);
+    kbIdx.assign(dl->IdxBuffer.Data + idxFrom, dl->IdxBuffer.Data + dl->IdxBuffer.Size);
+    for (ImDrawIdx& i : kbIdx) i = ImDrawIdx(i - baseFrom);
+    if (dl->_VtxCurrentIdx - baseFrom != unsigned(kbVtx.size())) kbLook.clear();     // (it ran into another batch: don't keep it)
 }
 
 // The picture with the screen effects of the Android app's ScreenView:
@@ -3772,9 +3887,11 @@ void App::drawKeyboard(float top) {
 // sharp/fit/stretch sizing, a curved tube with darker corners, glow,
 // scanlines and an aperture-grille shadow mask.
 void App::drawScreen(float top) {
-    if (!m || pixels.empty()) return;
+    const std::vector<uint32_t>& picture = parallel ? front : pixels;
+    bool fresh = false;                     // a new texture, with nothing in it yet
+    if (!m || picture.empty()) return;
     int w = m->width(), h = m->height();
-    if (size_t(w) * size_t(h) != pixels.size()) return;
+    if (size_t(w) * size_t(h) != picture.size()) return;
     std::string fam = prof->family;
     if (!tex || w != texW || h != texH) {
         if (tex) SDL_DestroyTexture(tex);
@@ -3793,6 +3910,7 @@ void App::drawScreen(float top) {
         SDL_UpdateTexture(scanTex, nullptr, sl.data(), 4);
         SDL_SetTextureBlendMode(scanTex, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(scanTex, SDL_SCALEMODE_LINEAR);
+        fresh = true;
         texW = w; texH = h;
         previous.clear();
     }
@@ -3808,13 +3926,13 @@ void App::drawScreen(float top) {
     int scaleMode = settings.geti("scale", 1);        // 0 sharp, 1 fit, 2 stretch
 
     // the frame: blended with the last one, in the monitor's colour
-    const uint32_t* out = pixels.data();
-    size_t n = pixels.size();
+    const uint32_t* out = picture.data();
+    size_t n = picture.size();
     if (settings.geti("blend_" + fam, fam == "vic20")) {
-        if (previous.size() != n) previous = pixels;
+        if (previous.size() != n) previous = picture;
         shown.resize(n);
         for (size_t i = 0; i < n; i++) {
-            uint32_t a = pixels[i], b = previous[i];
+            uint32_t a = picture[i], b = previous[i];
             shown[i] = (((a & 0xFEFEFE) >> 1) + ((b & 0xFEFEFE) >> 1)) | 0xFF000000u;
             previous[i] = a;
         }
@@ -3822,7 +3940,7 @@ void App::drawScreen(float top) {
     } else previous.clear();
     const MonitorColour& mon = MONITORS[monitorIndex()];
     if (mon.r || mon.g || mon.b) {
-        if (out != shown.data()) { shown.assign(pixels.begin(), pixels.end()); out = shown.data(); }
+        if (out != shown.data()) { shown.assign(picture.begin(), picture.end()); out = shown.data(); }
         for (size_t i = 0; i < n; i++) {
             uint32_t c = shown[i];
             float l = (0.299f * float((c >> 16) & 255) + 0.587f * float((c >> 8) & 255) + 0.114f * float(c & 255)) * 1.25f;
@@ -3830,7 +3948,7 @@ void App::drawScreen(float top) {
             shown[i] = 0xFF000000u | ch(mon.r) << 16 | ch(mon.g) << 8 | ch(mon.b);
         }
     }
-    SDL_UpdateTexture(tex, nullptr, out, w * 4);
+    if (fresh || paused || parallel || framesRun) SDL_UpdateTexture(tex, nullptr, out, w * 4);      // (not the same one twice)
 
     int area[4] = {0, 0, w, h};
     if (!settings.geti("border", 1)) m->displayArea(area);
@@ -3898,7 +4016,7 @@ void App::drawScreen(float top) {
         if (!SDL_RenderGeometry(ren, t, mesh.data(), int(mesh.size()), idx.data(), int(idx.size()))) SDL_Log("geometry: %s", SDL_GetError());
     };
 
-    // (in window points: SDL scales it to pixels itself)
+    // (in window points: SDL scales it to picture itself)
     SDL_Rect clip = {int(std::floor(dst.x)), int(std::floor(dst.y)), int(std::ceil(dst.w)), int(std::ceil(dst.h))};
     SDL_SetRenderClipRect(ren, &clip);
     if (curve) drawMesh(tex);
@@ -4002,7 +4120,7 @@ static bool fatal(const char* what) {
     std::string msg = std::string(what) + ": " + SDL_GetError();
     SDL_Log("%s", msg.c_str());
     fprintf(stderr, APP_NAME ": %s\n", msg.c_str());
-#ifdef KB_SWITCH
+#ifdef KB_CONSOLE
     kbFatal(msg.c_str());
     return false;
 #endif
@@ -4016,14 +4134,23 @@ bool App::init() {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");      // (this SDL turns it off: the touch controls here work from it)
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
 #endif
+#ifdef KB_VITA
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");      // (the touch controls here work from it)
+    SDL_SetHint(SDL_HINT_VITA_ENABLE_BACK_TOUCH, "0");  // (where the fingers rest)
+#endif
     SDL_SetAppMetadata(APP_NAME, KILOBYTE_VERSION, APP_ID);
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return fatal("SDL_Init");
     kbStartLog("SDL started");
+#ifndef KB_CONSOLE
     const char* pref = SDL_GetPrefPath(APP_NAME, APP_NAME);
     prefDir = pref ? pref : "./";
+#endif
 #ifdef KB_SWITCH
     prefDir = "sdmc:/switch/" APP_NAME "/";             // wherever the .nro itself is
     SDL_CreateDirectory(prefDir.c_str());
+#endif
+#ifdef KB_VITA
+    prefDir = "ux0:/data/" APP_NAME "/";
 #endif
     userRomDir = prefDir + "roms/";
 #ifdef KB_IOS
@@ -4049,6 +4176,9 @@ bool App::init() {
     // the whole screen: 720p in the hand, 1080p in the dock (SDL changes it between them)
     scale = kbDocked() ? 2.4f : 1.6f;
     win = SDL_CreateWindow(APP_NAME, kbDocked() ? 1920 : 1280, kbDocked() ? 1080 : 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+#elif defined(KB_VITA)
+    scale = 1.25f;                                      // a 5" screen of 960 x 544
+    win = SDL_CreateWindow(APP_NAME, 960, 544, 0);
 #else
     win = SDL_CreateWindow(APP_NAME, int(960 * scale), int(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 #endif
@@ -4122,7 +4252,7 @@ bool App::init() {
     ImGui_ImplSDLRenderer3_Init(ren);
     if (kbPadUi()) {
         ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);     // (padNavigate gives it the controller)
-        if (!settings.geti("padHint", 0)) { settings.seti("padHint", 1); toast("Press + for the menu and - for the keyboard"); }
+        if (!settings.geti("padHint", 0)) { settings.seti("padHint", 1); toast("Press " PAD_MENU " for the menu and " PAD_KEYS " for the keyboard"); }
     }
     uiScale = scale;
 
@@ -4201,8 +4331,79 @@ static void testPad(int frame) {
     }
 }
 
+#ifdef KB_CONSOLE
+// In the log every ten seconds: how fast the computer runs, and how long a
+// frame of it takes to emulate (20 ms is all there is) and one to draw.
+void App::logSpeed() {
+    static uint64_t from = 0, last = 0;
+    static int shownFrames = 0;
+    uint64_t now = SDL_GetTicksNS();
+    shownFrames++;
+    static int late = 0;                    // pictures that came more than two of the screen's refreshes after the one before
+    static int pauses = 0;                  // ...and much more
+    static double worst = 0;
+    if (!from) { from = now; speedFrames = 0; speedNs = 0; shownFrames = 0; late = pauses = 0; worst = 0; last = now; }
+    double gap = double(now - last) / 1e6;
+    if (gap > 36) late++;
+    if (gap > 150) pauses++;
+    worst = std::max(worst, gap);
+    last = now;
+    if (last - from < 10000000000ull) return;
+    double s = double(now - from) / 1e9;
+    char b[200];
+    if (m && speedFrames) {
+        SDL_snprintf(b, sizeof b, "speed: %.0f%%, %.1f ms a frame; %.0f pictures a second, %d late, %d pauses (worst %.0f ms); model %s %d%s%s%s%s", speedFrames / s / m->frameRate() * 100,
+                     double(speedNs) / 1e6 / speedFrames, shownFrames / s, late, pauses, worst, prof->family, model, m->getOption(OPT_SECOND_PROCESSOR) > 0 ? ", second processor" : "", m->getOption(OPT_TELETEXT) > 0 ? ", teletext" : "", station() ? ", econet" : "", keyboardShown() ? ", keyboard" : "");
+        kbStartLog(b);
+    }
+    from = 0;
+}
+#endif
+
+// The computer emulated by a second processor, while this one draws. Only then:
+// menus, keys and all else that touches the computer happen with the helper
+// waiting. For the Vita, where a frame of a BBC takes most of the time there is.
+void App::startHelper() {
+#ifdef KB_VITA
+    parallel = true;
+#endif
+    if (SDL_getenv("KILOBYTE_PARALLEL")) parallel = true;           // tests
+    if (!parallel) return;
+    helperGo = SDL_CreateSemaphore(0);
+    helperDone = SDL_CreateSemaphore(0);
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, reinterpret_cast<void*>(+[](void* a) -> int {
+        App* app = static_cast<App*>(a);
+        kbHelperProcessor(1);
+        for (;;) {
+            SDL_WaitSemaphore(app->helperGo);
+            if (app->helperQuit) return 0;
+            app->runFrames();
+            SDL_SignalSemaphore(app->helperDone);
+        }
+    }));
+    SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, this);
+    SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "computer");
+    SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 2 * 1024 * 1024);
+    helper = helperGo && helperDone ? SDL_CreateThreadWithProperties(props) : nullptr;
+    SDL_DestroyProperties(props);
+    if (!helper) parallel = false;
+#ifdef KB_CONSOLE
+    kbStartLog(helper ? "the computer has a processor to itself" : "one processor for everything");
+#endif
+}
+void App::stopHelper() {
+    if (!helper) return;
+    helperQuit = true;
+    SDL_SignalSemaphore(helperGo);
+    SDL_WaitThread(helper, nullptr);
+    helper = nullptr;
+    parallel = false;
+}
+
 void App::run() {
     TestScript test = testScript();
+    startHelper();
     while (!quit) {
         if (test.at >= 0) {
             test.frame++;
@@ -4223,6 +4424,25 @@ void App::run() {
                     e.type = test.frame == cf ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
                     e.button.button = SDL_BUTTON_LEFT; e.button.down = test.frame == cf; e.button.x = cx; e.button.y = cy;
                     e.button.windowID = SDL_GetWindowID(win);
+                    SDL_PushEvent(&e);
+                }
+            }
+            if (const char* drag = SDL_getenv("KILOBYTE_DRAG")) {       // "x,y,x2,y2,frame,frames[/...]": a finger drags from there to there
+                for (const char* d = drag; d; d = strchr(d, '/') ? strchr(d, '/') + 1 : nullptr) {
+                    float x1, y1, x2, y2;
+                    int from, len;
+                    if (sscanf(d, "%f,%f,%f,%f,%d,%d", &x1, &y1, &x2, &y2, &from, &len) != 6 || test.frame < from || test.frame > from + len) continue;
+                    float k = float(test.frame - from) / float(len);
+                    SDL_Event e{};
+                    e.type = SDL_EVENT_MOUSE_MOTION; e.motion.which = SDL_TOUCH_MOUSEID; e.motion.windowID = SDL_GetWindowID(win);
+                    e.motion.x = x1 + (x2 - x1) * k; e.motion.y = y1 + (y2 - y1) * k;
+                    SDL_PushEvent(&e);
+                    if (test.frame != from && test.frame != from + len) continue;
+                    float x = e.motion.x, y = e.motion.y;
+                    e = SDL_Event{};
+                    e.type = test.frame == from ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+                    e.button.which = SDL_TOUCH_MOUSEID; e.button.windowID = SDL_GetWindowID(win);
+                    e.button.button = SDL_BUTTON_LEFT; e.button.down = test.frame == from; e.button.x = x; e.button.y = y;
                     SDL_PushEvent(&e);
                 }
             }
@@ -4302,6 +4522,14 @@ void App::run() {
         while (SDL_PollEvent(&e)) {
             if (touchUi() && sheetGesture(e)) continue;
             ImGui_ImplSDL3_ProcessEvent(&e);
+#ifdef KB_CONSOLE
+            // (where the finger is, whatever becomes of the mouse movement made from it)
+            if (e.type == SDL_EVENT_FINGER_MOTION && ImGui::GetIO().MouseDown[0] && SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_DIRECT) {
+                int fw = 0, fh = 0;
+                SDL_GetWindowSize(win, &fw, &fh);
+                ImGui::GetIO().AddMousePosEvent(e.tfinger.x * float(fw), e.tfinger.y * float(fh));
+            }
+#endif
             handleEvent(e);
         }
         for (auto& [purpose, path] : dialogs.take()) {
@@ -4339,7 +4567,7 @@ void App::run() {
             }
         }
         if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(10); lastTick = 0; continue; }
-        runFrames();
+        if (!parallel) { framesRun = 0; runFrames(); }
         writeBackDisk(false);
         writeBackTape(false);
         if (SDL_GetTicks() - lastHdFlush > 5000) { lastHdFlush = SDL_GetTicks(); flushHardDisk(); }
@@ -4376,14 +4604,34 @@ void App::run() {
         filebrowser::draw();
         ImGui::Render();
         ImGuiIO& io = ImGui::GetIO();
+        if (parallel) {                     // the next frame, while this picture is drawn and waits its turn
+            if (front.size() != pixels.size()) front = pixels;
+            std::swap(front, pixels);
+            framesRun = 0;
+            SDL_SignalSemaphore(helperGo);
+        }
         SDL_SetRenderScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         drawScreen(top);
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ren);
         SDL_RenderPresent(ren);
+        if (parallel) {
+            SDL_WaitSemaphore(helperDone);
+            // A computer that needs most of a refresh for a frame would often
+            // just miss the next one, and waste the wait for the one after:
+            // its pictures are shown as they're ready instead.
+            bool step = paused || !m || frameNs < (inStep ? 13e6 : 11e6);
+            if (step != inStep) { inStep = step; SDL_SetRenderVSync(ren, step ? 1 : 0); }
+            if (!inStep && !framesRun) SDL_Delay(2);
+            if (!framesRun) std::swap(front, pixels);       // (none was due: that's still the latest)
+        }
         if (int n = ImGui::GetFrameCount(); n == 1 || n == 60) kbStartLog(n == 1 ? "first picture shown" : "60 pictures shown");
+#ifdef KB_CONSOLE
+        logSpeed();
+#endif
     }
+    stopHelper();
 }
 
 void App::shutdown() {

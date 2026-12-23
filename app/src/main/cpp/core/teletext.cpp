@@ -27,6 +27,7 @@ struct Channel {
     PageService service;                   // a service's pages, before the file or server
 };
 Channel ch[CHANNELS];
+int asked[CHANNELS] = {};                  // counts the calls to setService for each: the last one made has its way
 std::mutex lock;
 
 void closeSock(Channel& c) {
@@ -129,6 +130,8 @@ void setServer(const std::string& host, int basePort) {
 }
 
 int setService(int n, const std::string& folder, const std::string& name) {
+    int mine;
+    { std::lock_guard<std::mutex> g(lock); mine = ++asked[n & 3]; }
     std::vector<TtiPage> pages;
     std::string conf;
     if (!folder.empty()) {
@@ -147,8 +150,10 @@ int setService(int n, const std::string& folder, const std::string& name) {
     }
     int count = 0, last = -1;
     for (auto& p : pages) if (p.num != last) { count++; last = p.num; }
-    std::lock_guard<std::mutex> g(lock);
-    ch[n & 3].service.set(std::move(pages), headerTemplate(conf), name);
+    PageService made;
+    made.set(std::move(pages), headerTemplate(conf), name);
+    std::lock_guard<std::mutex> g(lock);           // (let go before `made`, which has the old pages, goes)
+    if (asked[n & 3] == mine) std::swap(ch[n & 3].service, made);
     return count;
 }
 

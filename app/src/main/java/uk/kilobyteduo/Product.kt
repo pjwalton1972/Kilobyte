@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pete Walton
 package uk.kilobyteduo
 
-/** Which app this build is: Kilobyte, or RetroBeeb (the BBC Micro family alone). From the build (-Pproduct). */
+/** Which app this build is: Kilobyte, or RetroBeeb (Acorn's 8-bit computers alone). From the build (-Pproduct). */
 object Product {
     val NAME: String = BuildConfig.APP_NAME
     /** The folder in the user's storage for games, discs and the rest. */

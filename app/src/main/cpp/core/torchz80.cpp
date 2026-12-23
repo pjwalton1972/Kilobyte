@@ -6,11 +6,8 @@
 // ---------------------------------------------------------------- 8255
 
 uint8_t Ppi8255::portC() const {
-    uint8_t v = 0;
-    for (int bit = 0; bit < 8; bit++) {
-        bool out = bit < 4 ? !(ctrl & 0x01) : !(ctrl & 0x08);
-        if ((out ? c : inC) & (1 << bit)) v |= uint8_t(1 << bit);
-    }
+    const uint8_t outs = uint8_t(((ctrl & 0x01) ? 0 : 0x0F) | ((ctrl & 0x08) ? 0 : 0xF0));
+    uint8_t v = uint8_t((c & outs) | (inC & ~outs));
     if (modeA1()) {
         v &= ~0xC8;
         if (!(ctrl & 0x10)) v |= (obfA ? 0x80 : 0) | (inteA ? 0x40 : 0);     // output: OBF, INTE (ACK's bit)
@@ -109,6 +106,7 @@ void TorchZ80::reset() {
     z80.reset();
     romOn = true;
     budget = 0;
+    spin.forget();
     sync();
 }
 
@@ -117,18 +115,23 @@ void TorchZ80::sync() {
     via.inA = ppi.outA();
     ppi.setPC2(via.cb2High());
     ppi.setPC6(via.ca2High());
-    via.setCA1(ppi.pc(7));
-    via.setCB1(ppi.pc(1));
+    const uint8_t pc = ppi.portC();
+    via.setCA1(pc & 0x80);
+    via.setCB1(pc & 0x02);
+    uint32_t now = uint32_t(pc) | uint32_t(ppi.inB) << 8;
+    if (now != lines) { lines = now; spin.changes++; }
 }
 
 uint8_t TorchZ80::hostRead(int offset) {
     if (offset & 0x10) return 0xFF;
+    spin.forget();
     uint8_t v = via.read(offset & 15);
     sync();
     return v;
 }
 
 void TorchZ80::hostWrite(int offset, uint8_t v) {
+    spin.forget();
     if (offset & 0x10) { z80.reset(); romOn = true; }       // the reset latch
     via.write(offset & 15, v);
     sync();
@@ -136,7 +139,8 @@ void TorchZ80::hostWrite(int offset, uint8_t v) {
 
 uint8_t TorchZ80::in(uint16_t port) {
     if (port & 0xF8) return 0xFF;
-    romOn = !(port & 4);
+    if (romOn != !(port & 4)) { romOn = !romOn; spin.changes++; }
+    if ((port & 3) == 2) spin.asked = true; else spin.changes++;
     uint8_t v = ppi.read(port & 3);
     sync();
     return v;
@@ -144,14 +148,35 @@ uint8_t TorchZ80::in(uint16_t port) {
 
 void TorchZ80::out(uint16_t port, uint8_t v) {
     if (port & 0xF8) return;
+    spin.changes++;
     ppi.write(port & 3, v);
     sync();
+}
+
+int TorchZ80::registers(uint8_t* p) const {
+    uint8_t* q = p;
+    auto put = [&](const auto& v) { memcpy(q, &v, sizeof v); q += sizeof v; };
+    const Z80& z = z80;
+    put(uint32_t(z.PC));                                // (R counts instructions: see run)
+    put(z.A); put(z.F); put(z.BC); put(z.DE); put(z.HL); put(z.A_); put(z.F_); put(z.BC_); put(z.DE_); put(z.HL_);
+    put(z.IX); put(z.IY); put(z.SP); put(z.WZ); put(z.I); put(z.iff1); put(z.iff2); put(z.halted); put(z.im); put(z.eiDelay);
+    return int(q - p);
 }
 
 void TorchZ80::run(int hostCycles) {
     if (!hasRom()) return;
     budget += hostCycles * 2;                                 // 4 MHz against 2 MHz
-    while (budget > 0) budget -= z80.step();
+    auto passTime = [this] {
+        int n = spin.rounds(budget);
+        budget -= n * spin.period;
+        z80.R = uint8_t((z80.R & 0x80) | ((z80.R + n * spin.counted) & 0x7F));
+    };
+    if (spin.on) { if (spinning()) passTime(); else spin.forget(); }
+    while (budget > 0) {
+        int c = z80.step();
+        budget -= c;
+        if (spin.after(c, spin.changes, z80.R, [this](uint8_t* p) { return registers(p); })) passTime();
+    }
     via.tick(hostCycles);
     sync();
 }
@@ -176,4 +201,5 @@ void TorchZ80::load(StateReader& r) {
     via.load(r); ppi.load(r);
     r.bytes(ram, sizeof ram);
     romOn = r.u8(); budget = int32_t(r.u32());
+    spin.forget();
 }

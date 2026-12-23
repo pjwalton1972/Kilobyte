@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-class Bbc : public Machine, public Bus6502 {
+class Bbc : public Machine, public Bus6502, private QuickBus {
 public:
     // RS423 (the 6850 with the serial ULA set to RS423) goes to the WiFi modem.
     bool hasSerialPort() const override { return true; }
@@ -113,12 +113,28 @@ private:
     uint8_t romSel = 0;
     bool dfsFitted = true;              // the disc ROM is fitted (off for tapes, so PAGE is &E00)
     uint8_t ttxFont[3 * 96 * 160];
-    uint64_t cycles = 0;
     uint64_t frameStartCycle = 0;
     bool frameDone = false;
     uint32_t frameCount = 0;
 
     uint8_t memRead(uint16_t a);
+    const uint8_t* memAt(uint16_t a) const;
+    const uint8_t* masterAt(uint16_t a) const;
+    bool mapped = false;                // (page[]: see mapPages)
+    void mapPages();
+    void unmapPages();
+    bool fast8271 = false, extras = false;      // what clock() has to look after (see noteFitted)
+    void noteFitted();
+    uint64_t served = 0, drawnTo = 0;       // cycles: chips run up to, picture drawn up to (see service)
+    void service();
+    uint64_t chipsDue = 0, extrasServed = 0;    // the same for the computer's own chips, and the add-ons
+    bool chipsIrq = false;
+    void whenDue();
+    void dueNow() { due = chipsDue = 0; }
+    void serviceExtras(int eighths, int sixteenths);
+    int untilExtras() const;
+    int netLag = 0;
+    void drawUpToNow();
     void memWrite(uint16_t a, uint8_t v);
     uint8_t fredRead(uint16_t a);
     void fredWrite(uint16_t a, uint8_t v);
@@ -248,14 +264,13 @@ private:
         if (a >= 0x3000 && ((master && (acccon & 1)) || (bplus && (bpShadow & 0x80)))) return lynne[a - 0x3000];
         return ram[a & ramMask];
     }
-    uint8_t masterRead(uint16_t a);
     void masterWrite(uint16_t a, uint8_t v);
     uint8_t cmosRead(int reg) const;
     void cmosUpdate();
     uint8_t sheilaRead(uint16_t a);
     void sheilaWrite(uint16_t a, uint8_t v);
     static bool slowDevice(uint16_t a);
-    void clock();
+    void clock() { if (++cycles >= due) whenDue(); }
     void slowAccess();
 
     // system VIA: slow data bus, IC32 latch, keyboard
@@ -284,9 +299,11 @@ private:
     int cursorDraw = 0;
     uint32_t crtcFrames = 0;
     int beamLine = 0, lineX = 0;
-    uint32_t fb[W * H];
+    uint32_t* fb = nullptr;             // the picture being drawn: runFrame's
+    int fbLines = 0;                    // (none between frames)
     void crtcTick();
     void renderChar(bool displayed);
+    bool renderRun(int k);
     void putPixels(int x, int n, uint32_t c);
 
     // SAA5050
@@ -295,6 +312,9 @@ private:
     bool ttxWasDbl = false, ttxNextDbl = false, ttxFlashOn = true;
     uint8_t ttxHeld = 0x20, ttxBuf[2] = {0xFF, 0xFF};
     int ttxFlashTime = 0;
+    uint32_t colour[16];                // the palette as it shows now
+    bool coloursReady = false;
+    bool redrawn = false;               // the beam has been back to the top within this frame
     void ttxLineStart();
     void ttxRender(int x, uint8_t dat);
 

@@ -13,7 +13,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <urlmon.h>
-#elif !defined(__APPLE__) && !defined(KB_SWITCH)
+#elif !defined(__APPLE__) && !defined(KB_CONSOLE)
 #include <spawn.h>
 #include <sys/wait.h>
 extern char** environ;
@@ -53,7 +53,7 @@ void kbPrintPdf(const std::string& path, const std::string&) {
 #endif
 
 bool kbPadUi() {
-#ifdef KB_SWITCH
+#ifdef KB_CONSOLE
     return true;
 #else
     static const bool t = SDL_getenv("KILOBYTE_PADUI") != nullptr;
@@ -68,7 +68,7 @@ void kbShowOpenFolderDialog(SDL_DialogFileCallback cb, void* ud, SDL_Window* win
 }
 
 bool kbReplaceFile(const std::string& from, const std::string& to) {
-#ifdef KB_SWITCH
+#ifdef KB_CONSOLE
     // its file system won't rename over a file that's there
     SDL_PathInfo pi;
     if (SDL_GetPathInfo(from.c_str(), &pi) && pi.type == SDL_PATHTYPE_FILE) remove(to.c_str());
@@ -76,16 +76,17 @@ bool kbReplaceFile(const std::string& from, const std::string& to) {
     return SDL_RenamePath(from.c_str(), to.c_str());
 }
 
-#ifndef KB_SWITCH
+#ifndef KB_CONSOLE
 void kbSystemStart() {}
 void kbSystemEnd() { background::stop(); }        // (only where threads are kept: see core/background.h)
 void kbStartLog(const char*) {}
 void kbFatal(const char*) {}
 bool kbDocked() { return false; }
+bool kbRightChooses() { return false; }
 std::string kbFetchError() { return ""; }
 #endif
 
-#if !defined(__APPLE__) && !defined(KB_SWITCH)
+#if !defined(__APPLE__) && !defined(KB_CONSOLE)
 // kbFetch: curl (Linux has it, and Windows 10 and 11 have curl.exe), with the
 // response's headers in a file beside, for the status and the ETag.
 static bool runCurl(const std::vector<std::string>& args);

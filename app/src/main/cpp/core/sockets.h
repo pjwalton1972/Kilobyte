@@ -74,7 +74,11 @@ inline int open(int family, int type, int protocol) {
     return fd;
 }
 inline void close(int fd) { if (fd >= 0) ::close(fd); }
+#ifdef __vita__
+inline void nonBlocking(int fd) { int one = 1; ::setsockopt(fd, SOL_SOCKET, SO_NONBLOCK, &one, sizeof one); }
+#else
 inline void nonBlocking(int fd) { int f = ::fcntl(fd, F_GETFL, 0); ::fcntl(fd, F_SETFL, f | O_NONBLOCK); }
+#endif
 inline bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK; }
 inline bool connecting() { return errno == EINPROGRESS; }
 inline int poll(pollfd* p, unsigned long n, int ms) { return ::poll(p, nfds_t(n), ms); }

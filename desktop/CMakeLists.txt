@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
 # Kilobyte for desktop computers: macOS, Windows and Linux; and iPad and iPhone;
-# and the Nintendo Switch (homebrew, with devkitPro's tools).
+# and the Nintendo Switch and PlayStation Vita (homebrew, with devkitPro's tools and vitasdk).
 #   cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 #   cmake -S desktop -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS   (then xcodebuild)
 #   $DEVKITPRO/portlibs/switch/bin/aarch64-none-elf-cmake -S desktop -B build-switch -DCMAKE_BUILD_TYPE=Release
+#   cmake -S desktop -B build-vita -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
 # -DKILOBYTE_DEV_ROMS=ON also bundles app/src/personal/assets/roms (developer
 # builds only).
 cmake_minimum_required(VERSION 3.22)
@@ -22,7 +23,7 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 option(KILOBYTE_DEV_ROMS "Bundle the developer build's extra ROMs" OFF)
-# Which app: kilobyte (every computer) or retrobeeb (the BBC Micro family, in
+# Which app: kilobyte (every computer) or retrobeeb (Acorn's 8-bit computers, in
 # BBC colours, with its own name, icons and identifiers).
 set(KILOBYTE_PRODUCT "kilobyte" CACHE STRING "The app to build: kilobyte or retrobeeb")
 if(KILOBYTE_PRODUCT STREQUAL "retrobeeb")
@@ -148,9 +149,9 @@ set(FONT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/DejaVuSans.ttf ${CMAK
 list(APPEND LICENCE_FILES ${ROOT}/LICENSE)
 
 if(RETROBEEB)
-    # the BBC family's ROMs (and its network and second processor ROMs) only,
+    # the BBC's, Electron's and Atom's ROMs (and its network and second processor ROMs) only,
     # without the other computers' free ROMs' notices or template disks
-    list(FILTER ROM_FILES INCLUDE REGEX "/(bbc[^/]*|amcom-[^/]*)$")
+    list(FILTER ROM_FILES INCLUDE REGEX "/(bbc[^/]*|amcom-[^/]*|electron-[^/]*|atom-[^/]*)$")
     list(FILTER LICENCE_FILES EXCLUDE REGEX "/(emutos\\.txt|minerva-[^/]*|open-roms-[^/]*|seabios[^/]*)$")
     set(DISK_FILES)
     # the discs that come with RetroBeeb, put in its games folder on first run
@@ -162,7 +163,7 @@ else()
     set(APP_ICON ${PRODUCT_MAC_ICON})
 endif()
 add_executable(Kilobyte MACOSX_BUNDLE
-    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/ttxservices.cpp src/platform.cpp src/platform_switch.cpp src/filebrowser.cpp src/boxart.cpp src/library.cpp
+    src/main.cpp src/detect.cpp src/harddisk.cpp src/keymap.cpp src/modem.cpp src/zipread.cpp src/ttxservices.cpp src/platform.cpp src/platform_switch.cpp src/platform_vita.cpp src/consolenet.cpp src/filebrowser.cpp src/boxart.cpp src/library.cpp
     ${IMGUI_SOURCES} ${ROM_FILES} ${DISK_FILES} ${INCLUDED_DISCS} ${LICENCE_FILES} ${FONT_FILES} ${APP_ICON})
 target_include_directories(Kilobyte PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${stb_SOURCE_DIR})
 target_link_libraries(Kilobyte PRIVATE Threads::Threads)
@@ -256,6 +257,11 @@ elseif(APPLE)
 else()
     # beside the program: roms/ and licenses/ (on the Switch, in the .nro's own file system)
     set(DATA_DIR $<TARGET_FILE_DIR:Kilobyte>)
+    if(VITA)
+        set(DATA_DIR ${CMAKE_BINARY_DIR}/vpk)       # (what goes in the .vpk)
+        file(MAKE_DIRECTORY ${DATA_DIR}/roms ${DATA_DIR}/licenses ${DATA_DIR}/fonts ${DATA_DIR}/discs)
+        list(APPEND LICENCE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/vita/vita-libraries.txt)
+    endif()
     if(NINTENDO_SWITCH)
         set(DATA_DIR ${CMAKE_BINARY_DIR}/romfs)
         file(MAKE_DIRECTORY ${DATA_DIR})
@@ -294,5 +300,33 @@ else()
         nx_generate_nacp(OUTPUT ${PRODUCT_NAME}.nacp NAME "${PRODUCT_NAME}" AUTHOR "Pete Walton" VERSION "${KILOBYTE_VERSION}")
         nx_create_nro(Kilobyte OUTPUT ${PRODUCT_NAME}.nro ICON ${CMAKE_CURRENT_SOURCE_DIR}/switch/${PRODUCT_LOWER}.jpg
             NACP ${PRODUCT_NAME}.nacp ROMFS ${DATA_DIR})
+    endif()
+    if(VITA)
+        include(${VITASDK}/share/vita.cmake REQUIRED)
+        # websites' certificates are checked against this list (Mozilla's, as Linux has it)
+        set(CA_BUNDLE /etc/ssl/certs/ca-certificates.crt CACHE FILEPATH "The certificate authorities' list to include")
+        string(TIMESTAMP BUILT "%s" UTC)          # (a clock behind this is wrong)
+        target_compile_definitions(Kilobyte PRIVATE KB_BUILT=${BUILT} IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+        # (the whole of pthread: std::thread only refers to it weakly)
+        target_link_libraries(Kilobyte PRIVATE curl mbedtls mbedx509 mbedcrypto zstd ZLIB::ZLIB -Wl,--whole-archive pthread -Wl,--no-whole-archive
+            SceNet_stub SceNetCtl_stub SceSysmodule_stub ScePower_stub SceAppUtil_stub SceCommonDialog_stub SceRtc_stub SceLibKernel_stub)
+        string(REGEX MATCHALL "[0-9]+" V "${KILOBYTE_VERSION}")           # 0.4.47 is 04.47 to a Vita
+        list(GET V 1 V1)
+        list(GET V 2 V2)
+        if(V1 LESS 10)
+            set(V1 "0${V1}")
+        endif()
+        if(V2 LESS 10)
+            set(V2 "0${V2}")
+        endif()
+        set_target_properties(Kilobyte PROPERTIES OUTPUT_NAME Kilobyte)     # (vita_create_self goes by the target's name)
+        # vita-elf-create puts a table after the program's code, and fails if that
+        # ends just short of a 64K boundary: then build it with this padding.
+        set(VITA_PAD 16 CACHE STRING "Bytes of padding in the program")
+        set_source_files_properties(src/platform_vita.cpp PROPERTIES COMPILE_DEFINITIONS VITA_PAD=${VITA_PAD})
+        vita_create_self(eboot.bin Kilobyte)
+        vita_create_vpk(${PRODUCT_NAME}.vpk RBEB00001 eboot.bin VERSION ${V1}.${V2} NAME ${PRODUCT_NAME}
+            FILE ${DATA_DIR}/roms roms ${DATA_DIR}/licenses licenses ${DATA_DIR}/fonts fonts ${DATA_DIR}/discs discs
+                 ${CA_BUNDLE} cacert.pem ${CMAKE_CURRENT_SOURCE_DIR}/vita/sce_sys sce_sys)
     endif()
 endif()

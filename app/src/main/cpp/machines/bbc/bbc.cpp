@@ -112,7 +112,6 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
     memset(eeprom, 0xFF, sizeof eeprom);
     memcpy(eeprom, EEPROM_DEFAULT, sizeof EEPROM_DEFAULT);
     eeprom[127] = 0x30;
-    memset(fb, 0, sizeof fb);
     powerOn();
 }
 
@@ -297,6 +296,10 @@ void Bbc::powerOn() {
 }
 
 void Bbc::reset() {
+    cpu.quick = this;
+    noteFitted();
+    served = extrasServed = drawnTo = cycles;
+    dueNow();
     ttx.reset();
     fdc8271.reset();
     sysVia.reset(); userVia.reset();
@@ -329,6 +332,7 @@ void Bbc::reset() {
     cpu.rockwell = false;
     cpu.reset();
     cpu.exact = true;
+    service(); dueNow();
 }
 
 int Bbc::swBank(int b) const {
@@ -399,7 +403,7 @@ int Bbc::getOption(int id) const {
 void Bbc::setKey(int key, bool down) {
     if (key == KEY_BREAK) {
         // BREAK resets the processor only; the MOS sees a "soft" reset.
-        if (!down) { cpu.reset(); cpu.exact = true; }
+        if (!down) { dueNow(); cpu.reset(); cpu.exact = true; service(); dueNow(); }
         return;
     }
     if (key < 0 || key >= 0x80 || (key & 15) > (master ? 12 : 9)) return;
@@ -415,30 +419,55 @@ bool Bbc::keyDown(int row, int col) const {
 
 // ---------------------------------------------------------------- memory
 
-uint8_t Bbc::memRead(uint16_t a) {
-    if (master) return masterRead(a);
-    if (a < 0x8000) return (bplus && a >= 0x3000 && bpShadowCpu()) ? lynne[a - 0x3000] : ram[a & ramMask];
+// Where a byte the CPU reads is (never the I/O pages, &FC00-&FEFF).
+static const uint8_t NOTHING[1] = {0xFF};
+const uint8_t* Bbc::memAt(uint16_t a) const {
+    if (master) return masterAt(a);
+    if (a < 0x8000) return (bplus && a >= 0x3000 && bpShadowCpu()) ? &lynne[a - 0x3000] : &ram[a & ramMask];
     if (a < 0xC000) {
         if (bplus) {
-            if ((romSel & 0x80) && a < 0xB000) return bpRam[a - 0x8000];
+            if ((romSel & 0x80) && a < 0xB000) return &bpRam[a - 0x8000];
         }
         int slot = romSel & 15;
-        if (int sw = swBank(slot); sw >= 0) return swram[sw][a & 0x3FFF];
-        if (!userRom[slot].empty()) return userRom[slot][a & 0x3FFF];
+        if (int sw = swBank(slot); sw >= 0) return &swram[sw][a & 0x3FFF];
+        if (!userRom[slot].empty()) return &userRom[slot][a & 0x3FFF];
         if (acw && (slot == SLOT_ADFS || slot == SLOT_DFS)) slot ^= SLOT_ADFS ^ SLOT_DFS;   // (the Workstation's ADFS comes first)
-        if (torchOn) { if (slot == 15) return mcp()[a & 0x3FFF]; if (slot == 11) slot = 15; }   // (MCP must come first: BASIC moves to 11)
-        if (znosOn() && slot == (adfsFitted() ? 10 : 13)) return znos[a & 0x3FFF];   // (above NFS, which passes unknown commands on)
-        if (slot == 0 && atsOn()) return ats[a & 0x3FFF];
+        if (torchOn) { if (slot == 15) return &mcp()[a & 0x3FFF]; if (slot == 11) slot = 15; }   // (MCP must come first: BASIC moves to 11)
+        if (znosOn() && slot == (adfsFitted() ? 10 : 13)) return &znos[a & 0x3FFF];   // (above NFS, which passes unknown commands on)
+        if (slot == 0 && atsOn()) return &ats[a & 0x3FFF];
         const auto& r = romSlot[slot];
-        if (slot == SLOT_DFS && !dfsFitted) return 0xFF;
-        if (slot == SLOT_DFS && on8271()) return dfs8271[a & 0x3FFF];
-        if (slot == SLOT_ADFS && !adfsFitted()) return 0xFF;   // (fitted for a Winchester or an ADFS floppy)
-        if (slot == 12) { if (auto* n = econetRom()) return (*n)[a & 0x3FFF]; }
-        return r.empty() ? 0xFF : r[a & 0x3FFF];
+        if (slot == SLOT_DFS && !dfsFitted) return NOTHING;
+        if (slot == SLOT_DFS && on8271()) return &dfs8271[a & 0x3FFF];
+        if (slot == SLOT_ADFS && !adfsFitted()) return NOTHING;   // (fitted for a Winchester or an ADFS floppy)
+        if (slot == 12) { if (auto* n = econetRom()) return &(*n)[a & 0x3FFF]; }
+        return r.empty() ? NOTHING : &r[a & 0x3FFF];
     }
-    if (a < 0xFC00 || a >= 0xFF00) return bplus ? (acw ? mosAbc : mosBplus)[a & 0x3FFF] : os[a & 0x3FFF];
-    if (a < 0xFE00) return fredRead(a);
-    return sheilaRead(a);
+    return bplus ? &(acw ? mosAbc : mosBplus)[a & 0x3FFF] : &os[a & 0x3FFF];
+}
+
+uint8_t Bbc::memRead(uint16_t a) {
+    if (a >= 0xFC00 && a < 0xFE00) return fredRead(a);
+    if (a >= 0xFE00 && a < 0xFF00) return sheilaRead(a);
+    return *memAt(a);
+}
+
+// The map of pages that reads go by, here and in the CPU: made afresh at the
+// start of a frame and after a write to the paging registers, which is all
+// that can change it (options, discs and saved states come between frames). No
+// entry: the I/O pages, and what takes working out (the screen's shadow RAM can
+// depend on where the program is running).
+void Bbc::mapPages() {
+    mapped = true;
+    for (int pg = 0; pg < 16; pg++) {
+        bool byPc = pg >= 3 && pg < 8 && (master ? (acccon & 6) == 2 : bplus && (bpShadow & 0x80));
+        const uint8_t* at = byPc ? nullptr : memAt(uint16_t(pg << 12));
+        for (int i = 0; i < 16; i++) page[pg * 16 + i] = !at || at == NOTHING ? nullptr : at + i * 256;
+    }
+    page[0xFC] = page[0xFD] = page[0xFE] = nullptr;
+}
+void Bbc::unmapPages() {
+    mapped = false;
+    std::fill(page, page + 256, nullptr);
 }
 
 void Bbc::memWrite(uint16_t a, uint8_t v) {
@@ -458,30 +487,28 @@ void Bbc::memWrite(uint16_t a, uint8_t v) {
 }
 
 // Master 128: shadow RAM, ANDY, HAZEL, sideways RAM and the MOS 3.20 ROMs.
-uint8_t Bbc::masterRead(uint16_t a) {
-    if (a < 0x3000) return ram[a];
-    if (a < 0x8000) return shadowCpu() ? lynne[a - 0x3000] : ram[a];
+const uint8_t* Bbc::masterAt(uint16_t a) const {
+    if (a < 0x3000) return &ram[a];
+    if (a < 0x8000) return shadowCpu() ? &lynne[a - 0x3000] : &ram[a];
     if (a < 0xC000) {
-        if (a < 0x9000 && (romSel & 0x80)) return andy[a & 0xFFF];
+        if (a < 0x9000 && (romSel & 0x80)) return &andy[a & 0xFFF];
         int b = romSel & 15;
-        if (b >= 4 && b <= 7) return swram[b - 4][a & 0x3FFF];
-        if (!userRom[b].empty()) return userRom[b][a & 0x3FFF];
+        if (b >= 4 && b <= 7) return &swram[b - 4][a & 0x3FFF];
+        if (!userRom[b].empty()) return &userRom[b][a & 0x3FFF];
         if (compact) {
             // Its Econet module's network ROM goes in bank 8, as on the Master.
-            if (b == 8) { if (auto* n = econetRom()) return (*n)[a & 0x3FFF]; }
+            if (b == 8) { if (auto* n = econetRom()) return &(*n)[a & 0x3FFF]; }
             const auto& r = b >= 8 ? compactRom[b] : masterRom[b];
-            return r.empty() ? 0xFF : r[a & 0x3FFF];
+            return r.empty() ? NOTHING : &r[a & 0x3FFF];
         }
-        if (b == 8) { if (auto* n = econetRom()) return (*n)[a & 0x3FFF]; }
-        if (b == 3 && torchOn) return mcp()[a & 0x3FFF];
-        if (b == 2 && znosOn()) return znos[a & 0x3FFF];
-        if (b == 0 && atsOn()) return ats[a & 0x3FFF];
-        return masterRom[b].empty() ? 0xFF : masterRom[b][a & 0x3FFF];
+        if (b == 8) { if (auto* n = econetRom()) return &(*n)[a & 0x3FFF]; }
+        if (b == 3 && torchOn) return &mcp()[a & 0x3FFF];
+        if (b == 2 && znosOn()) return &znos[a & 0x3FFF];
+        if (b == 0 && atsOn()) return &ats[a & 0x3FFF];
+        return masterRom[b].empty() ? NOTHING : &masterRom[b][a & 0x3FFF];
     }
-    if (a < 0xE000 && (acccon & 8)) return hazel[a & 0x1FFF];
-    if (a < 0xFC00 || a >= 0xFF00) return compact ? mos510[a & 0x3FFF] : mos320[a & 0x3FFF];
-    if (a < 0xFE00) return fredRead(a);
-    return sheilaRead(a);
+    if (a < 0xE000 && (acccon & 8)) return &hazel[a & 0x1FFF];
+    return compact ? &mos510[a & 0x3FFF] : &mos320[a & 0x3FFF];
 }
 
 void Bbc::masterWrite(uint16_t a, uint8_t v) {
@@ -587,13 +614,29 @@ void Bbc::slowAccess() {
 
 uint8_t Bbc::read(uint16_t a) {
     clock();
+    if (a < 0xFC00 || a >= 0xFF00) {
+        if (!mapped) {
+            if (!fb) return *memAt(a);          // (between frames, as the machine is changed)
+            mapPages();
+        }
+        return *memAt(a);
+    }
     if (slowDevice(a)) slowAccess();
+    service();
+    dueNow();                                // (what the access did shows in the next cycle)
     return memRead(a);
 }
 
 void Bbc::write(uint16_t a, uint8_t v) {
     clock();
-    if (slowDevice(a)) slowAccess();
+    if (a < 0x8000) {
+        drawUpToNow();                      // (the screen as it was before this)
+        if (a < 0x3000) { ram[a & ramMask] = v; return; }
+    } else if (a >= 0xFC00 && a < 0xFF00) {
+        if (slowDevice(a)) slowAccess();
+        service();
+        dueNow();
+    }
     memWrite(a, v);
 }
 
@@ -691,8 +734,8 @@ void Bbc::sheilaWrite(uint16_t a, uint8_t v) {
             return;
         }
         if (a >= 0xFE28 && a < 0xFE30) { fdcWrite(a & 3, v); return; }
-        if (a >= 0xFE30 && a < 0xFE34) { romSel = v & 0x8F; return; }
-        if (a >= 0xFE34 && a < 0xFE38) { acccon = v; return; }
+        if (a >= 0xFE30 && a < 0xFE34) { romSel = v & 0x8F; unmapPages(); return; }
+        if (a >= 0xFE34 && a < 0xFE38) { acccon = v; unmapPages(); return; }
         if (a >= 0xFE80 && a < 0xFEE0) return;
     }
     switch (a & 0xE0) {
@@ -734,11 +777,13 @@ void Bbc::sheilaWrite(uint16_t a, uint8_t v) {
             return;
         case 0x20:
             if (a & 0x10) {
+                unmapPages();
                 if (bplus && (a & 4)) bpShadow = v;          // the B+'s shadow RAM (&FE34)
                 else romSel = bplus ? (v & 0x8F) : (v & 15);  // ROMSEL (&FE30); the B+'s bit 7: its RAM at &8000
             }
             else if (!(a & 1)) ulaCtrl = v;
             else ulaPal[v >> 4] = (v & 0x0F) ^ 7;
+            coloursReady = false;
             return;
         case 0x40: sysVia.write(a & 15, v); sysViaWritten(a & 15); return;
         case 0x60:
@@ -860,34 +905,140 @@ void Bbc::i2cUpdate() {
 
 // ---------------------------------------------------------------- timing
 
-void Bbc::clock() {
-    cycles++;
-    if (!(cycles & 1)) {
-        sysVia.tick(1);
-        userVia.tick(1);
+// The CPU's accesses each take a cycle, and clock() counts them. The other
+// chips are brought up to date only when it can matter: service() runs them all
+// up to the present cycle, before any access to the I/O pages, and at `due`,
+// the next cycle in which one of them could do something the CPU might notice
+// (a timer running out, a byte from the disc, the end of a scan line...). The
+// picture is also drawn up to date before anything is written to RAM. So it
+// all happens in the cycle it always did.
+
+// What this machine has fitted: only changed between frames.
+void Bbc::noteFitted() {
+    fast8271 = on8271();
+    extras = tubeOn || torchOn || ttx.fitted || econetStation || scsi.present();
+}
+
+void Bbc::drawUpToNow() {
+    uint64_t from = drawnTo;
+    drawnTo = cycles;
+    // a character every cycle in the fast modes, every other one in the rest
+    int n = (ulaCtrl & 0x10) ? int(cycles - from) : int(((cycles + 1) >> 1) - ((from + 1) >> 1));
+    if (n <= 0) return;
+    if (!coloursReady) {                    // (after a change to the palette or the flashing colours)
+        coloursReady = true;
+        for (int i = 0; i < 16; i++) colour[i] = COLOURS[(ulaPal[i] ^ ((ulaPal[i] & 8) && (ulaCtrl & 1) ? 7 : 0)) & 7];
+    }
+    int cw = (ulaCtrl & 0x10) ? 8 : 16;
+    while (n > 0) {
+        // The blank border: straight on to the next sync or the end of the
+        // line, the picture being black already.
+        if ((!hdisp || hc == crtc[1]) && !cursorDraw && !redrawn && (!(ulaCtrl & 2) || (ttxBuf[0] & ttxBuf[1]) == 0xFF)) {
+            int sync = (crtc[2] - hc) & 0xFF;
+            int k = std::min(n, (crtc[0] - hc) & 0xFF);
+            if (sync) k = std::min(k, sync);
+            if (k > 0) {
+                hdisp = false;
+                if (!sync) { beamLine++; lineX = 0; }
+                lineX += k * cw;
+                hc = (hc + k) & 0xFF;
+                n -= k;
+                continue;
+            }
+        }
+        // Characters with nothing particular about them: all together.
+        if (hdisp && !cursorDraw && !(ulaCtrl & 2)) {
+            int k = std::min(n, std::min((crtc[1] - hc) & 0xFF, std::min((crtc[2] - hc) & 0xFF, (crtc[0] - hc) & 0xFF)));
+            if (cursorLine && cursorBlinkOn) {
+                int to = int(((crtc[14] << 8) | crtc[15]) & 0x3FFF) - int(ma);
+                if (to >= 0) k = std::min(k, to);
+            }
+            if (k > 0 && renderRun(k)) {
+                lineX += k * cw;
+                hc = (hc + k) & 0xFF;
+                n -= k;
+                continue;
+            }
+        }
+        crtcTick();
+        n--;
+    }
+}
+
+
+void Bbc::service() {
+    int n = int(cycles - served);
+    if (n <= 0) return;
+    int halves = int((cycles >> 1) - (served >> 1)), eighths = int((cycles >> 3) - (served >> 3)), eighths2 = 0, sixteenths = 0;
+    served = cycles;
+    if (extras) {                           // (they may have been run further on, on their own)
+        eighths2 = int((cycles >> 3) - (extrasServed >> 3)); sixteenths = int((cycles >> 4) - (extrasServed >> 4));
+        extrasServed = cycles;
+    }
+    if (halves) {
+        sysVia.tick(halves);
+        userVia.tick(halves);
         if ((amxDx || amxDy) && ++amxTimer >= 500) { amxTimer = 0; amxStep(); }
     }
-    if ((ulaCtrl & 0x10) || (cycles & 1)) crtcTick();
-    if (!(cycles & 7)) soundTick();
-    if (tapeDeckPlay && motor) tapeTick();
-    if (adcTime > 0 && --adcTime == 0) adcTick();
+    drawUpToNow();
+    for (int i = 0; i < eighths; i++) soundTick();
+    if (tapeDeckPlay && motor) { tapeTimer -= n - 1; tapeTick(); }
+    if (adcTime > 0 && (adcTime -= n) == 0) adcTick();
     if (serial.enabled && rs423()) rsTick();
-    else if (rsTxTime > 0 && --rsTxTime == 0) aciaStatus |= 0x02;   // a byte to the cassette has gone
-    bool n;
-    if (on8271()) { fdc8271.tick(); n = fdc8271.irq(); }
+    else if (rsTxTime > 0 && (rsTxTime -= n) == 0) aciaStatus |= 0x02;   // a byte to the cassette has gone
+    bool nmi;
+    if (fast8271) { fdc8271.tick(); nmi = fdc8271.irq(); }
     else {
-        if (fdcTimer > 0 || motorOn) fdcTick();
-        n = fdcIntrq || fdcDrq;
+        if (fdcTimer > 0 || motorOn) {
+            if (motorOn && fdcPhase == 0) motorTimer -= n - 1;
+            if (fdcTimer > 0) fdcTimer -= n - 1;
+            fdcTick();
+        }
+        nmi = fdcIntrq || fdcDrq;
     }
-    if (n && !nmiLast) cpu.nmi();
-    nmiLast = n;
-    if (tubeOn && !(cycles & 7)) tube.run(8);
-    if (torchOn && !(cycles & 7)) torch.run(8);
-    if (ttx.fitted && !(cycles & 7)) ttx.tick(8);
-    cpu.irqLine = sysVia.irq() || userVia.irq() || aciaIrq() || scsi.irq() || (tubeOn && tube.hostIrq()) || (torchOn && torch.hostIrq()) || ttx.irq();
-    if (econetStation && !(cycles & 15)) {
-        adlc.tick(16);
-        if (keepsNetTime) Econet::net().tick(16);
+    if (nmi && !nmiLast) cpu.nmi();
+    nmiLast = nmi;
+    cpu.irqLine = chipsIrq = sysVia.irq() || userVia.irq() || aciaIrq();
+    if (extras) serviceExtras(eighths2, sixteenths);
+
+    // the next cycle to do this in
+    int odd = int(cycles & 1), chars = ((crtc[0] - hc) & 0xFF) + 1;             // (to the end of the scan line)
+    int d = (ulaCtrl & 0x10) ? chars : chars * 2 - 1 + odd;
+    d = std::min(d, std::min(sysVia.untilTimer(), userVia.untilTimer()) * 2 - odd);
+    if (tapeDeckPlay && motor) d = std::min(d, tapeTimer);
+    if (adcTime > 0) d = std::min(d, adcTime);
+    if (rsTxTime > 0) d = std::min(d, rsTxTime);
+    if (fdcTimer > 0) d = std::min(d, fdcTimer);
+    if (motorOn && fdcPhase == 0) d = std::min(d, motorTimer);
+    if (fast8271 || amxDx || amxDy || (serial.enabled && rs423())) d = 1;
+    due = chipsDue = cycles + uint64_t(std::max(1, d));
+    if (extras) due = std::min(due, cycles + uint64_t(std::max(1, untilExtras())));
+}
+
+// `due` has come: often only for an add-on (a second processor wants to be
+// kept in step to the microsecond), and then the rest can be left alone.
+void Bbc::whenDue() {
+    if (cycles >= chipsDue) { service(); return; }
+    int eighths = int((cycles >> 3) - (extrasServed >> 3)), sixteenths = int((cycles >> 4) - (extrasServed >> 4));
+    extrasServed = cycles;
+    cpu.irqLine = chipsIrq;
+    serviceExtras(eighths, sixteenths);
+    due = std::min(chipsDue, cycles + uint64_t(std::max(1, untilExtras())));
+}
+
+// The add-ons go by spells of 8 cycles, or of 16: how many
+// of each have begun since the last time.
+void Bbc::serviceExtras(int eighths, int sixteenths) {
+    if (tubeOn && eighths) tube.run(8 * eighths);
+    if (torchOn && eighths) torch.run(8 * eighths);
+    if (ttx.fitted && eighths) ttx.tick(8 * eighths);
+    if (scsi.irq() || (tubeOn && tube.hostIrq()) || (torchOn && torch.hostIrq()) || ttx.irq()) cpu.irqLine = true;
+    if (econetStation && sixteenths) {
+        adlc.tick(16 * sixteenths);
+        if (keepsNetTime) {
+            netLag += 16 * sixteenths;
+            if (netLag >= 64) { Econet::net().tick(netLag); netLag = 0; }
+        }
         if (adlc.takeInterrupt() && econetNmiOn) {
 #ifdef TUBE_TRACE
             fprintf(stderr, "NMI@%04X ", cpu.PC);
@@ -897,13 +1048,24 @@ void Bbc::clock() {
     }
 }
 
+// How long the add-ons can be left.
+int Bbc::untilExtras() const {
+    int into8 = int(cycles & 7), into16 = int(cycles & 15), d = 1 << 20;
+    if ((tubeOn && !tube.spinning()) || (torchOn && !torch.spinning())) d = 8 - into8;                   // (a processor of its own: in step to the microsecond)
+    else if (torchOn) d = (torch.untilTimer() + 7) / 8 * 8 - into8;
+    if (ttx.fitted) d = std::min(d, std::max(1, (ttx.untilEvent() + 7) / 8) * 8 - into8);
+    if (econetStation) d = std::min(d, adlc.interruptWaiting() ? 16 - into16 : std::max(1, (adlc.untilByte() + 15) / 16) * 16 - into16);
+    return d;
+}
+
 // ---------------------------------------------------------------- video
 
 void Bbc::putPixels(int x, int n, uint32_t c) {
     int y = beamLine - YSTART;
-    if (y < 0 || y >= H) return;
+    if (y < 0 || y >= fbLines) return;
+    int e = std::min(x + n, W);
     uint32_t* o = fb + y * W;
-    for (int i = 0; i < n; i++, x++) if (x >= 0 && x < W) o[x] = c;
+    for (x = std::max(x, 0); x < e; x++) o[x] = c;
 }
 
 void Bbc::ttxLineStart() {
@@ -911,6 +1073,38 @@ void Bbc::ttxLineStart() {
     ttxGfx = ttxSep = ttxHold = ttxFlash = false;
     ttxHeld = 0x20;
 }
+
+// The colours between two of the eight, for each byte the font can hold:
+// [background * 8 + foreground][byte].
+static const std::vector<uint32_t> TTX_MIX = [] {
+    std::vector<uint32_t> t(64 * 256);
+    for (int m = 0; m < 64; m++)
+        for (int v = 0; v < 256; v++) {
+            uint32_t b0 = COLOURS[m >> 3], f0 = COLOURS[m & 7], r = 0xFF000000;
+            int lvl = (v & 15) + (v >> 4);
+            for (int s = 0; s < 24; s += 8) {
+                int a = (b0 >> s) & 0xFF, b = (f0 >> s) & 0xFF;
+                r |= uint32_t(a + (b - a) * lvl / 30) << s;
+            }
+            t[size_t(m * 256 + v)] = r;
+        }
+    return t;
+}();
+
+// The palette entry for each of the (up to 8) pixels a screen byte makes, as
+// the video ULA shifts it out.
+struct Shifted { uint8_t at[256][8]; };
+static const Shifted SHIFTED = [] {
+    Shifted t;
+    for (int v = 0; v < 256; v++) {
+        uint8_t s = uint8_t(v);
+        for (int k = 0; k < 8; k++) {
+            t.at[v][k] = ((s >> 4) & 8) | ((s >> 3) & 4) | ((s >> 2) & 2) | ((s >> 1) & 1);
+            s = uint8_t((s << 1) | 1);
+        }
+    }
+    return t;
+}();
 
 // One SAA5050 character cell (16 pixels), two characters behind the CRTC.
 void Bbc::ttxRender(int x, uint8_t in) {
@@ -958,31 +1152,55 @@ void Bbc::ttxRender(int x, uint8_t in) {
         if (dbl) row = ttxNextDbl ? (sc >> 1) + 5 : (sc >> 1);
         else row = sc;
         if (row > 9) row = 9;
-        uint32_t fgc = (!ttxDbl && ttxNextDbl) ? bgc : COLOURS[col & 7];
+        int fg = (!ttxDbl && ttxNextDbl) ? ttxBg & 7 : col & 7;
+        // Each byte of the font holds two fields' intensities: their sum (0-30)
+        // mixes the two colours.
         const uint8_t* p = ttxFont + (bank * 96 + ((dat & 0x7F) - 0x20)) * 160 + row * 16;
+        const uint32_t* mix = TTX_MIX.data() + ((ttxBg & 7) * 8 + fg) * 256;
         int y = beamLine - YSTART;
-        if (y >= 0 && y < H) {
+        if (y >= 0 && y < fbLines) {
             uint32_t* o = fb + y * W;
-            for (int i = 0; i < 16; i++) {
-                int xx = x + i;
-                if (xx < 0 || xx >= W) continue;
-                // Each byte holds two fields' intensities; show their average.
-                int lvl = (p[i] & 15) + (p[i] >> 4);
-                if (lvl == 0) o[xx] = bgc;
-                else if (lvl >= 30) o[xx] = fgc;
-                else {
-                    uint32_t r = 0xFF000000;
-                    for (int s = 0; s < 24; s += 8) {
-                        int a = (bgc >> s) & 0xFF, b = (fgc >> s) & 0xFF;
-                        r |= uint32_t(a + (b - a) * lvl / 30) << s;
-                    }
-                    o[xx] = r;
+            if (x >= 0 && x + 16 <= W) {
+                o += x;
+                for (int i = 0; i < 16; i += 4) {
+                    o[i] = mix[p[i]]; o[i + 1] = mix[p[i + 1]]; o[i + 2] = mix[p[i + 2]]; o[i + 3] = mix[p[i + 3]];
                 }
-            }
+            } else for (int i = 0; i < 16; i++) if (x + i >= 0 && x + i < W) o[x + i] = mix[p[i]];
         }
     }
     if (holdOff) { ttxHold = false; ttxHeld = 0x20; }
     if (holdClear) ttxHeld = 0x20;
+}
+
+// This many characters of a graphics mode, all displayed. False: draw them one by one.
+bool Bbc::renderRun(int k) {
+    int cw = (ulaCtrl & 0x10) ? 8 : 16, x = lineX - XSTART, y = beamLine - YSTART;
+    if (x < 0 || x + k * cw > W || ((ma | (ma + k)) & 0x2000) || ma + k > 0x3FFF) return false;
+    if ((crtc[8] & 0x30) == 0x30 || (sc & 8)) {      // the gaps between text rows in modes 3 and 6
+        if (redrawn) putPixels(x, k * cw, COLOURS[0]);
+        ma += k;
+        return true;
+    }
+    if (y < 0 || y >= fbLines) { ma += k; return true; }
+    uint32_t* o = fb + y * W + x;
+    const int row = (crtc[8] & 3) == 3 ? (sc & 3) << 1 : sc & 7, wrap = SCREEN_LEN[((ic32 & 0x10) ? 2 : 0) | ((ic32 & 0x20) ? 1 : 0)];
+    const int pw = 8 >> ((ulaCtrl >> 2) & 3);
+    uint32_t c[16];
+    memcpy(c, colour, sizeof c);
+    for (; k > 0; k--, ma++, o += cw) {
+        int addr = (ma << 3) | row;
+        if (addr & 0x8000) addr -= wrap;
+        const uint8_t* at = SHIFTED.at[vram(uint16_t(addr & 0x7FFF))];
+        if (pw == 1) {
+            o[0] = c[at[0]]; o[1] = c[at[1]]; o[2] = c[at[2]]; o[3] = c[at[3]];
+            o[4] = c[at[4]]; o[5] = c[at[5]]; o[6] = c[at[6]]; o[7] = c[at[7]];
+            for (int i = 8; i < cw; i++) o[i] = c[15];
+        } else for (int i = 0; i < cw; i += pw) {
+            uint32_t rgb = c[i < 8 * pw ? *at++ : 15];
+            for (int j = 0; j < pw; j += 2) o[i + j] = o[i + j + 1] = rgb;
+        }
+    }
+    return true;
 }
 
 void Bbc::renderChar(bool displayed) {
@@ -1009,17 +1227,21 @@ void Bbc::renderChar(bool displayed) {
         } else {
             int pw = 8 >> ((ulaCtrl >> 2) & 3);      // pixel width in 16 MHz dots
             int y = beamLine - YSTART;
-            if (y >= 0 && y < H) {
+            if (y >= 0 && y < fbLines) {
                 uint32_t* o = fb + y * W;
-                uint8_t s = dat;
-                bool flash = ulaCtrl & 1;
-                for (int px = 0; px < cw; px += pw) {
-                    int idx = ((s >> 4) & 8) | ((s >> 3) & 4) | ((s >> 2) & 2) | ((s >> 1) & 1);
-                    s = (s << 1) | 1;
-                    uint8_t c = ulaPal[idx];
-                    if ((c & 8) && flash) c ^= 7;
-                    uint32_t rgb = COLOURS[c & 7];
-                    for (int k = 0; k < pw; k++) { int xx = x + px + k; if (xx >= 0 && xx < W) o[xx] = rgb; }
+                const uint8_t* at = SHIFTED.at[dat];
+                if (x < 0 || x + cw > W) {
+                    for (int px = 0; px < cw; px++) if (x + px >= 0 && x + px < W) o[x + px] = colour[px < 8 * pw ? at[px / pw] : 15];
+                } else if (pw == 1) {
+                    o += x;
+                    for (int k = 0; k < 8; k++) o[k] = colour[at[k]];
+                    if (cw == 16) for (int k = 8; k < 16; k++) o[k] = colour[15];     // (ones follow the byte)
+                } else {
+                    o += x;
+                    for (int px = 0; px < cw; px += pw) {
+                        uint32_t rgb = colour[px < 8 * pw ? *at++ : 15];
+                        for (int k = 0; k < pw; k += 2) o[px + k] = o[px + k + 1] = rgb;
+                    }
                 }
             }
         }
@@ -1038,7 +1260,7 @@ void Bbc::renderChar(bool displayed) {
             // The SAA5050 adds a character of delay that the cursor doesn't have.
             if (teletext) x -= 16;
             int y = beamLine - YSTART;
-            if (y >= 0 && y < H)
+            if (y >= 0 && y < fbLines)
                 for (int i = 0; i < cw; i++) { int xx = x + i; if (xx >= 0 && xx < W) fb[y * W + xx] ^= 0x00FFFFFF; }
         }
         if (++cursorDraw == 7) cursorDraw = 0;
@@ -1094,6 +1316,7 @@ void Bbc::crtcTick() {
         if (vc == crtc[7]) {                          // vertical sync
             if (cycles - frameStartCycle >= 20000) frameDone = true;   // ignore a CRTC not yet set up
             beamLine = 0;
+            if (!frameDone) redrawn = true;
             sysVia.setCA1(true);
             vsyncLines = (crtc[3] >> 4) ? (crtc[3] >> 4) + 1 : 17;
             if (++ttxFlashTime == (ttxFlashOn ? 32 : 16)) { ttxFlashOn = !ttxFlashOn; ttxFlashTime = 0; }
@@ -1506,10 +1729,20 @@ int Bbc::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     audioCount = 0;
     frameDone = false;
     frameStartCycle = cycles;
+    unmapPages();
+    noteFitted();
+    dueNow();
+    fb = pixels;                            // drawn straight into it, on black
+    fbLines = H;
+    redrawn = coloursReady = false;
+    std::fill(fb, fb + W * H, 0xFF000000u);
     while (!frameDone && cycles - frameStartCycle < 2 * 40000) cpu.step();
     frameCount++;
-    memcpy(pixels, fb, sizeof fb);
-    std::fill(fb, fb + W * H, 0xFF000000u);
+    service();
+    dueNow();
+    fb = nullptr;
+    fbLines = 0;
+    unmapPages();
     int n = std::min(audioCount, maxSamples);
     memcpy(audio, audioBuf, n * sizeof(int16_t));
     return n;
@@ -1748,6 +1981,8 @@ bool Bbc::loadState(const uint8_t* data, size_t len) {
     cpu.A = r.u8(); cpu.X = r.u8(); cpu.Y = r.u8(); cpu.S = r.u8(); cpu.P = r.u8(); cpu.PC = r.u16();
     cpu.irqLine = r.u8(); cpu.nmiPending = r.u8(); cpu.jammed = r.u8();
     cycles = r.u32();
+    served = extrasServed = drawnTo = cycles;
+    dueNow();
     r.bytes(ram, sizeof ram);
     romSel = r.u8(); dfsFitted = r.u8();
     sysVia.load(r); userVia.load(r);

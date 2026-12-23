@@ -13,6 +13,7 @@
 // the 8255 too (and take the ROM out, leaving RAM everywhere).
 // The BBC runs Torch's MCP ROM to drive it (CPN, Torch's CP/M).
 #pragma once
+#include "spin.h"
 #include "state.h"
 #include "via6522.h"
 #include "z80.h"
@@ -27,7 +28,7 @@ public:
     void write(int reg, uint8_t v);
     uint8_t outA() const { return (ctrl & 0x10) ? 0xFF : a; }
     uint8_t outB() const { return (ctrl & 0x02) ? 0xFF : b; }
-    bool pc(int bit) const { return (portC() >> bit) & 1; }
+    uint8_t portC() const;
     void setPC2(bool level);           // STB B (mode 1 input) or ACK B (output)
     void setPC6(bool level);           // ACK A (mode 1 output) or STB A... (PC4 in input mode)
     void setPC4(bool level);
@@ -42,7 +43,6 @@ private:
     bool pc2 = true, pc4 = true, pc6 = true;
     bool modeA1() const { return (ctrl & 0x60) == 0x20; }
     bool modeB1() const { return (ctrl & 0x04) != 0; }
-    uint8_t portC() const;
 };
 
 class TorchZ80 : public Z80Bus {
@@ -55,11 +55,13 @@ public:
     void hostWrite(int offset, uint8_t v);
     bool hostIrq() const { return via.irq(); }
     void run(int hostCycles);
+    bool spinning() const { return spin.still(spin.changes); }     // only waiting for the host
+    int untilTimer() const { return via.untilTimer(); }
     void save(StateWriter& w) const;
     void load(StateReader& r);
 
     uint8_t read(uint16_t a) override { return romOn ? rom[a & 0x1FFF] : ram[a]; }
-    void write(uint16_t a, uint8_t v) override { ram[a] = v; }
+    void write(uint16_t a, uint8_t v) override { spin.changes += ram[a] != v; ram[a] = v; }
     uint8_t in(uint16_t port) override;
     void out(uint16_t port, uint8_t v) override;
     uint16_t pcForTest() const { return z80.PC; }
@@ -72,5 +74,8 @@ private:
     uint8_t ram[0x10000] = {};
     bool romOn = true;
     int budget = 0;
+    Spin spin;
+    uint32_t lines = 0;                // the lines between the two, as last carried
+    int registers(uint8_t* p) const;
     void sync();                       // carry the lines between the 6522 and the 8255
 };

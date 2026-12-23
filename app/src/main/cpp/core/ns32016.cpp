@@ -34,6 +34,15 @@ void nsRingMark(uint8_t ch) {
 void nsRingDump(const char* f) { FILE* o = fopen(f, "wb"); uint64_t n = nsRingPos < NS_RING ? nsRingPos : NS_RING; for (uint64_t i = nsRingPos - n; i < nsRingPos; i++) fwrite(&nsRing[i & (NS_RING - 1)], 8, 1, o); fclose(o); }
 #endif
 
+int Ns32016::allRegisters(uint8_t* p) const {
+    uint8_t* q = p;
+    auto put = [&](const void* v, size_t n) { memcpy(q, v, n); q += n; };
+    put(&pc, 4); put(R, sizeof R); put(sp, sizeof sp); put(&fp, 4); put(&sb, 4); put(&intbase, 4);
+    put(&psr, 2); put(&mod, 2); put(&cfg, 1); put(f, sizeof f); put(&fsr, 4);
+    put(&nmiPending, 1); put(&waiting, 1); put(&nmiHold, 1);
+    return int(q - p);
+}
+
 void Ns32016::reset() {
     pc = 0xF00000;              // Pandora's entry, in the ROM
     psr = 0; cfg = 0; fsr = 0;
@@ -44,6 +53,11 @@ void Ns32016::reset() {
 
 uint32_t Ns32016::rd(uint32_t a, int size) {
     clocks += size == 4 ? 8 : 4;
+    a &= 0xFFFFFF;
+    if (a + 4 <= ramSize) {
+        const uint8_t* p = ram + a;
+        return size == 4 ? p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24 : size == 2 ? uint32_t(p[0] | p[1] << 8) : p[0];
+    }
     uint32_t v = rd8(a);
     if (size > 1) v |= uint32_t(rd8(a + 1)) << 8;
     if (size > 2) v |= uint32_t(rd8(a + 2)) << 16 | uint32_t(rd8(a + 3)) << 24;
@@ -52,6 +66,15 @@ uint32_t Ns32016::rd(uint32_t a, int size) {
 
 void Ns32016::wr(uint32_t a, uint32_t v, int size) {
     clocks += size == 4 ? 8 : 4;
+    a &= 0xFFFFFF;
+    if (a + 4 <= ramSize) {
+        uint8_t* p = ram + a;
+        uint8_t b[4] = {uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24)};
+        if (size == 4) { ramChanges += memcmp(p, b, 4) != 0; memcpy(p, b, 4); }
+        else if (size == 2) { ramChanges += memcmp(p, b, 2) != 0; memcpy(p, b, 2); }
+        else { ramChanges += *p != b[0]; *p = b[0]; }
+        return;
+    }
     wr8(a, uint8_t(v));
     if (size > 1) wr8(a + 1, uint8_t(v >> 8));
     if (size > 2) { wr8(a + 2, uint8_t(v >> 16)); wr8(a + 3, uint8_t(v >> 24)); }

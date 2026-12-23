@@ -189,6 +189,10 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "rpk") return "ti99";
     if (ext == "vdk") return "dragon";
     if (ext == "jv1" || ext == "jv3") return "trs80";
+#ifdef KB_RETROBEEB
+    // (of RetroBeeb's computers, only the Atom has these)
+    if (ext == "dsk" || ext == "tap") return "atom";
+#endif
     if (ext == "dsk") {
         if (is("newbrain")) return h();
         if (is("pcw") || isPcwBootDisk(d)) return "pcw";                // a PCW start-up disc, as on Android
@@ -217,7 +221,7 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "ssd" || ext == "dsd") return is("electron") ? "electron" : "bbc";
     if (ext == "t42") return "bbc";
 #ifdef KB_RETROBEEB
-    // RetroBeeb has only the BBC family: ADFS discs are the BBC's (or the Electron's)
+    // RetroBeeb has no Archimedes or Amiga: ADFS discs are the BBC's (or the Electron's)
     if (ext == "adf" || ext == "adl") return is("electron") ? "electron" : "bbc";
 #endif
     if (ext == "adf") {

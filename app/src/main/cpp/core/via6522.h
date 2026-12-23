@@ -12,6 +12,13 @@ public:
     uint8_t read(int reg);
     void write(int reg, uint8_t v);
     void tick(int cycles);
+    // How many cycles until a timer could set its flag.
+    int untilTimer() const {
+        int n = 1 << 20;
+        if (t1armed) n = t1 + 1;
+        if (t2armed && !(acr & 0x20) && t2 + 1 < n) n = t2 + 1;
+        return n;
+    }
     bool irq() const { return (ifr & ier & 0x7F) != 0; }
 
     // External input levels of the port pins (set by the owner).

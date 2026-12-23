@@ -66,7 +66,7 @@ static void fill(NSMenu* menu, const std::vector<MenuNode>& nodes, KBMenuTarget*
 // The standard Mac About panel: name, icon and version come from Info.plist.
 - (void)about:(id)sender {
 #ifdef KB_RETROBEEB
-    NSString* credits = @"An emulator of the BBC Micro and Acorn's BBC computers.\n\n"
+    NSString* credits = @"An emulator of the BBC Micro, Electron and Atom.\n\n"
 #else
     NSString* credits = @"An emulator of classic home computers.\n\n"
 #endif

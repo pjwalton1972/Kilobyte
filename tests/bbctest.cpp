@@ -24,7 +24,8 @@ int main(int argc, char** argv) {
         auto x = rd(R + n); r.insert(r.end(), x.begin(), x.end());
     }
     Bbc m(r.data(), r.size());
-    auto runN = [&](int n) { for (int f = 0; f < n; f++) { int s = m.runFrame(px, au, 4096); for (int j = 0; j < s; j++) energy += au[j] < 0 ? -au[j] : au[j]; } };
+    bool hashing = false; uint64_t hash = 1469598103934665603ull;      // "hash": every picture and sample from here on; again, print it
+    auto runN = [&](int n) { for (int f = 0; f < n; f++) { int s = m.runFrame(px, au, 4096); for (int j = 0; j < s; j++) energy += au[j] < 0 ? -au[j] : au[j]; if (hashing) { for (auto v : px) hash = (hash ^ (v & 0xFFFFFF)) * 1099511628211ull; for (int j = 0; j < s; j++) hash = (hash ^ uint16_t(au[j])) * 1099511628211ull; } } };
     for (int i = 1; i < argc; i++) {
         std::string cmd = argv[i];
         if (cmd == "file" || cmd == "insert") { auto f = rd(argv[++i]); std::string err, p(argv[i]); std::string ext = p.substr(p.rfind('.') + 1); for (auto& ch : ext) ch = tolower(ch); if (!m.load(f.data(), f.size(), ext, cmd == "file", err)) printf("load error: %s\n", err.c_str()); }
@@ -117,6 +118,7 @@ int main(int argc, char** argv) {
             for (int q = 0; q < Bbc::W * Bbc::H; q++) { uint8_t b[3] = {uint8_t(px[q] >> 16), uint8_t(px[q] >> 8), uint8_t(px[q])}; fwrite(b, 1, 3, f); }
             fclose(f);
         }
+        else if (cmd == "hash") { if (hashing) printf("hash %016llx cycles %llu\n", (unsigned long long)hash, (unsigned long long)m.cyclesForTest()); hashing = true; }
         else if (cmd == "printout") { printf("%s\n", m.printer.text().c_str()); }
         else if (cmd == "status") {
             const uint8_t* c = m.crtcForTest();

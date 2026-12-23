@@ -41,6 +41,13 @@ public:
     // Hold an NMI back until interrupts are enabled again (the Tube sets this
     // as a transfer starts, while the processor is still taking its address).
     bool nmiHold = false;
+    // Memory reached without going through the bus: RAM from address 0, and
+    // a 32K ROM that answers from there to the last 16 bytes.
+    uint8_t* ram = nullptr;
+    uint32_t ramSize = 0;
+    const uint8_t* rom = nullptr;
+    uint32_t ramChanges = 0;    // bytes or words of RAM given a different value (see spin.h)
+    int allRegisters(uint8_t* p) const;
     bool irqLine = false;       // level, masked by PSR I
 
     void save(StateWriter& w) const;
@@ -72,8 +79,8 @@ private:
     void setFlag(uint16_t b, bool on) { if (on) psr |= b; else psr &= ~b; }
 
     // memory (little-endian data)
-    uint8_t rd8(uint32_t a) { return bus->read8(a & 0xFFFFFF); }
-    void wr8(uint32_t a, uint8_t v) { bus->write8(a & 0xFFFFFF, v); }
+    uint8_t rd8(uint32_t a) { a &= 0xFFFFFF; return a < ramSize ? ram[a] : rom && a < 0xFFFFF0 ? rom[a & 0x7FFF] : bus->read8(a); }
+    void wr8(uint32_t a, uint8_t v) { a &= 0xFFFFFF; if (a < ramSize) { ramChanges += ram[a] != v; ram[a] = v; } else bus->write8(a, v); }
     uint32_t rd(uint32_t a, int size);
     void wr(uint32_t a, uint32_t v, int size);
     uint64_t rd64(uint32_t a) { return rd(a, 4) | uint64_t(rd(a + 4, 4)) << 32; }

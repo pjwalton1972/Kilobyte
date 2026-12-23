@@ -132,6 +132,7 @@ bool updateSvn(const std::string& dir, const TtxService& s, bool& changed, std::
     std::string rev = r == std::string::npos ? "" : html.substr(r + 9, html.find_first_not_of("0123456789", r + 9) - r - 9);
     if (!rev.empty() && state["revision"] == rev) return true;
     std::set<std::string> keep;
+    int fetched = 0;
     bool missed = false;             // a page that didn't come: not up to date yet
     for (size_t p = html.find("href=\""); p != std::string::npos; p = html.find("href=\"", p + 6)) {
         size_t e = html.find('"', p + 6);
@@ -151,7 +152,11 @@ bool updateSvn(const std::string& dir, const TtxService& s, bool& changed, std::
             readAll(got, raw);
             SDL_RemovePath(got.c_str());
             if (gz) { if (!gunzip(raw, text)) continue; } else text = raw;
-            if (writeAll(dest, text.data(), text.size())) { state["etag:" + n] = tag; changed = true; }
+            if (writeAll(dest, text.data(), text.size())) {
+                state["etag:" + n] = tag;
+                changed = true;
+                if (++fetched % 50 == 0) saveState(dir, state);      // (so if the app is closed these needn't be fetched again)
+            }
         }
     }
     if (background::stopping()) { why = "closing"; saveState(dir, state); return false; }

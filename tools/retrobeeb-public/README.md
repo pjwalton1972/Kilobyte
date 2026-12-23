@@ -1,16 +1,17 @@
 # RetroBeeb
 
-A BBC Micro emulator, and an Econet server for Linux, the Raspberry Pi, Windows and the Mac.
+A BBC Micro, Electron and Atom emulator, and an Econet server for Linux, the Raspberry Pi, Windows and the Mac.
 
 ## RetroBeeb, the app
 
 The BBC Micro Models A, B, B+ and B+ 128, the BBC Master 128 and Master
-Compact, and the Acorn Cambridge Workstation (a 32016 running Panos), with
+Compact, the Acorn Electron (with its Plus 1 and Plus 3) and Atom, and the
+Acorn Cambridge Workstation (a 32016 running Panos), with
 discs, hard discs, tapes, the 6502, 32016, Z80 and 80186 Second Processors, the Torch
 Z80, the Teletext Adapter and Econet,
 for Android, iPhone and iPad, Windows, macOS, Linux and the Raspberry Pi.
-It's built from Kilobyte's code (which emulates many more computers) as a
-BBC-only app in BBC colours:
+It's built from Kilobyte's code (which emulates many more computers) as
+an app for Acorn's 8-bit computers, in BBC colours:
 
 - Android: `./gradlew -Pproduct=retrobeeb assemblePublicRelease`
 - Desktop: `cmake -S desktop -B build -DKILOBYTE_PRODUCT=retrobeeb && cmake --build build`
@@ -24,6 +25,11 @@ and on Android from [Google Play](https://play.google.com/store/apps/details?id=
 unzip it to the top of the SD card and start RetroBeeb from the Homebrew Menu.
 **+** opens the menu and **-** the BBC keyboard; the touch screen works too.
 Discs go in `switch/RetroBeeb/BBC Micro`, or anywhere on the card.
+
+`RetroBeeb-Vita.vpk` is for a PlayStation Vita that already runs homebrew:
+copy it over with VitaShell and install it. **START** opens the menu and
+**SELECT** the BBC keyboard; the touch screen works too. Discs go in
+`ux0:data/RetroBeeb/BBC Micro`.
 
 RetroBeeb comes with the ROMs every model and expansion needs, as other BBC
 emulators do (your own copies, from its ROM files settings, are used in their

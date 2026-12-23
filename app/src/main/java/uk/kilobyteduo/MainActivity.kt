@@ -2424,7 +2424,7 @@ class MainActivity : Activity() {
 
     /** RetroBeeb's own About text: its computers, add-ons and files. */
     private val retrobeebAbout =
-        "An emulator of the BBC Micro and the computers built round it.\n" +
+        "An emulator of the BBC Micro, its relations and the computers built round it.\n" +
             "© 2026 Pete Walton\n" +
             "Free software under the GNU GPL v3 or later: ${Product.SITE}\n" +
             "On Google Play: https://play.google.com/store/apps/details?id=uk.retrobeeb\n" +
@@ -2434,6 +2434,8 @@ class MainActivity : Activity() {
             "• BBC Micro Model A and Model B\n" +
             "• BBC Micro Model B+ and B+ 128\n" +
             "• BBC Master 128 and Master Compact\n" +
+            "• Acorn Electron (with Plus 1 and Plus 3)\n" +
+            "• Acorn Atom\n" +
             "• Acorn Cambridge Workstation (32016, Panos)\n" +
             "• Torch CF240 (Z80, CPN)\n\n" +
             "SECOND PROCESSORS\n" +
@@ -2450,8 +2452,8 @@ class MainActivity : Activity() {
             "• Sideways ROMs and sideways RAM, Music 5000, 8271 or 1770 disc interface\n" +
             "• SCSI hard disc (ADFS), WiFi modem\n\n" +
             "FILES (also inside ZIP)\n" +
-            "Discs: SSD, DSD (DFS), ADF, ADL (ADFS), IMD\n" +
-            "Tapes: UEF\n" +
+            "Discs: SSD, DSD (DFS), ADF, ADL (ADFS), IMD, DSK (Atom)\n" +
+            "Tapes: UEF, ATM and TAP (Atom)\n" +
             "Hard discs: HDF and other ADFS images\n" +
             "Teletext: T42\n" +
             "Sideways ROMs: ROM\n\n" +
@@ -2461,7 +2463,7 @@ class MainActivity : Activity() {
             "Start, Select or Back: settings (L1 and R1 change tab there)\n" +
             "Swipe in from the right edge, or down above the keys, for settings\n\n" +
             "ROMS\n" +
-            "BBC Micro and Master MOS, BASIC, DFS, ADFS, NFS and ANFS © Acorn Computers / the BBC.\n" +
+            "BBC Micro, Master, Electron and Atom MOS, BASIC, DFS, ADFS, NFS and ANFS © Acorn Computers / the BBC.\n" +
             "Tube ROMs, Pandora, the Business Computer MOS and the 80186 BIOS © Acorn Computers.\n" +
             "The ARM Evaluation System ROM and discs, Panos and Level 3 File Server © Acorn Computers.\n" +
             "Torch MCP, CCCP and utilities © Torch Computers.\n" +

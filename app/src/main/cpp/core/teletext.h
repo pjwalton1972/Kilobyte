@@ -61,6 +61,7 @@ public:
     uint8_t read(int reg);
     void write(int reg, uint8_t v);
     void tick(int cycles);                 // 2 MHz cycles
+    int untilEvent() const { return timer; }       // cycles until tick() next does something
     bool irq() const { return fitted && ints && (status & 0x80); }
     void save(std::vector<uint8_t>& out) const;
     size_t load(const uint8_t* p, size_t n);   // bytes taken, 0 if too short

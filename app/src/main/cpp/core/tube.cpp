@@ -24,10 +24,12 @@ void Tube::clearRegisters() {
 
 void Tube::reset() {
     romIn = true;
+    map6502();
     flags = 0;
     clearRegisters();
     budget = 0;
     nmiLast = false;
+    spin.forget();
     if (kind == CPU32016) {
         // Power on: Pandora answers everywhere until it has sized and cleared
         // the RAM, so fill RAM with copies of it, as the address decoding does.
@@ -73,6 +75,7 @@ void Tube::update() {
 // ---------------------------------------------------------------- host side
 
 uint8_t Tube::hostRead(int reg) {
+    if (reg & 1) spin.forget();
     uint8_t v = 0;
     switch (reg & 7) {
         case 0: v = (hstat[0] & 0xC0) | (flags & 0x3F); break;
@@ -101,12 +104,12 @@ uint8_t Tube::hostRead(int reg) {
         case 6: v = hstat[3]; break;
         case 7: v = ph4; if (hstat[3] & 0x80) { hstat[3] &= ~0x80; pstat[3] |= 0x40; } break;
     }
-    if (reg & 1) TT("H R%d -> %02X\n", (reg >> 1) + 1, v);
-    update();
+    if (reg & 1) { TT("H R%d -> %02X\n", (reg >> 1) + 1, v); update(); }      // (reading a status changes nothing)
     return v;
 }
 
 void Tube::hostWrite(int reg, uint8_t v) {
+    spin.forget();
     TT("H W%d <- %02X\n", reg, v);
     switch (reg & 7) {
         case 0: {
@@ -144,6 +147,7 @@ void Tube::hostWrite(int reg, uint8_t v) {
 // ---------------------------------------------------------------- parasite side
 
 uint8_t Tube::parasiteRead(int reg) {
+    if (reg & 1) spin.changes++; else spin.asked = true;
     uint8_t v = 0;
     switch (reg & 7) {
         case 0: v = (pstat[0] & 0xC0) | (flags & 0x3F); break;
@@ -161,12 +165,12 @@ uint8_t Tube::parasiteRead(int reg) {
         case 6: v = pstat[3]; break;
         case 7: v = hp4; if (pstat[3] & 0x80) { pstat[3] &= ~0x80; hstat[3] |= 0x40; } break;
     }
-    if (reg & 1) TT("P R%d -> %02X\n", (reg >> 1) + 1, v);
-    update();
+    if (reg & 1) { TT("P R%d -> %02X\n", (reg >> 1) + 1, v); update(); }
     return v;
 }
 
 void Tube::parasiteWrite(int reg, uint8_t v) {
+    spin.changes++;
 #ifdef NS_TRACE
     if (kind == CPU32016 && (reg & 7) == 1) nsRingMark(v);
 #endif
@@ -190,21 +194,31 @@ void Tube::parasiteWrite(int reg, uint8_t v) {
     update();
 }
 
+// Where the 6502 reads its memory without asking: all but the registers' page.
+void Tube::map6502() {
+    for (int p = 0; p < 256; p++) mem.page[p] = p == 0xFE ? nullptr : romIn && p >= 0xF8 ? (rom.size() >= 0x800 ? &rom[size_t(p - 0xF8) << 8] : nullptr) : &ram[p << 8];
+    mem.due = ~uint64_t(0);
+    cpu.quick = &mem;
+}
+
 uint8_t Tube::read(uint16_t a) {
-    if (a >= 0xFEF8 && a < 0xFF00) { romIn = false; return parasiteRead(a & 7); }
+    if (a >= 0xFEF8 && a < 0xFF00) { if (romIn) { romIn = false; map6502(); } return parasiteRead(a & 7); }
     if (romIn && a >= 0xF800) return rom[a - 0xF800];
     return ram[a];
 }
 
 void Tube::write(uint16_t a, uint8_t v) {
-    if (a >= 0xFEF8 && a < 0xFF00) { romIn = false; parasiteWrite(a & 7, v); return; }
+    if (a >= 0xFEF8 && a < 0xFF00) { if (romIn) { romIn = false; map6502(); } parasiteWrite(a & 7, v); return; }
+    spin.changes += ram[a] != v;
     ram[a] = v;
 }
 
 // Run the 32016 ahead (up to about a millisecond) until the condition holds.
 template <class F> void Tube::catchUp(F done) {
     if (!hasRom() || (flags & P)) return;
+    spin.forget();
     if (kind == CPU32016) {
+        ns.ram = nsRam.data(); ns.ramSize = uint32_t(nsRam.size()); ns.rom = pandora.data();
         for (int clocks = 0; clocks < 8000 && !done(); ) {
             int c = ns.step();
             if (!c) break;
@@ -256,8 +270,40 @@ void Tube::write8(uint32_t a, uint8_t v) {
     static long w0 = getenv("NSWATCH") ? strtol(getenv("NSWATCH"), nullptr, 16) : -1;
     if (w0 >= 0 && (long(a) & ~3L) == w0) fprintf(stderr, "W %06X=%02X pc %06X\n", a, v, ns.startPc);
 #endif
-    if (a < nsRam.size()) { nsRam[a] = v; return; }
+    if (a < nsRam.size()) { spin.changes++; nsRam[a] = v; return; }
     if (a >= 0xFFFFF0 && !(a & 1)) parasiteWrite(int(a >> 1) & 7, v);
+}
+
+int Tube::registers(uint8_t* p) const {
+    uint8_t* q = p;
+    auto put = [&](const auto& v) { memcpy(q, &v, sizeof v); q += sizeof v; };
+    uint32_t pc = pcForTest();
+    put(pc);
+    if (kind == CPU32016) return ns.allRegisters(p);
+    if (kind == CPUZ80) {                               // (but for R, which counts instructions)
+        const Z80& z = z80;
+        put(z.A); put(z.F); put(z.BC); put(z.DE); put(z.HL); put(z.A_); put(z.F_); put(z.BC_); put(z.DE_); put(z.HL_);
+        put(z.IX); put(z.IY); put(z.SP); put(z.WZ); put(z.I); put(z.iff1); put(z.iff2); put(z.halted); put(z.im); put(z.eiDelay);
+        put(zNmi); put(zInIrq); put(zInNmi); put(zIrqSp); put(zNmiSp);
+    } else if (kind == CPUARM) { for (uint32_t v : arm.r) put(v); put(arm.psr); }
+    else { put(cpu.A); put(cpu.X); put(cpu.Y); put(cpu.S); put(cpu.P); put(cpu.nmiPending); put(cpu.takeIrq); put(cpu.takeNmi); }
+    return int(q - p);
+}
+
+// As many whole times round its waiting loop as there's time for.
+void Tube::passTime() {
+    int n = spin.rounds(budget);
+    budget -= n * spin.period;
+    if (kind == CPUZ80) z80.R = uint8_t((z80.R & 0x80) | ((z80.R + n * spin.counted) & 0x7F));
+}
+
+template <class F> void Tube::go(F step) {
+    if (spin.on) { if (spinning()) passTime(); else spin.forget(); }
+    while (budget > 0) {
+        int c = step();
+        budget -= c;
+        if (spin.after(c, spin.changes + ns.ramChanges, z80.R, [this](uint8_t* p) { return registers(p); })) passTime();
+    }
 }
 
 void Tube::run(int hostCycles) {
@@ -265,21 +311,22 @@ void Tube::run(int hostCycles) {
     if (flags & P) { budget = 0; return; }       // held in reset
     if (kind == CPU32016) {
         budget += hostCycles * nsMhz / 2;        // in the 32016's own clocks
-        while (budget > 0) {
+        ns.ram = nsRam.data(); ns.ramSize = uint32_t(nsRam.size()); ns.rom = pandora.data();
+        go([this] {
             int c = ns.step();
-            if (!c) { budget = 0; r3Waited++; break; }    // waiting on R3: the host's turn
-            budget -= c;
-        }
+            if (!c) { budget = 0; r3Waited++; spin.forget(); }    // waiting on R3: the host's turn
+            return c;
+        });
         return;
     }
     if (kind == CPUZ80) {
         budget += hostCycles * 3;               // in Z80 cycles: 6 MHz against 2 MHz
-        while (budget > 0) budget -= stepZ80();
+        go([this] { return stepZ80(); });
         return;
     }
     if (kind == CPUARM) {
         budget += hostCycles * 4;               // 8 MHz against 2 MHz
-        while (budget > 0) budget -= arm.step();
+        go([this] { return arm.step(); });
         return;
     }
     if (kind == CPU80186) {
@@ -288,7 +335,7 @@ void Tube::run(int hostCycles) {
         return;
     }
     budget += hostCycles * mhz6502;             // in half host cycles: 3 (or 4) MHz against 2 MHz
-    while (budget > 0) budget -= cpu.step() * 2;
+    go([this] { return cpu.step() * 2; });
 }
 
 // The 80186's peripheral control block: only DMA channel 0 matters here.
@@ -425,4 +472,7 @@ void Tube::load(StateReader& r) {
     hp1 = r.u8(); ph2 = r.u8(); hp2 = r.u8(); ph4 = r.u8(); hp4 = r.u8();
     r.bytes(ph3, 2); r.bytes(hp3, 2); ph3n = r.u8(); hp3n = r.u8();
     r.bytes(hstat, 4); r.bytes(pstat, 4);
+    map6502();
+    update();
+    spin.forget();
 }

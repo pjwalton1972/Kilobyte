@@ -5,10 +5,10 @@
 #include <cstdio>
 #include <cctype>
 #include <algorithm>
-#if defined(_WIN32) || defined(__SWITCH__)
-#define NO_MAPPING 1        // no memory-mapped files on Windows (here) or the Switch
+#if defined(_WIN32) || defined(__SWITCH__) || defined(__vita__)
+#define NO_MAPPING 1        // no memory-mapped files on Windows (here) or the consoles
 #endif
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__vita__)
 #define _fseeki64 fseeko
 #define _ftelli64 ftello
 #endif

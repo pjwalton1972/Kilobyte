@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // What differs between the systems the desktop app builds for: macOS, iOS
-// (iPad and iPhone), Windows, Linux and the Nintendo Switch. __APPLE__ is true on both Apple
+// (iPad and iPhone), Windows, Linux, the Nintendo Switch and the PlayStation Vita. __APPLE__ is true on both Apple
 // systems, so the code tests KB_MACOS or KB_IOS instead.
 #pragma once
 #include "product.h"
@@ -21,7 +21,13 @@
 #ifdef __SWITCH__
 #define KB_SWITCH 1
 #endif
-#if defined(KB_IOS) || defined(KB_SWITCH)
+#ifdef __vita__
+#define KB_VITA 1
+#endif
+#if defined(KB_SWITCH) || defined(KB_VITA)
+#define KB_CONSOLE 1 // homebrew on a games console: no windows, no other programs, its own folder on the card
+#endif
+#if defined(KB_IOS) || defined(KB_CONSOLE)
 #define KB_TOUCH 1   // a touch screen: no mouse capture, no full screen toggle, no Quit
 #else
 #define KB_TOUCH 0
@@ -47,6 +53,24 @@ bool kbPadUi();
 bool kbOwnFileDialogs();
 // The Switch in its dock, on a television.
 bool kbDocked();
+// The controller's button that chooses is the one on the right (the Switch's
+// A; circle on a Vita set up for Japan), and the bottom one goes back.
+bool kbRightChooses();
+// Called by the thread that emulates the computer, where it has one: moves it to
+// a processor away from the drawing.
+#ifdef KB_VITA
+void kbHelperProcessor(int which);              // 0-2, or -1 for any
+#else
+inline void kbHelperProcessor(int) {}
+#endif
+// What the menu's button and the keyboard's are called.
+#ifdef KB_VITA
+#define PAD_MENU "START"
+#define PAD_KEYS "SELECT"
+#else
+#define PAD_MENU "+"
+#define PAD_KEYS "-"
+#endif
 // Move a file over another, which may be there already.
 bool kbReplaceFile(const std::string& from, const std::string& to);
 // Fetch a web address into a file in the background, then call done(ok,
@@ -80,7 +104,7 @@ void kbBattery(int& percent, bool& charging, int& minutesLeft);
 #endif
 inline bool hiddenFamily(const char* family) {
     if (!family) return false;
-    std::string only = std::string(",") + APP_ONLY + ",";               // RetroBeeb: the BBC family alone
+    std::string only = std::string(",") + APP_ONLY + ",";               // RetroBeeb: Acorn's 8-bit computers alone
     if (only != ",," && only.find("," + std::string(family) + ",") == std::string::npos) return true;
     std::string list = std::string(",") + KILOBYTE_HIDDEN + ",";
     return list.find("," + std::string(family) + ",") != std::string::npos;

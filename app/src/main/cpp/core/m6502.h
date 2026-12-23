@@ -18,6 +18,14 @@ public:
     virtual void write(uint16_t addr, uint8_t v) = 0;
 };
 
+// What lets a read miss out the bus (M6502::quick): where each 256-byte page
+// is (null: ask the bus), and the clock, which may be counted on without the
+// bus as far as the cycle before `due`.
+struct QuickBus {
+    const uint8_t* page[256] = {};
+    uint64_t cycles = 0, due = 0;
+};
+
 class M6502 {
 public:
     explicit M6502(Bus6502* bus) : bus(bus) {}
@@ -43,6 +51,7 @@ public:
     // while it advances inside read()/write(). Without it (exact = false)
     // interrupts are checked between instructions.
     bool exact = false;
+    QuickBus* quick = nullptr;
     // 65C02 (Apple IIe enhanced / IIc): new instructions, no undocumented
     // opcodes (they're NOPs), fixed JMP (ind), D cleared by interrupts.
     bool cmos = false;
@@ -60,7 +69,15 @@ private:
 
     inline void poll() { irqPoll = irqSeen && !(P & FI); nmiPoll = nmiSeen; }
     inline void sampled() { irqSeen = irqLine; nmiSeen = nmiPending; cycles++; }
-    inline uint8_t rd(uint16_t a) { poll(); uint8_t v = bus->read(a); sampled(); return v; }
+    inline uint8_t rd(uint16_t a) {
+        poll();
+        const uint8_t* p = quick ? quick->page[a >> 8] : nullptr;
+        uint8_t v;
+        if (p && quick->cycles + 1 < quick->due) { quick->cycles++; v = p[a & 0xFF]; }
+        else v = bus->read(a);
+        sampled();
+        return v;
+    }
     inline void wr(uint16_t a, uint8_t v) { poll(); bus->write(a, v); sampled(); }
     inline uint8_t fetch() { return rd(PC++); }
     inline void dummyPC() { rd(PC); }

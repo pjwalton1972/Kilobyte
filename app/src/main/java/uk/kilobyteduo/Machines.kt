@@ -2565,7 +2565,7 @@ object Machines {
         ORDER.filter(::isAvailable).flatMap { p -> p.models.filter { modelShown(p, it.id) }.map { p to it } }
             .groupBy { makerOf(it.first, it.second.id) }
             .toSortedMap()
-            .map { (name, list) -> Maker(name, (LINEUPS[name] ?: "").let { if (isAvailable(LisaProfile)) it else it.replace(", Lisa", "") }, list) }
+            .map { (name, list) -> Maker(name, (LINEUPS[name] ?: "").let { if (isAvailable(LisaProfile)) it else it.replace(", Lisa", "") }.let { if (Product.RETROBEEB && name == "Acorn") "BBC Micro, BBC Master, Electron, Atom" else it }, list) }
     }
 
     /** Which computer a file is for. .SNA is used by both, so look inside. */
@@ -2579,6 +2579,11 @@ object Machines {
 
     private fun forFileAny(ext: String, data: ByteArray, hint: MachineProfile?): MachineProfile? {
         val cbm = if (hint === Vic20Profile || hint === Plus4Profile || hint === C128Profile || hint === PetProfile) hint else C64Profile
+        // Of RetroBeeb's computers, only the Atom has .DSK and .TAP; ADFS discs are the BBC's or the Electron's.
+        if (Product.RETROBEEB) when (ext) {
+            "dsk", "tap" -> return AtomProfile
+            "adf", "adl" -> return if (hint === ElectronProfile) ElectronProfile else BbcProfile
+        }
         return when (ext) {
             "sna" -> if (data.size >= 8 && String(data, 0, 8, Charsets.ISO_8859_1) == "MV - SNA") CpcProfile else SpectrumProfile
             // .DSK: Amstrad images have a header; Apple ones are plain 140K sector dumps.
@@ -2606,7 +2611,7 @@ object Machines {
             "atm", "40t", "atd" -> AtomProfile
             "ssd", "dsd" -> if (hint === ElectronProfile) ElectronProfile else BbcProfile
             "t42" -> BbcProfile
-            // ADFS discs: the BBC's when a BBC is running (as it always is in RetroBeeb, bar the Electron)
+            // ADFS discs: the BBC's when a BBC is running
             "adf", "adl" -> if (hint === ElectronProfile) ElectronProfile
                 else if (hint === BbcProfile) BbcProfile
                 else if (ext == "adl") ArchimedesProfile

@@ -30,6 +30,7 @@
 #include "z80.h"
 #include "i8088.h"
 #include "arm2.h"
+#include "spin.h"
 #include "state.h"
 #include <cstdint>
 #include <cstdio>
@@ -96,6 +97,8 @@ public:
 
     // Run the second processor for this many host (2 MHz) cycles.
     void run(int hostCycles);
+    // It's only going round asking for something to do: it can be left until the host touches the registers.
+    bool spinning() const { return spin.still(spin.changes + ns.ramChanges); }
 
     void save(StateWriter& w) const;
     void load(StateReader& r);
@@ -124,12 +127,13 @@ private:
         explicit ZBus(Tube* tube) : t(tube) {}
         uint8_t read(uint16_t a) override { return t->romIn && a < 0x1000 ? t->z80rom[a] : t->ram[a]; }
         void write(uint16_t a, uint8_t v) override {
+            t->spin.changes += t->ram[a] != v;
             t->ram[a] = v;
 #ifdef TUBE_TRACE
             if (a >= 10 && v == 'M' && !memcmp(&t->ram[a - 10], "STAT    COM", 10)) fprintf(stderr, "Z80 STAT entry at %04X pc %04X\n", a - 10, t->z80.PC);
 #endif
         }
-        uint8_t fetchOpcode(uint16_t a) override { if (a >= 0x8000) t->romIn = false; return read(a); }
+        uint8_t fetchOpcode(uint16_t a) override { if (a >= 0x8000 && t->romIn) { t->romIn = false; t->spin.changes++; } return read(a); }
         uint8_t in(uint16_t port) override { return t->parasiteRead(port & 7); }
         void out(uint16_t port, uint8_t v) override { t->parasiteWrite(port & 7, v); }
     } zbus;
@@ -169,11 +173,11 @@ private:
             return 0xFF;
         }
         void write32(uint32_t a, uint32_t v) override {
-            if (a < 0x1000000) { uint8_t* p = &t->armRam[a & 0x3FFFFC]; p[0] = uint8_t(v); p[1] = uint8_t(v >> 8); p[2] = uint8_t(v >> 16); p[3] = uint8_t(v >> 24); }
+            if (a < 0x1000000) { uint8_t* p = &t->armRam[a & 0x3FFFFC]; const uint8_t b[4] = {uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24)}; t->spin.changes += memcmp(p, b, 4) != 0; memcpy(p, b, 4); }
             else if ((a & ~0x1Fu) == 0x1000000) t->parasiteWrite((a >> 2) & 7, uint8_t(v));
         }
         void write8(uint32_t a, uint8_t v) override {
-            if (a < 0x1000000) t->armRam[a & 0x3FFFFF] = v;
+            if (a < 0x1000000) { uint8_t& o = t->armRam[a & 0x3FFFFF]; t->spin.changes += o != v; o = v; }
             else if ((a & ~0x1Fu) == 0x1000000) t->parasiteWrite((a >> 2) & 7, v);
         }
     } abus;
@@ -195,6 +199,12 @@ private:
     uint8_t ram[0x10000] = {};
     std::vector<uint8_t> rom, romStd, romTurbo;
     bool romIn = true;
+    Spin spin;
+    int registers(uint8_t* p) const;   // the processor's, for spin
+    void passTime();
+    template <class F> void go(F step);
+    QuickBus mem;                      // (see map6502)
+    void map6502();
     uint8_t flags = 0;
     int budget = 0;                    // in half host cycles (the parasite runs 1.5 x faster)
 
