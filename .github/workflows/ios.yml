@@ -51,7 +51,10 @@ jobs:
             -DKILOBYTE_IOS_BUNDLE_ID="$BUNDLE" -DKILOBYTE_IOS_TEAM="$TEAM" -DKILOBYTE_BUILD_NUMBER="$((1000 + ${{ github.run_number }}))"
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
           xcodebuild -project "$B/Kilobyte.xcodeproj" -scheme Kilobyte -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -archivePath "$B/Kilobyte.xcarchive" "${AUTH[@]}" -quiet archive
+            -destination 'generic/platform=iOS' -archivePath "$B/Kilobyte.xcarchive" CODE_SIGNING_ALLOWED=NO -quiet archive
+          # (not signed yet: that would ask Apple for a development certificate
+          # in this Mac's name, which can only be had once. The export signs it
+          # for the App Store; it's made here first, to check it before it goes)
           cat > "$B/export.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -62,5 +65,13 @@ jobs:
             <key>signingStyle</key><string>automatic</string>
           </dict></plist>
           EOF
+          sed 's/>upload</>export</' "$B/export.plist" > "$B/check.plist"
+          xcodebuild -exportArchive -archivePath "$B/Kilobyte.xcarchive" -exportOptionsPlist "$B/check.plist" -exportPath "$B/check" "${AUTH[@]}"
+          unzip -q "$B"/check/*.ipa -d "$B/ipa"
+          codesign --verify --strict "$B"/ipa/Payload/*.app
+          codesign -dvv "$B"/ipa/Payload/*.app 2>&1 | grep -E "Authority|TeamIdentifier"
+          codesign -d --entitlements - --xml "$B"/ipa/Payload/*.app 2>/dev/null > "$B/entitlements.plist"
+          plutil -p "$B/entitlements.plist"
+          grep -q "<string>$TEAM.$BUNDLE</string>" "$B/entitlements.plist" || { echo "It isn't signed as $BUNDLE"; exit 1; }
           xcodebuild -exportArchive -archivePath "$B/Kilobyte.xcarchive" -exportOptionsPlist "$B/export.plist" -exportPath "$B/export" "${AUTH[@]}"
           rm -f "$K"
