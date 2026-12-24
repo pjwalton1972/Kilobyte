@@ -8,6 +8,7 @@
 
 #ifdef _WIN32
 inline struct tm* localtime_r(const time_t* t, struct tm* r) { return localtime_s(r, t) == 0 ? r : nullptr; }
+inline struct tm* gmtime_r(const time_t* t, struct tm* r) { return gmtime_s(r, t) == 0 ? r : nullptr; }
 #endif
 
 // The time in seconds of a date and time in UTC (timegm, which not every system has).
