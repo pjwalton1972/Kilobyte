@@ -40,10 +40,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: An Xcode the App Store takes
         run: tools/ios/pick-xcode.sh
-      - name: Start it on an iPhone Duo, an iPhone and an iPad
-        run: tools/ios/simcheck.sh retrobeeb RetroBeeb simcheck
+      - name: Build for the simulator
+        timeout-minutes: 25
+        run: tools/ios/simcheck.sh build retrobeeb RetroBeeb
+      - name: Start it on an iPhone Duo
+        timeout-minutes: 16
+        run: tools/ios/simcheck.sh Duo retrobeeb RetroBeeb simcheck
+      - name: Start it on an iPhone
+        timeout-minutes: 16
+        if: success() || failure()
+        run: tools/ios/simcheck.sh iPhone retrobeeb RetroBeeb simcheck
+      - name: Start it on an iPad
+        timeout-minutes: 16
+        if: success() || failure()
+        run: tools/ios/simcheck.sh iPad retrobeeb RetroBeeb simcheck
       - uses: actions/upload-artifact@v4
         if: always()
+        timeout-minutes: 5
         with:
           name: RetroBeeb-simulators
           path: simcheck/
