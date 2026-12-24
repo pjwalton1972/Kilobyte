@@ -221,7 +221,7 @@ jobs:
 
   macos:
     # GitHub's Macs: free for a public repository
-    runs-on: ${{ fromJSON(vars.MAC_RUNNER || '"macos-latest"') }}
+    runs-on: ${{ fromJSON(vars.MAC_RUNNER || '"macos-15-intel"') }}
     steps:
       - uses: actions/checkout@v5
       - name: CMake
