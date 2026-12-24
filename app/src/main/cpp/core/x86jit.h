@@ -32,17 +32,27 @@ struct JitState {
     struct Page { uint32_t tagR, tagW; uint64_t adj; };       // linear page (1 = none), host address - linear page
     struct Jump { uint32_t lin, eip, mode, pad; uint64_t code, pad2; };
     static constexpr int JUMP_BITS = 12;
+    alignas(8) uint8_t threaded[128];    // the steps' registers
     Page tlb[2][1 << TLB_BITS];          // supervisor, user
     Jump jump[1 << JUMP_BITS];
 };
 
-#if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__)) && !defined(KILOBYTE_NO_JIT)
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#ifndef KILOBYTE_NO_JIT
 #define X86JIT_SUPPORTED 1
+// Where an app can't make machine code (iPhone, iPad), or there's no back end
+// for the processor, blocks become lists of ready-compiled steps instead
+// (threaded_host.h): slower than machine code, much faster than interpreting.
+#if defined(KILOBYTE_THREADED) || (defined(__APPLE__) && TARGET_OS_IPHONE) || !(defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__))
+#define JIT_THREADED 1
+#endif
 #endif
 
 class X86Jit {
 public:
-    // Null if this host can't run generated code (iOS, or no executable memory).
+    // Null if this host can't run generated code (no executable memory).
     static X86Jit* create(CpuX86* cpu);
     static void destroy(X86Jit* j);
     static int run(X86Jit* j, int cycles);

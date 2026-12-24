@@ -75,6 +75,9 @@
     }
     void segAdd(int s) {                 // offset in T0 -> linear address in T0
         if (segCls(s) == SEG_FLAT) return;
+#ifdef JIT_THREADED
+        a.segment(off(js.segLim[s]), off(c.seg[s].base), bail()); return;
+#endif
         a.ld32(T1, off(js.segLim[s]));
         a.cbr(AsmHost::UGT, T0, T1, bail());
         a.addm(T0, off(c.seg[s].base));
@@ -88,6 +91,9 @@
         a.hload(sz, d);
         a.bind(back);
         later.push_back([this, sz, d, &miss, &back, &bl] {
+#ifdef JIT_THREADED
+            a.bind(miss); a.slow(false, 0, sz, &slowLoad, bl, back, d); return;
+#endif
             a.bind(miss); a.callAbs(stLoad[sz]); a.cbri(AsmHost::NE, T2, 0, bl); a.mov(d, T1); a.jmp(back);
         });
     }
@@ -97,6 +103,9 @@
         a.hstore(sz, s);
         a.bind(back);
         later.push_back([this, sz, s, &miss, &back, &bl] {
+#ifdef JIT_THREADED
+            a.bind(miss); a.slow(true, 0, sz, &slowStore, bl, back, s); return;
+#endif
             a.bind(miss); a.mov(T3, s); a.callAbs(stStore[sz]); a.cbri(AsmHost::NE, T2, 0, bl); a.jmp(back);
         });
     }
@@ -209,20 +218,19 @@
     CC condAny(int cc) { return fuse.on ? fused(cc) : cond(cc); }
 
     // ---- leaving
+    bool inPage(uint32_t eip) const { return gOff + (eip - gStart) < 0x1000 && ((gMode & M_CS32) || eip <= 0xFFFF); }
     void exitTo(uint32_t eip) {          // the lazy flags must be in step (syncCC)
-        uint32_t o = gOff + (eip - gStart);
-        if (o < 0x1000 && ((gMode & M_CS32) || eip <= 0xFFFF)) {
+        if (inPage(eip)) { linkSite(a.jmpPatchable(a.p), eip); return; }
+        a.movi(T0, eip); a.jmpAbs(stLookup);
+    }
+    void linkSite(uint8_t* site, uint32_t eip) {
             uint32_t id = uint32_t(links.size());
-            uint8_t* site = a.jmpPatchable(a.p);
             links.push_back(Link{ site, nullptr, nullptr, nullptr, eip });
             newLinks.push_back(id);
             later.push_back([this, id, eip] {
                 links[id].stub = a.p; AsmHost::patchJump(links[id].site, a.p);
                 a.sti32(off(c.eip), eip); a.sti32(off(js.tmp), id); a.movi(T0, X_LINK); a.jmpAbs(stExit);
             });
-            return;
-        }
-        a.movi(T0, eip); a.jmpAbs(stLookup);
     }
     void fall(const Insn& i) {
         syncCC(); syncTop();
@@ -247,7 +255,32 @@
     void spAdd(int delta) {
         if (gMode & M_SS32) a.addi(G(4), G(4), uint32_t(delta)); else { a.addi(T0, G(4), uint32_t(delta)); a.ins16(G(4), T0); }
     }
-    void pushR(int sz, Reg s) { spAt(-sz); gstore(sz, s); spAdd(-sz); }
+#ifdef JIT_THREADED
+    bool flatStack(int sz) const { return sz == 4 && (gMode & M_SS32) && segCls(CpuX86::SS) == SEG_FLAT; }
+    void push4(Reg s, bool imm, uint32_t n) {
+        Label& miss = label(); Label& back = label(); Label& bl = bail();
+        a.push32(s, imm, n, tlbOff(), JitState::TLB_BITS, miss);
+        a.bind(back);
+        later.push_back([this, &miss, &back, &bl] {
+            Label done;
+            a.bind(miss); a.slow(true, 0, 4, &slowStore, bl, done, T3); a.bind(done); a.addi(G(4), G(4), 0xFFFFFFFCu); a.jmp(back);
+        });
+    }
+    void pop4(Reg d, uint32_t add) {
+        Label& miss = label(); Label& back = label(); Label& bl = bail();
+        a.pop32(d, add, tlbOff(), JitState::TLB_BITS, miss);
+        a.bind(back);
+        later.push_back([this, &miss, &back, &bl, d, add] {
+            Label done;
+            a.bind(miss); a.slow(false, 0, 4, &slowLoad, bl, done, T3); a.bind(done); a.addi(G(4), G(4), add); a.mov(d, T3); a.jmp(back);
+        });
+    }
+#endif
+    void pushR(int sz, Reg s) {
+#ifdef JIT_THREADED
+        if (flatStack(sz)) { push4(s, false, 0); return; }
+#endif
+         spAt(-sz); gstore(sz, s); spAdd(-sz); }
 
     // ---- instructions
     void genALU(const Insn& i) {
@@ -280,6 +313,15 @@
         if (i.op == 7 && fuseNext) {     // cmp for the branch that follows
             fuse = { true, false, bi, x, b, imm, sz }; return;
         }
+#ifdef JIT_THREADED
+        // The whole of a 32-bit operation and its flags in one step
+        if (sz == 4 && want && !carry && (i.op == 7 || !mem)) {
+            static const int K[8] = { AsmHost::O_ADD, AsmHost::O_OR, 0, 0, AsmHost::O_AND, AsmHost::O_SUB, AsmHost::O_XOR, AsmHost::O_SUB };
+            const int kind = ((i.op == 0 ? CC_ADD : i.op == 5 || i.op == 7 ? CC_SUB : CC_LOGIC) << 2) | 2;
+            a.aluf(K[i.op], i.op == 7 ? -1 : G(i.dreg), x, bi ? 0 : b, bi, imm, off(js.ccOp), uint32_t(kind));
+            curCC = kind; ccDirty = false; return;
+        }
+#endif
         if (i.op == 7) {
             if (!want) return;
             if (bi) { a.subi(T0, x, imm); a.movi(CCS, imm); } else { a.sub(T0, x, b); a.mov(CCS, b); }
@@ -366,6 +408,11 @@
     void genShift(const Insn& i) {
         const int sz = i.sz, bits = 8 * sz; const uint32_t m = maskOf(sz);
         const bool mem = i.dst == O_MEM, byCL = i.src == O_REG;
+        if (!i.live && !mem && !byCL && sz == 4 && i.op != 2 && i.op != 3) {
+            const Reg g = G(i.dreg); const int k = int(i.imm);
+            if (i.op == 5) a.shri(g, g, k); else if (i.op == 7) a.sari(g, g, k); else if (i.op == 0) a.rori(g, g, (32 - k) & 31); else if (i.op == 1) a.rori(g, g, k & 31); else a.shli(g, g, k);
+            return;
+        }
         if (byCL && i.live) toFlags();
         if (i.op == 2 || i.op == 3) {    // RCL, RCR by one
             CC r = cond(2); set(r, T0); a.st32(off(js.tmp), T0);
@@ -612,6 +659,9 @@
         }
         case K_PUSH:
             if (i.src == O_REG) pushR(sz, G(i.sreg));
+#ifdef JIT_THREADED
+            else if (i.src == O_IMM && flatStack(sz)) push4(0, true, i.imm);
+#endif
             else { if (i.src == O_IMM) a.movi(T3, i.imm); else { addr(i); gload(sz, T3); } pushR(sz, T3); }
             break;
         case K_PUSHSEG: a.ld32(T3, off(c.seg[i.op].sel)); a.uxth(T3, T3); pushR(sz, T3); break;
@@ -619,15 +669,27 @@
             a.ld32(T3, off(c.seg[i.op].sel)); a.uxth(T3, T3);
             if (i.dst == O_REG) setReg(sz, i.dreg, T3); else { addr(i); gstore(2, T3); }
             break;
-        case K_POP: spAt(0); gload(sz, T3); spAdd(sz); setReg(sz, i.dreg, T3); break;
+        case K_POP:
+#ifdef JIT_THREADED
+            if (flatStack(sz)) { pop4(G(i.dreg), 4); break; }
+#endif
+            spAt(0); gload(sz, T3); spAdd(sz); setReg(sz, i.dreg, T3); break;
         case K_LEAVE:
             if (gMode & M_SS32) a.mov(T0, G(5)); else a.uxth(T0, G(5));
             segAdd(CpuX86::SS); gload(sz, T3);
             if (gMode & M_SS32) a.addi(G(4), G(5), uint32_t(sz)); else { a.addi(T0, G(5), uint32_t(sz)); a.ins16(G(4), T0); }
             setReg(sz, 5, T3); break;
-        case K_CALL: a.movi(T3, i.next); pushR(sz, T3); syncCC(); exitTo(jumpTarget(i)); break;
+        case K_CALL:
+#ifdef JIT_THREADED
+            if (flatStack(sz)) { push4(0, true, i.next); syncCC(); exitTo(jumpTarget(i)); break; }
+#endif
+            a.movi(T3, i.next); pushR(sz, T3); syncCC(); exitTo(jumpTarget(i)); break;
         case K_JMP: syncCC(); exitTo(jumpTarget(i)); break;
-        case K_RET: spAt(0); gload(sz, T3); spAdd(sz + int(i.imm)); syncCC(); a.mov(T0, T3); a.jmpAbs(stLookup); break;
+        case K_RET:
+#ifdef JIT_THREADED
+            if (flatStack(sz)) { syncCC(); pop4(T0, 4 + i.imm); a.jmpAbs(stLookup); break; }
+#endif
+            spAt(0); gload(sz, T3); spAdd(sz + int(i.imm)); syncCC(); a.mov(T0, T3); a.jmpAbs(stLookup); break;
         case K_JMPI: case K_CALLI: {
             Reg s;
             if (i.src == O_MEM) { addr(i); gload(sz, T3); s = T3; } else s = getZ(T3, sz, i.sreg);
@@ -640,6 +702,18 @@
             if (ccDirty && r.a != T0 && (r.imm || r.b != T0) && true) syncCC();        // (sti32 leaves T registers alone)
             else syncCC();
             Label& t = label();
+#ifdef JIT_THREADED
+            {   // both ways straight on to their blocks, when they're in this page
+                const uint32_t to[2] = { jumpTarget(i), i.next };
+                if (inPage(to[0]) && inPage(to[1])) {
+                    br(r, t);
+                    uint8_t* site[2]; a.bothPatchable(site[0], site[1]);
+                    t.refs.clear();
+                    for (int k = 0; k < 2; k++) linkSite(site[k], to[k]);
+                    break;
+                }
+            }
+#endif
             br(r, t); exitTo(i.next);
             a.bind(t); exitTo(jumpTarget(i)); break;
         }

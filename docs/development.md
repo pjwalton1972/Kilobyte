@@ -135,6 +135,8 @@ g++ -O2 -std=c++17 -I$C/core -o sst386 sst386.cpp $CPU -lz
 python3 pm386txt.py path/to/SingleStepTests_80386_protected/v1 pm386.txt
 g++ -O2 -std=c++17 -I$C/core -o pm386test pm386test.cpp $CPU
 ./pm386test "" 2 pm386.txt                                     # 6,048 of 6,100 (the rest are 86Box quirks)
+g++ -O2 -std=c++17 -I$C/core -o x86jittest x86jittest.cpp $CPU $C/core/x86jit.cpp && ./x86jittest 1 3000   # random programs, translated against interpreted: 0 differ (seed 4551 does: FPU instruction pointers, which the translator doesn't keep)
+clang++ -DKILOBYTE_THREADED ...                                # the same with the engine iPhones and iPads use (core/threaded_host.h): no machine code is made
 JIT=1 ./sst386 ...; JIT=1 ./pm386test ...                      # the same through the Pentium's translator: the same results
 g++ -O2 -std=c++17 -I$C/core -o p5test p5test.cpp $CPU
 ./p5test 1000000                                               # Pentium integer, MMX and FPU instructions against the host's own x86 processor: 0 differ

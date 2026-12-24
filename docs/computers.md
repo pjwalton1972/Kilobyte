@@ -519,7 +519,7 @@ A PC of 1997: a Pentium MMX at 233 MHz (or 75 to 200), 16 to 256 MB of RAM (64 M
 
 | Feature | Status |
 |---|---|
-| Processor | The Pentium's instructions, FPU and MMX. On 64-bit x86 and ARM processors they're translated to the device's own code as they run, which is many times faster than interpreting them. iPhones and iPads don't let apps do that, so there it's interpreted and much slower. A device that can't manage the chosen speed gets a slower processor, while the clock, the sound and the picture keep time |
+| Processor | The Pentium's instructions, FPU and MMX. On 64-bit x86 and ARM processors they're translated to the device's own code as they run, which is many times faster than interpreting them. iPhones and iPads don't let apps do that, so there it's turned into chains of ready-made steps instead: slower than the device's own code, but around five times as fast as interpreting. A device that can't manage the chosen speed gets a slower processor, while the clock, the sound and the picture keep time |
 | Speed and memory | In the computer's settings: 75, 90, 100, 120, 133, 150, 166, 200 or 233 MHz; 16, 32, 64, 128 or 256 MB. Changing either restarts the computer |
 | Hard disk | A new one with FreeDOS (64 to 500 MB), or blank (2, 4 or 8 GB) to install an operating system on from a CD; a blank one takes up room only as it fills. Images (.IMG, .HDD, .VHD) are used in place |
 | CD-ROM | ISO images and BIN/CUE sets with audio tracks. With no hard disk the PC starts from the CD; **Start from the CD** chooses it otherwise. An ISO opened while another kind of computer is on goes to the 486 PC, so choose the Pentium first |

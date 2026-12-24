@@ -90,8 +90,109 @@
     }
     void statusWord(Reg d) { a.ld32(d, off(c.x87.cw)); a.shri(d, d, 16); a.andi(d, d, 0xC7FF); if (curTop) a.ori(d, d, uint32_t(curTop) << 11); }
 
+#ifdef JIT_THREADED
+    int32_t xr(int x) { return a.xoff(x); }
+    // to = from op by, where each is a place in memory (x87 numbering as farith's)
+    void farithM(int op, int32_t to, int32_t from, int32_t by) {
+        static const int K[8] = { 0, 1, 0, 0, 2, 4, 3, 5 };
+        Label& bl = bail(); Label& odd = label(); Label& back = label();
+        a.farithm(K[op], to, from, by, fpFast == 2, odd);
+        a.bind(back);
+        later.push_back([this, op, to, &odd, &back, &bl] {
+            a.bind(odd);
+            Label& z = label(); Label& ok = label();
+            a.fzero(2, z); a.jmp(bl); a.bind(z);
+            if (op == 1 || op == 6) a.fzero(0, ok);
+            if (op == 1 || op == 7) a.fzero(1, ok);
+            if (op == 1 || op >= 6) a.jmp(bl);
+            a.bind(ok); a.fst(to, 2); a.jmp(back);
+        });
+    }
+    // A memory operand to the place at to
+    void fmemLoadM(const Insn& i, int32_t to, bool isInt) {
+        if (isInt) { fmemLoad(i, 3, true); a.fst(to, 3); return; }
+        Label& miss = label(); Label& back = label(); Label& bl = bail();
+        const int sz = i.sz;
+        addr(i); a.fmem(false, sz, to, tlbOff(), JitState::TLB_BITS, miss, bl);
+        a.bind(back);
+        later.push_back([this, sz, to, &miss, &back, &bl] {
+            a.bind(miss);
+            if (sz == 8) { a.callAbs(stLoad8); a.cbri(AsmHost::NE, T2, 0, bl); a.fld(3, off(js.tmp)); Label& odd = label(); a.fnormal(3, odd); Label& ok = label(); a.bind(ok); a.fst(to, 3); a.jmp(back); a.bind(odd); a.fzero(3, ok); a.jmp(bl); return; }
+            Label done; a.slow(false, 0, 4, &slowLoad, bl, done, T3); a.bind(done);
+            Label& ok = label();
+            a.shri(T1, T3, 23); a.andi(T1, T1, 0xFF); a.subi(T1, T1, 1); a.cbri(AsmHost::ULT, T1, 0xFE, ok);
+            a.shli(T1, T3, 1); a.cbri(AsmHost::NE, T1, 0, bl);
+            a.bind(ok); a.fputs(3, T3); a.fcvtsd(3, 3); a.fst(to, 3); a.jmp(back);
+        });
+    }
+    void storeMiss8(int32_t from, Label& back, Label& bl) { a.movi(T1, 8); a.callAbs(stProbeW); a.cbz64(T1, bl); a.fld(3, from); a.fhstore(8, 3); a.jmp(back); }
+    void raw8M(bool store, int32_t at) {     // eight bytes between the guest's memory, at the address just made, and a place
+        Label& miss = label(); Label& back = label(); Label& bl = bail();
+        a.raw8(store, at, tlbOff(), JitState::TLB_BITS, miss);
+        a.bind(back);
+        later.push_back([this, store, at, &miss, &back, &bl] {
+            a.bind(miss);
+            if (store) { storeMiss8(at, back, bl); return; }
+            a.callAbs(stLoad8); a.cbri(AsmHost::NE, T2, 0, bl); a.copy8(at, off(js.tmp)); a.jmp(back);
+        });
+    }
+    void plainNow(int p) { if (fk[p] != FK_PLAIN) { a.stb(ftag(p), 0); fk[p] = FK_PLAIN; } }
+    // The common ones, straight from place to place. False: not one of them.
+    bool genFpuM(const Insn& i) {
+        const int r = i.freg, top = fphys(0), q = fphys(i.frm), np = (curTop + 7) & 7;
+        if (i.fmem) {
+            if (i.fop == 0xD8 || i.fop == 0xDC || i.fop == 0xDA || i.fop == 0xDE) {
+                if (r == 2 || r == 3) return false;
+                needPlain(top); fmemLoadM(i, xr(1), i.fop == 0xDA || i.fop == 0xDE);
+                farithM(r, fst(top), fst(top), xr(1)); fk[top] = FK_PLAIN; return true;
+            }
+            if (i.src == O_MEM) {
+                if (i.fop == 0xDB || i.fop == 0xDF) return false;
+                needEmpty(np); fmemLoadM(i, fst(np), false);
+                curTop = np; fk[np] = FK_NONE; plainNow(np); return true;
+            }
+            if ((i.fop != 0xD9 && i.fop != 0xDD) || r == 7) return false;
+            needPlain(top);
+            Label& miss = label(); Label& back = label(); Label& bl = bail();
+            const int sz = i.fop == 0xD9 ? 4 : 8; const int32_t from = fst(top);
+            addr(i); a.fmem(true, sz, from, tlbOff(), JitState::TLB_BITS, miss, bl);
+            a.bind(back);
+            later.push_back([this, sz, from, &miss, &back, &bl] {
+                a.bind(miss);
+                if (sz == 4) { Label done; a.slow(true, 0, 4, &slowStore, bl, done, T3); a.bind(done); a.jmp(back); }
+                else storeMiss8(from, back, bl);
+            });
+            fk[top] = FK_PLAIN; if (r == 3) fpop(); return true;
+        }
+        switch (i.fop) {
+        case 0xD8:
+            if (r == 2 || r == 3) return false;
+            needPlain(top); if (q != top) needPlain(q);
+            farithM(r, fst(top), fst(top), fst(q)); fk[q] = fk[top] = FK_PLAIN; return true;
+        case 0xDC: case 0xDE:
+            if (r == 2 || r == 3) return false;
+            needPlain(top); if (q != top) needPlain(q);
+            farithM(r < 4 ? r : r ^ 1, fst(q), fst(q), fst(top)); fk[top] = fk[q] = FK_PLAIN;
+            if (i.fop == 0xDE) fpop();
+            return true;
+        case 0xDD:
+            if (r > 3) return false;
+            needPlain(top); fk[top] = FK_PLAIN;
+            if (q != top) { a.copy8(fst(q), fst(top)); plainNow(q); }
+            if (r & 1) fpop();
+            return true;
+        case 0xD9:
+            if (r != 0) return false;
+            needPlain(q); needEmpty(np); a.copy8(fst(np), fst(q)); fk[q] = FK_PLAIN; curTop = np; fk[np] = FK_NONE; plainNow(np); return true;
+        default: return false;
+        }
+    }
+#endif
     void genFpu(const Insn& i) {
         fpFast = int((gMode >> M_FAST) & 3);
+#ifdef JIT_THREADED
+        if (genFpuM(i)) return;
+#endif
         const int r = i.freg, rm = i.frm, top = fphys(0);
         if (i.fmem) {
             switch (i.fop) {
@@ -190,17 +291,32 @@
 
     // MMX: only in blocks entered with the MMX state on, when man[] holds MM0-MM7.
     int32_t mm(int r) const { return off(c.x87.man[r]); }
+#ifdef JIT_THREADED
+    void mmxOp(uint8_t op, int d, int x, int y) { a.wide(d, x, y, mmxFn[op]); }
+    void mmxShift(uint8_t op, int r, int d, int n) { a.widei(d, uint32_t(n), mmxShiftFn(op, r)); }
+#else
+    void mmxOp(uint8_t op, int d, int x, int y) { a.mmxOp(op, d, x, y); }
+    void mmxShift(uint8_t op, int r, int d, int n) { a.mmxShift(op, r, d, n); }
+#endif
     void mmSet(int r) { if (fk[r] != FK_MMX) { a.stb(ftag(r), X87State::KIND_MMX); fk[r] = FK_MMX; } }
     void genMmx(const Insn& i) {
         const int d = i.freg, s = i.frm;
+#ifdef JIT_THREADED
+        if (i.fop == 0x6F) { if (i.fmem) { addr(i); raw8M(false, mm(d)); } else a.copy8(mm(d), mm(s)); mmSet(d); return; }
+        if (i.fop == 0x7F) { if (i.fmem) { addr(i); raw8M(true, mm(d)); } else { a.copy8(mm(s), mm(d)); mmSet(s); } return; }
+#endif
         switch (i.fop) {
         case 0x6E: if (i.fmem) { addr(i); gload(4, T3); a.st32(mm(d), T3); } else a.st32(mm(d), G(s)); a.sti32(mm(d) + 4, 0); mmSet(d); return;
         case 0x7E: if (i.fmem) { a.ld32(T3, mm(d)); addr(i); gstore(4, T3); } else a.ld32(G(s), mm(d)); return;
         case 0x6F: if (i.fmem) { addr(i); gload8(0); } else a.fld(0, mm(s)); a.fst(mm(d), 0); mmSet(d); return;
         case 0x7F: if (i.fmem) { addr(i); probeW(8); a.fld(0, mm(d)); a.fhstore(8, 0); } else { a.fld(0, mm(d)); a.fst(mm(s), 0); mmSet(s); } return;
-        case 0x71: case 0x72: case 0x73: a.fld(0, mm(s)); a.mmxShift(i.fop, d, 0, int(i.imm)); a.fst(mm(s), 0); mmSet(s); return;
+        case 0x71: case 0x72: case 0x73: a.fld(0, mm(s)); mmxShift(i.fop, d, 0, int(i.imm)); a.fst(mm(s), 0); mmSet(s); return;
         default: break;
         }
+#ifdef JIT_THREADED
+        if (i.fmem) { addr(i); raw8M(false, xr(1)); }
+        a.widem(mm(d), i.fmem ? xr(1) : mm(s), mmxFn[i.fop]); mmSet(d); return;
+#endif
         if (i.fmem) { addr(i); gload8(1); } else a.fld(1, mm(s));
-        a.fld(0, mm(d)); a.mmxOp(i.fop, 2, 0, 1); a.fst(mm(d), 2); mmSet(d);
+        a.fld(0, mm(d)); mmxOp(i.fop, 2, 0, 1); a.fst(mm(d), 2); mmSet(d);
     }

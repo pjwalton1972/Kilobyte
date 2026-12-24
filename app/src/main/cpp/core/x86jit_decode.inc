@@ -319,6 +319,11 @@
         if ((op >= 0x60 && op <= 0x7F) || (op >= 0xD1 && op <= 0xFE)) return decodeMmx(i, f, op, as, ov);
         return false;
     }
+#ifdef JIT_THREADED
+    static constexpr bool MMX_SHIFTS = true;
+#else
+    static constexpr bool MMX_SHIFTS = AsmHost::MMX_SHIFTS;
+#endif
     bool decodeMmx(Insn& i, Bytes& f, uint8_t op, bool as, int ov) {
         i.use = 0; i.fp = true;
         ModRM m{ 3, 0, 0 };
@@ -328,7 +333,7 @@
         if (op == 0x6E || op == 0x7E) i.sz = 4; else i.sz = 8;
         if (op == 0x77 || (op > 0x77 && op < 0x7E && op != 0x7E)) in = false;
         else if (op >= 0x71 && op <= 0x73) in = in && !i.fmem && (m.reg == 2 || m.reg == 6 || (m.reg == 4 && op != 0x73));
-        else if (op != 0x6E && op != 0x7E && op != 0x6F && op != 0x7F) in = in && mmxFn[op] && (AsmHost::MMX_SHIFTS || !((op >= 0xD1 && op <= 0xD3) || op == 0xE1 || op == 0xE2 || (op >= 0xF1 && op <= 0xF3)));
+        else if (op != 0x6E && op != 0x7E && op != 0x6F && op != 0x7F) in = in && mmxFn[op] && (MMX_SHIFTS || !((op >= 0xD1 && op <= 0xD3) || op == 0xE1 || op == 0xE2 || (op >= 0xF1 && op <= 0xF3)));
         if (in) {
             i.kind = K_MMX; i.cost = 1;
             if (i.fmem) { if (op == 0x7E || op == 0x7F) { i.dst = O_MEM; i.cost = 2; } else i.src = O_MEM; }

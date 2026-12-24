@@ -10,7 +10,9 @@
 #include <deque>
 #include <functional>
 #include <vector>
-#if defined(__aarch64__)
+#if defined(JIT_THREADED)
+#include "threaded_host.h"
+#elif defined(__aarch64__)
 #include "x86jit_a64.h"
 #define JIT_A64 1
 #else
@@ -131,6 +133,10 @@ public:
     // ------------------------------------------------ executable memory
     bool alloc() {
         bufSize = 32u << 20;
+#ifdef JIT_THREADED
+        buf = static_cast<uint8_t*>(malloc(bufSize));
+        return buf != nullptr;
+#else
 #if defined(__APPLE__) && TARGET_OS_IPHONE
         return false;
 #elif defined(_WIN32)
@@ -146,10 +152,13 @@ public:
         buf = static_cast<uint8_t*>(m);
 #endif
         return true;
+#endif
     }
     void release() {
         if (!buf) return;
-#ifdef _WIN32
+#if defined(JIT_THREADED)
+        free(buf);
+#elif defined(_WIN32)
         VirtualFree(buf, 0, MEM_RELEASE);
 #else
         munmap(buf, bufSize);
@@ -158,7 +167,7 @@ public:
     }
     // Apple silicon: a thread may write to generated code or run it, not both.
     static void writable(bool on) {
-#if defined(__APPLE__) && defined(__aarch64__) && !TARGET_OS_IPHONE
+#if defined(__APPLE__) && defined(__aarch64__) && !defined(JIT_THREADED)
         if (__builtin_available(macOS 11.0, *)) pthread_jit_write_protect_np(on ? 0 : 1);
 #else
         (void)on;
@@ -435,6 +444,46 @@ public:
             *stMat = nullptr, *stDiv = nullptr, *stLookup = nullptr, *stTsc = nullptr, *stSeg = nullptr, *stIn = nullptr, *stOut = nullptr, *stShift = nullptr, *stLoad8 = nullptr;
     enum Exit { X_DISPATCH = 0, X_INTERPRET = 1, X_LINK = 2 };
 
+#ifdef JIT_THREADED
+    typedef AsmHost::W W;
+    typedef AsmHost::Fn Fn;
+    ThreadedRegs& th() { return *reinterpret_cast<ThreadedRegs*>(js.threaded); }
+    uint32_t enter(const uint8_t* code) {
+        ThreadedRegs& t = th();
+        memcpy(t.r, c.r, 32); t.r[AsmHost::CCD] = js.ccD; t.r[AsmHost::CCS] = js.ccS;
+        return AsmHost::run(&t, code);
+    }
+    void spill() { a.spill(off(c.r[0]), off(js.ccD), off(js.ccS)); }
+    void reload() { a.reload(off(c.r[0]), off(js.ccD), off(js.ccS)); }
+    // Jump to EIP in T0.
+    TH_FN(lookup) {
+        CpuX86& c = *reinterpret_cast<CpuX86*>(reinterpret_cast<char*>(v) + int32_t(p[1]));
+        const uint32_t eip = v->r[AsmHost::T0], lin = eip + c.seg[CpuX86::CS].base;
+        c.eip = eip;
+        const JitState::Jump& e = c.js.jump[lin & ((1u << JitState::JUMP_BITS) - 1)];
+        if (e.lin == lin && e.eip == eip && e.mode == c.js.mode) TH_GO(reinterpret_cast<const W*>(uintptr_t(e.code)));
+        v->r[AsmHost::T0] = X_DISPATCH;
+        TH_NEXT(2);
+    }
+    void makeStubs() {
+        a.setBase(&c, &th());
+        a.p = align(buf);
+        const Reg T1 = AsmHost::T1, T2 = AsmHost::T2;
+        stExit = a.p; spill(); a.leave();
+        for (int sz = 1; sz <= 4; sz *= 2) { stLoad[sz] = a.p; a.movi(T1, uint32_t(sz)); a.helper(0, 0, &slowLoad); a.ret(); }
+        stLoad8 = a.p; a.helper(0, 0, &slowLoad8); a.ret();
+        for (int sz = 1; sz <= 4; sz *= 2) { stStore[sz] = a.p; a.mov(T1, AsmHost::T3); a.movi(T2, uint32_t(sz)); a.helper(1, 0, &slowStore); a.ret(); }
+        stProbeW = a.p; a.helper(2, 0, &probeWrite); a.ret();
+        auto whole = [&](uint8_t*& st, int answer, auto* f) { st = a.p; spill(); a.helper(answer, 0, f); reload(); a.ret(); };
+        whole(stFall, 3, &fallOne); whole(stMat, 4, &matHelper); whole(stTsc, 3, &readTsc); whole(stShift, 3, &shiftCl); whole(stDiv, 3, &divide);
+        stSeg = a.p; a.helper(0, 0, &loadSegment); a.ret();
+        stIn = a.p; a.helper(0, 0, &portIn); a.ret();
+        stOut = a.p; a.helper(0, 0, &portOut); a.ret();
+        stLookup = a.p; a.fn(&lookup); a.q(a.rel(0)); a.jmpAbs(stExit);
+        low = a.p = align(a.p);
+    }
+#else
+    uint32_t enter(const uint8_t* code) { return reinterpret_cast<EnterFn>(stEnter)(&c, code); }
     void spill(bool allRegs) {           // registers a call may destroy (or all of them)
 #ifdef JIT_A64
         if (allRegs) for (int i = 0; i < 8; i++) a.st32(off(c.r[i]), AsmHost::guest(i));
@@ -612,6 +661,7 @@ public:
         low = a.p = align(a.p);
         AsmHost::flushCache(buf, low);
     }
+#endif
     static uint8_t* align(uint8_t* p) { return reinterpret_cast<uint8_t*>((uintptr_t(p) + 15) & ~uintptr_t(15)); }
 
 #include "x86jit_decode.inc"
@@ -742,7 +792,7 @@ public:
         // A block longer than what is left still runs, or a short slice would get nowhere.
         if (js.cycles < b->cost) { int d = b->cost - js.cycles; js.cycles += d; budget += d; extra += d; js.sliceTotal += d; }
         for (;;) {
-            uint32_t why = reinterpret_cast<EnterFn>(stEnter)(&c, b->code);
+            uint32_t why = enter(b->code);
             if (why == X_INTERPRET) { materialise(); interpret(); return; }
             if (why == X_LINK) {
                 // A jump inside the page to code not joined up yet.
