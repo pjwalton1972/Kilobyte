@@ -10,9 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       mac:
-        description: Which of GitHub's Macs (macos-15-intel when no macos-latest is free)
+        description: Which of GitHub's Macs (one with Xcode 27)
         type: string
-        default: macos-latest
+        default: xcode-27
+      testflight:
+        description: Upload to TestFlight
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -22,20 +26,30 @@ env:
   BUNDLE: uk.kilobyte.ios
 
 jobs:
-  testflight:
+  # it has to start and draw on simulated devices before anything is sent
+  simulator:
     runs-on: ${{ inputs.mac }}
     steps:
       - uses: actions/checkout@v4
       - name: An Xcode the App Store takes
-        # (26 or later: an older macOS has one, but doesn't use it unless told)
-        run: |
-          if [ "$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')" -lt 26 ]; then
-            X=$(ls -d /Applications/Xcode_26*.app | grep -v -i beta | sort -V | tail -1)
-            [ -n "$X" ] || { ls -d /Applications/Xcode*; exit 1; }
-            sudo xcode-select -s "$X"
-          fi
-          xcodebuild -version
-          xcodebuild -showsdks | grep -i iphoneos
+        run: tools/ios/pick-xcode.sh
+      - name: Start it on an iPhone Duo, an iPhone and an iPad
+        run: tools/ios/simcheck.sh kilobyte Kilobyte simcheck
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Kilobyte-simulators
+          path: simcheck/
+          retention-days: 14
+
+  testflight:
+    needs: simulator
+    if: inputs.testflight
+    runs-on: ${{ inputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: An Xcode the App Store takes
+        run: tools/ios/pick-xcode.sh
       - name: Archive, sign and upload
         env:
           KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
