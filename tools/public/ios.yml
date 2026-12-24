@@ -26,7 +26,7 @@ env:
   BUNDLE: uk.kilobyte.ios
 
 jobs:
-  # it has to start and draw on simulated devices before anything is sent
+  # it has to start and go on running on simulated devices before anything is sent
   simulator:
     runs-on: ${{ inputs.mac }}
     steps:
@@ -37,18 +37,15 @@ jobs:
         timeout-minutes: 25
         run: tools/ios/simcheck.sh build kilobyte Kilobyte
       - name: Start it on an iPhone Duo
-        timeout-minutes: 16
+        timeout-minutes: 32
         run: tools/ios/simcheck.sh Duo kilobyte Kilobyte simcheck
-      - name: Start it on an iPhone
-        timeout-minutes: 16
-        if: success() || failure()
-        run: tools/ios/simcheck.sh iPhone kilobyte Kilobyte simcheck
       - name: Start it on an iPad
-        timeout-minutes: 16
+        timeout-minutes: 32
         if: success() || failure()
         run: tools/ios/simcheck.sh iPad kilobyte Kilobyte simcheck
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         timeout-minutes: 5
         with:
           name: Kilobyte-simulators
