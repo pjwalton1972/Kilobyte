@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Kilobyte for desktop computers: macOS, Windows and Linux; and iPad and iPhone;
+# Kilobyte for desktop computers: macOS, Windows, Linux and Haiku (haiku/package.sh); and iPad and iPhone;
 # and the Nintendo Switch and PlayStation Vita (homebrew, with devkitPro's tools and vitasdk).
 #   cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 #   cmake -S desktop -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS   (then xcodebuild)
@@ -107,6 +107,10 @@ add_library(kilobyte_core STATIC ${KILOBYTE_CORE_SOURCES})
 target_include_directories(kilobyte_core PUBLIC ${ROOT}/app/src/main/cpp)
 target_link_libraries(kilobyte_core PUBLIC ZLIB::ZLIB)
 target_compile_options(kilobyte_core PRIVATE -O2 -w)
+if(HAIKU)
+    target_compile_definitions(kilobyte_core PUBLIC _DEFAULT_SOURCE)      # cfmakeraw and other things from BSD
+    target_link_libraries(kilobyte_core PUBLIC network bsd)
+endif()
 if(WIN32)
     target_link_libraries(kilobyte_core PUBLIC ws2_32)
     # localtime_r for the emulated clocks (core/hosttime.h), in every file
@@ -288,6 +292,25 @@ else()
         add_custom_command(TARGET Kilobyte POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory ${DATA_DIR}/discs
             COMMAND ${CMAKE_COMMAND} -E copy ${INCLUDED_DISCS} ${DATA_DIR}/discs)
+    endif()
+    if(HAIKU)
+        # its name, icon and the rest go in the program as resources
+        target_link_libraries(Kilobyte PRIVATE network)
+        string(REGEX MATCHALL "[0-9]+" V "${KILOBYTE_VERSION}")
+        list(GET V 0 HV1)
+        list(GET V 1 HV2)
+        list(GET V 2 HV3)
+        if(RETROBEEB)
+            set(HAIKU_SIGNATURE uk.retrobeeb)
+        else()
+            set(HAIKU_SIGNATURE uk.kilobyte)
+        endif()
+        file(READ ${CMAKE_CURRENT_SOURCE_DIR}/haiku/${PRODUCT_LOWER}.icon.txt HAIKU_ICON)
+        configure_file(haiku/app.rdef.in ${CMAKE_BINARY_DIR}/app.rdef @ONLY)
+        add_custom_command(TARGET Kilobyte POST_BUILD
+            COMMAND rc -o ${CMAKE_BINARY_DIR}/app.rsrc ${CMAKE_BINARY_DIR}/app.rdef
+            COMMAND xres -o $<TARGET_FILE:Kilobyte> ${CMAKE_BINARY_DIR}/app.rsrc
+            COMMAND mimeset -f $<TARGET_FILE:Kilobyte>)
     endif()
     if(NINTENDO_SWITCH)
         find_package(PkgConfig REQUIRED)

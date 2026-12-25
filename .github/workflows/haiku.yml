@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kilobyte, or RetroBeeb in its own repository, for Haiku: its package, built
+# and tried on a real Haiku in a virtual machine.
+name: Haiku
+
+on:
+  push:
+    branches: [haiku]             # (trying things out)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  haiku:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PRODUCT: ${{ endsWith(github.repository, '/RetroBeeb-Public') && 'retrobeeb' || 'kilobyte' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and try it
+        uses: vmactions/haiku-vm@4d49d1f4d8c265fe5b27c41aa98b7153255d9d4c      # v1.1.6
+        with:
+          envs: PRODUCT
+          prepare: pkgman install -y cmake ninja git haiku_devel zlib_devel curl
+          run: |
+            uname -a
+            set -e
+            desktop/haiku/package.sh "$PRODUCT" /boot/home/build
+            mkdir -p out; cp /boot/home/build/*.hpkg out/
+            sh desktop/haiku/try.sh "$PRODUCT" out
+      - name: The pictures
+        if: always()
+        run: |
+          ls -la out || exit 0
+          sudo apt-get install -y -q imagemagick >/dev/null
+          for f in out/*.png; do
+            [ -f "$f" ] || continue
+            echo "::group::$f"; echo "PIC-$(basename "$f" .png)-BEGIN"
+            convert "$f" -quality 60 jpg:- | base64 -w 200; echo "PIC-$(basename "$f" .png)-END"; echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: Haiku-${{ env.PRODUCT }}
+          path: out
+          retention-days: 7

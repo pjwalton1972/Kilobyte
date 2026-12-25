@@ -1,0 +1,13 @@
+// The program's own description of itself, as Haiku keeps it (rc and xres put it in the program).
+resource app_signature "application/x-vnd.@HAIKU_SIGNATURE@";
+resource app_flags B_SINGLE_LAUNCH;
+resource app_version {
+	major = @HV1@, middle = @HV2@, minor = @HV3@,
+	variety = B_APPV_FINAL, internal = 0,
+	short_info = "@PRODUCT_NAME@",
+	long_info = "@PRODUCT_NAME@ @KILOBYTE_VERSION@, © 2026 Pete Walton"
+};
+// disc and tape images can be opened with it, or dropped on its icon
+resource file_types message { "types" = "application/octet-stream", "types" = "application/zip" };
+resource vector_icon array {
+@HAIKU_ICON@};
