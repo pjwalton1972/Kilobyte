@@ -37,6 +37,21 @@ private:
     int current() const { return stack.empty() ? -1 : int(vpr[stack.back()] >> 16 & 15); }
 };
 
+// The USB controller (usb.cpp).
+class Ohci {
+public:
+    static constexpr int PORTS = 2, REGS = 21 + PORTS;
+    uint32_t r[REGS] = {};
+    uint64_t frameAt = ~0ull;            // when the frame ends, in processor cycles
+    bool running() const { return (r[1] & 0xC0) == 0x80; }
+    void reset();
+    uint32_t read(uint32_t off, uint64_t now, uint64_t frameLen) const;
+    void write(uint32_t off, uint32_t v, uint64_t now, uint64_t frameLen);
+    void frame(uint8_t* ram, uint32_t ramSize, uint64_t frameLen);
+    bool irq() const;
+    void serialize(StateIO& s);
+};
+
 class IMac : public Machine, private Ppc750::Bus {
 public:
     // firmware: openbios-ppc (an ELF file); driver: the frame buffer's Mac OS driver, or nothing.
@@ -96,6 +111,7 @@ private:
     std::vector<uint8_t> kernel, ramdisk; std::string kernelArgs; uint32_t kernelAt[5] = {};    // its address and size, the disc's, the arguments'
     void loadKernel();
     int waitFor(uint32_t pa, bool read) const;
+    bool fromCd() const;
     void loadFirmware();
     void formatNvram();
 
@@ -112,7 +128,8 @@ private:
 
     // PCI
     struct PciDev { int slot; uint8_t cfg[256]; uint32_t barSize[6]; uint32_t bar(int n) const; };
-    PciDev bridge, agp, internal, macio, vga;
+    PciDev bridge, agp, internal, macio, vga, usbDev;
+    Ohci usb;
     uint32_t cfgAddr[3];
     PciDev* pciAt(int bus, uint32_t addr, uint32_t& reg);
     uint32_t cfgRead(int bus, uint32_t off, int size);

@@ -35,7 +35,7 @@ Atari ST (EmuTOS) and the QL (Minerva). Other computers need your own copies of 
 | Amstrad | CPC 464, CPC 6128; PC1512 (DOS Plus and GEM, MS-DOS 3.2; the 640 x 200 16-colour mode, the Amstrad mouse and joystick); PC1640 (EGA, MS-DOS 3.2 and GEM); PCW8256, PCW8512 and PCW9512 (CP/M Plus, Mallard BASIC, LocoScript; the 9-pin and daisywheel printers) |
 | Acorn | System 3 and System 5; Atom; BBC Micro Models A, B, B+ and B+ 128; BBC Master 128 and Master Compact (the B, B+ and Master 128 with an optional 6502, 32016, Z80 or 80186 Second Processor (the Master 512, DOS Plus), or Torch's Z80; Acorn's Teletext Adapter, from .T42 captures or a live packet server; discs also as ImageDisk .IMD); Acorn Cambridge Workstation (32016, 4MB, Panos); Electron (with the Plus 1's printer and joystick ports and the Plus 3's discs); Archimedes A3000; and, under Torch, the CF240 (a BBC Micro with Torch's Z80, running CPN) |
 | Commodore | PET 2001, 3032, 4032, CBM 8032, 8096, 8296, SuperPET; VIC-20 (unexpanded to +24K); Commodore 64; Commodore 16 and Plus/4; Commodore 128; Amiga 500, 500+ and 1200 |
-| Apple | Apple ][, ][ plus, //e, enhanced //e, //c; Apple IIGS; Macintosh 512Ke and Plus; iMac G3 (350 to 600 MHz, up to 512 MB); Lisa 2/5 |
+| Apple | Apple ][, ][ plus, //e, enhanced //e, //c; Apple IIGS; Macintosh 512Ke and Plus; iMac G3 (233 to 600 MHz, up to 512 MB); Lisa 2/5 |
 | Atari | 800XL; 520 ST, 520 STFM, 1040 STF (TOS or EmuTOS) |
 | IBM and compatibles | IBM PC/XT; Tandy 1000 SX; a 486 PC (DX-33, DX2-66, DX4-100); a Pentium PC (Pentium MMX, 75 to 233 MHz, up to 256 MB) |
 | Tandy | TRS-80 Model I and III; Color Computer 2 |

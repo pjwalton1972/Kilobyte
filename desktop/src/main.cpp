@@ -2389,7 +2389,7 @@ std::vector<MenuNode> App::buildMenus() {
                 comp.push_back(N::sub(title, o));
             };
             if (imac) {
-                pick("Processor Speed", "imacMhz", 400, " MHz", {600, 500, 400, 350});
+                pick("Processor Speed", "imacMhz", 400, " MHz", {600, 500, 400, 350, 333, 266, 233});
                 pick("Memory", "imacRam", 128, " MB", {64, 128, 256, 512});
             } else {
             pick("Processor Speed", "pentiumMhz", 233, " MHz", {233, 200, 166, 150, 133, 120, 100, 90, 75});

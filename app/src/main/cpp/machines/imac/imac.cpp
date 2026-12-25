@@ -7,7 +7,7 @@
 
 // Physical addresses
 enum : uint32_t { PCI_MEM = 0x80000000u, PCI_IO = 0xF2000000u, FW_PORT = 0xF0000510u, NVRAM_AT = 0xFFF04000u, ROM_AT = 0xFFF00000u, PRD_AT = 0xFFF00000u };
-enum { VRAM = 16 << 20, IRQ_VIA = 0x19, IRQ_SCC_B = 0x24, IRQ_SCC_A = 0x25, IRQ_IDE = 0x0D, IRQ_IDE_DMA = 2 };
+enum { VRAM = 16 << 20, IRQ_VIA = 0x19, IRQ_SCC_B = 0x24, IRQ_SCC_A = 0x25, IRQ_IDE = 0x0D, IRQ_IDE_DMA = 2, IRQ_USB = 0x1C };
 enum { DMA_RUN = 0x8000, DMA_PAUSE = 0x4000, DMA_FLUSH = 0x2000, DMA_WAKE = 0x1000, DMA_DEAD = 0x800, DMA_ACTIVE = 0x400, DMA_BT = 0x100 };
 enum { TREQ = 8, TACK = 16, TIP = 32 };          // the VIA's port B, all active low
 
@@ -30,6 +30,7 @@ IMac::IMac(const uint8_t* firmware, size_t len, const uint8_t* driver, size_t dr
             else if (const uint8_t* q = phys(a, n)) memcpy(p, q, n);
         };
         ide[i].memWrite = [this](uint32_t a, const uint8_t* p, uint32_t n) { if (uint8_t* q = phys(a, n)) { memcpy(q, p, n); cpu.ramWritten(a, n); } };
+        ide[i].anyByte = true;
         ide[i].dmaReady = [this, i](int t) { ideAt[i] = now() + us(t); soon(); };
     }
     reset();
@@ -94,11 +95,13 @@ void IMac::reset() {
     dev(macio, 12, 0x106B0022, 0xFF0000); dev(vga, 14, 0x12341111, 0x030000);
     for (PciDev* b : { &bridge, &agp, &internal }) { b->cfg[0x0C] = 8; b->cfg[0x0D] = 0x10; }
     bridge.cfg[0x4B] = 1;                // the piece of memory space it answers for: 80000000
-    macio.barSize[0] = 0x80000; macio.cfg[0x3D] = 1;
-    vga.barSize[0] = VRAM; vga.cfg[0x10] = 8; vga.barSize[2] = 0x1000; vga.cfg[8] = 2; vga.cfg[0x3D] = 1;
+    dev(usbDev, 13, 0x106B003F, 0x0C0310); usbDev.barSize[0] = 0x1000; usbDev.cfg[0x3D] = 1; usbDev.cfg[0x3C] = IRQ_USB; usb.reset(); usb.frameAt = ~0ull;
+    macio.barSize[0] = 0x80000;
+    vga.barSize[0] = VRAM; vga.cfg[0x10] = 8; vga.barSize[2] = 0x1000; vga.cfg[8] = 2;
     memset(cfgAddr, 0, sizeof cfgAddr); fwData.clear(); fwPos = 0;
     pic.reset(); for (auto& d : dma) d = Dma{};
     for (int i = 0; i < 2; i++) { ide[i].resetBus(); ide[i].dev[0].reset(); ide[i].dev[1].reset(); ideAt[i] = ~0ull; ideTiming[i] = ideIrq[i] = 0; }
+    for (auto& c : ide) c.dev[0].mediaChanged = c.dev[1].mediaChanged = false;   // the disc that's in is not news: OpenBIOS gives up when told so
     scc[0] = scc[1] = Scc{}; sccTxPending[0] = sccTxPending[1] = false;
     memset(&via, 0, sizeof via); via.b = cudaLastB = TREQ | TACK | TIP; via.dirb = TACK | TIP;        // (OpenBIOS leaves the directions to us)
     via.l1 = via.l2 = 0xFFFF; via.t1 = via.t2 = viaTicks();
@@ -107,6 +110,12 @@ void IMac::reset() {
     kbd = { 2, 2 }; mouse = { 3, 2 }; keys.clear(); mdx = mdy = mbtn = mbtnSent = 0;
     memset(dispi, 0, sizeof dispi); bigEndian = true; memset(pal, 0, sizeof pal); palWrite = palRead = 0; dispW = 640; dispH = 480;
     next = 0;
+}
+
+// Start from the CD: when told to, or when there's one in and the hard disk has nothing on it yet (no Apple driver map).
+bool IMac::fromCd() const {
+    uint8_t b[2] = {};
+    return bootCd || (cd.present() && !(hd.present() && hd.read(0, b, 2) && b[0] == 'E' && b[1] == 'R'));
 }
 
 // ---------------------------------------------------------------- the firmware's settings (QEMU's fw_cfg, which OpenBIOS reads)
@@ -122,7 +131,7 @@ std::vector<uint8_t> IMac::setting(uint16_t key) {
     case 5: case 15: return n16(1);      // processors
     case 6: return n16(1);               // the New World Mac
     case 7: return n32(kernelAt[0]); case 8: return n32(kernelAt[1]); case 9: return n32(kernelAt[4]); case 10: return n32(kernelAt[2]); case 11: return n32(kernelAt[3]);
-    case 12: return n16(kernelAt[1] ? 'm' : bootCd ? 'd' : 'c');
+    case 12: return n16(kernelAt[1] ? 'm' : fromCd() ? 'd' : 'c');
     case 0x19: {                         // the files: how many, then each one's size, key and name
         if (ndrv.empty()) return { 0, 0, 0, 0 };
         std::vector<uint8_t> v{ 0, 0, 0, 1, 0, 0, uint8_t(ndrv.size() >> 8), uint8_t(ndrv.size()), 0, 0x20, 0, 0 };
@@ -155,7 +164,7 @@ IMac::PciDev* IMac::pciAt(int bus, uint32_t addr, uint32_t& reg) {
     if (func) return nullptr;
     if (bus == 0) return slot == 11 ? &agp : nullptr;
     if (bus == 2) return slot == 14 ? &internal : nullptr;
-    return slot == 11 ? &bridge : slot == 12 ? &macio : slot == 14 ? &vga : nullptr;
+    return slot == 11 ? &bridge : slot == 12 ? &macio : slot == 13 ? &usbDev : slot == 14 ? &vga : nullptr;
 }
 
 uint32_t IMac::cfgRead(int bus, uint32_t off, int size) {
@@ -195,9 +204,10 @@ uint32_t IMac::busRead(uint32_t pa, int size) {
         return v;
     }
     if (pa >= PCI_MEM && pa < 0x90000000u) {
-        const uint32_t m = macio.bar(0), g = vga.bar(2);
+        const uint32_t m = macio.bar(0), g = vga.bar(2), u = usbDev.bar(0);
         if (m && pa - m < 0x80000) v = ioRead(pa - m, size);
         else if (g && pa - g < 0x1000) v = swap(vgaRead(pa - g, size), size);
+        else if (u && pa - u < 0x1000) v = swap(usb.read(pa - u, now(), us(1000)), size);
         else v = 0xFFFFFFFFu;
     } else if (pa >= FW_PORT + 2 && pa < FW_PORT + 6) { for (int i = 0; i < size; i++) { v = v << 8 | (fwPos < fwData.size() ? fwData[fwPos] : 0); fwPos++; } return v; }
     else if (pa >= 0xF0800000u && pa < 0xF5000000u && (pa & 0x01800000u)) {
@@ -221,9 +231,10 @@ void IMac::busWrite(uint32_t pa, uint32_t v, int size) {
         return;
     }
     if (pa >= PCI_MEM && pa < 0x90000000u) {
-        const uint32_t m = macio.bar(0), g = vga.bar(2);
+        const uint32_t m = macio.bar(0), g = vga.bar(2), u = usbDev.bar(0);
         if (m && pa - m < 0x80000) ioWrite(pa - m, v, size);
         else if (g && pa - g < 0x1000) vgaWrite(pa - g, swap(v, size), size);
+        else if (u && pa - u < 0x1000) { usb.write(pa - u, swap(v, size), now(), us(1000)); lines(); soon(); }
     } else if (pa == FW_PORT) { fwData = setting(uint16_t(v & 0x3FFF ? v & 0xBFFF : v)); fwPos = 0; }
     else if (pa >= 0xF0800000u && pa < 0xF5000000u && (pa & 0x01800000u)) {
         const int bus = int(pa >> 25 & 3);
@@ -286,6 +297,7 @@ void IMac::lines() {
         pic.set(IRQ_IDE + i, ide[i].irqLine);
         ideIrq[i] = (ideIrq[i] & 0x80000000u) | (ide[i].irqLine ? 0x40000000u : 0);
     }
+    pic.set(IRQ_USB, usb.irq());
     pic.set(IRQ_VIA, via.ifr & via.ier & 0x7F);
     for (int c = 0; c < 2; c++) {
         const Scc& s = scc[c]; bool on = false;
@@ -617,8 +629,10 @@ void IMac::events() {
     if (srAt <= t) { srAt = ~0ull; via.ifr |= 4; }
     if (pollAt <= t) cudaPoll();
     for (int i = 0; i < 2; i++) if (ideAt[i] <= t) { ideAt[i] = ~0ull; ideDma(i); }
+    while (usb.frameAt <= t) usb.frame(ram.data(), uint32_t(ram.size()), us(1000));
     viaTimers(); pic.tick(picTicks()); lines();
     uint64_t n = std::min(std::min(srAt, pollAt), std::min(ideAt[0], ideAt[1]));
+    n = std::min(n, usb.frameAt);
     const double perVia = cpuKhz * 1000.0 / 783333.33;
     if (via.run1 && (via.ier & 0x40)) n = std::min(n, uint64_t(double(via.t1 + via.l1 + 2) * perVia) + 1);
     if (via.run2 && (via.ier & 0x20)) n = std::min(n, uint64_t(double(via.t2 + via.l2 + 2) * perVia) + 1);
@@ -671,7 +685,8 @@ int IMac::getOption(int id) const {
 
 void IMac::serialize(StateIO& s) {
     cpu.serialize(s); s.sparse(ram.data(), ram.size()); s.sparse(vram.data(), vram.size()); s.arr(nvram);
-    for (PciDev* d : { &bridge, &agp, &internal, &macio, &vga }) s.arr(d->cfg);
+    for (PciDev* d : { &bridge, &agp, &internal, &macio, &vga, &usbDev }) s.arr(d->cfg);
+    usb.serialize(s);
     s.arr(cfgAddr); s.bytes(fwData); uint32_t p = uint32_t(fwPos); s.v(p); fwPos = p;
     pic.serialize(s); s.arr(dma); for (auto& c : ide) c.serialize(s);
     s.arr(ideAt); s.arr(ideTiming); s.arr(ideIrq); s.arr(scc); s.arr(sccTxPending); s.v(via); s.arr(cudaIn); s.arr(cudaOut); s.v(cudaInLen); s.v(cudaInPos); s.v(cudaOutLen); s.v(cudaLastB);
@@ -688,12 +703,12 @@ void IMac::serialize(StateIO& s) {
 }
 
 std::vector<uint8_t> IMac::saveState() {
-    std::vector<uint8_t> v; StateIO s(v); uint32_t magic = 0x4D693031, mb = uint32_t(ramMb), khz = uint32_t(cpuKhz);
+    std::vector<uint8_t> v; StateIO s(v); uint32_t magic = 0x4D693032, mb = uint32_t(ramMb), khz = uint32_t(cpuKhz);
     s.v(magic); s.v(mb); s.v(khz); serialize(s); return v;
 }
 bool IMac::loadState(const uint8_t* data, size_t len) {
     StateIO s(data, len); uint32_t magic = 0, mb = 0, khz = 0; s.v(magic); s.v(mb); s.v(khz);
-    if (magic != 0x4D693031 || mb < 32 || mb > 512 || khz < 233000 || khz > 700000) return false;
+    if (magic != 0x4D693032 || mb < 32 || mb > 512 || khz < 233000 || khz > 700000) return false;
     ramMb = int(mb); cpuKhz = int(khz); reset(); serialize(s);
     if (!s.ok) reset();
     return s.ok;

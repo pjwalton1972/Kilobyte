@@ -2570,7 +2570,7 @@ class MainActivity : Activity() {
                     "• Atari: 800XL, 520 ST, 520 STFM and 1040 STF\n" +
                     "• Tandy and Dragon: TRS-80 Model I and III, Color Computer 2, Dragon 32 and 64\n" +
                     "• PCs: IBM PC/XT, Tandy 1000 SX, 486 PCs (DX-33, DX2-66, DX4-100), Pentium PC (75 to 233 MHz MMX), DEC Rainbow 100\n" +
-                    "• iMac G3 (slot-loading, 350 to 600 MHz; bring your own Mac OS 9 CD)\n" +
+                    "• iMac G3 (233 to 600 MHz; bring your own Mac OS 9 CD)\n" +
                     "• Research Machines: RM 380Z, LINK 480Z, Nimbus PC-186\n" +
                     "• CP/M and business: Osborne 1 and Executive, Kaypro II, Victor 9000 / Sirius 1, ACT Apricot PC / Xi, LOBO MAX-80, Plexus P/20 (UNIX System V)\n" +
                     "• Torch Triple X (Unix and OpenTop)\n" +

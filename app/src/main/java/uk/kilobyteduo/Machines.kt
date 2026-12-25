@@ -1994,7 +1994,7 @@ object IMacProfile : MachineProfile() {
     override fun physicalKey(keyCode: Int, model: Int): IntArray? = KEYS[keyCode]?.let { intArrayOf(it) } ?: MacProfile.physicalKey(keyCode, 1)
     override fun defaultAction(b: PadButton) = MacProfile.defaultAction(b)
     val MEMORY = intArrayOf(64, 128, 256, 512)
-    val SPEEDS = intArrayOf(350, 400, 500, 600)
+    val SPEEDS = intArrayOf(233, 266, 333, 350, 400, 500, 600)
 }
 
 object AmigaProfile : MachineProfile() {

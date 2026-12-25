@@ -515,14 +515,15 @@ A mid-1990s PC compatible: a 486DX2-66 (or DX4-100, or DX-33 for games that run 
 
 ## iMac G3
 
-The slot-loading iMac of 1999 to 2001, in Blueberry, Grape, Tangerine, Lime, Strawberry or Graphite (the colour is the on-screen keyboard's; the computer inside is the same). A PowerPC 750 at 350 to 600 MHz (400 as it comes), 64 to 512 MB of RAM (128 as it comes), a hard disk and a CD-ROM drive.
+The slot-loading iMac of 1999 to 2001, in Blueberry, Grape, Tangerine, Lime, Strawberry or Graphite (the colour is the on-screen keyboard's; the computer inside is the same). A PowerPC 750 at 350 to 600 MHz (400 as it comes; or the first iMacs' 233, 266 and 333 MHz, for slower phones and tablets), 64 to 512 MB of RAM (128 as it comes), a hard disk and a CD-ROM drive.
 
 It starts from OpenBIOS, a free Open Firmware, so it needs no Apple ROM. It does need an operating system: your own Mac OS 9 CD, as an image (.ISO, .TOAST, .CDR or .CUE).
 
 1. Make a blank hard disk (2, 4 or 8 GB) from the disk menu.
-2. Put the CD in the CD-ROM drive, choose Start from the CD, and let it start.
-3. Prepare the hard disk with Drive Setup, on the CD, then run the installer.
-4. Turn Start from the CD off.
+2. Put the CD in the CD-ROM drive and restart. While the hard disk is blank, the iMac starts from the CD by itself.
+3. In the CD's Utilities folder, open Drive Setup, select the drive that's not initialized, and choose Initialize.
+4. Run Mac OS Install.
+5. Turn Start from the CD off if it's on, and restart.
 
 | Feature | Status |
 |---|---|
@@ -530,8 +531,9 @@ It starts from OpenBIOS, a free Open Firmware, so it needs no Apple ROM. It does
 | Interrupts, timers, disk DMA, hard disk, CD-ROM, serial port | Yes: Linux 6.8 starts and passes its tests |
 | Screen (up to 1920x1200), keyboard, mouse, clock | Yes |
 | Saved states | Yes |
-| Mac OS 9 | Not tried yet |
-| Sound (but for CD audio), network, USB, 3D graphics | Not yet |
+| Mac OS 9.2.1 | Starts from its CD to the desktop, prepares a hard disk and copies files to it, and starts from a hard disk; its installer has been tried only as far as the licence |
+| USB | The controller, with nothing plugged in |
+| Sound (but for CD audio), network, USB devices, 3D graphics | Not yet |
 
 An instruction becomes a ready-compiled step, one after another, and no machine code is made (core/ppcsteps.cpp), so it works the same on iPhones and iPads. ROMs: `openbios-ppc.elf` (OpenBIOS, GPL v2) and `imac-video.ndrv` (the screen's Mac OS driver, GPL v2).
 

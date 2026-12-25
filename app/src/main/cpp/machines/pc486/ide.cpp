@@ -807,6 +807,7 @@ void IdeChannel::atapiPacket(IdeDevice& d) {
         atapiReply(d, out, 8, p[7] << 8 | p[8]);
         return;
     }
+    case 0xBB: atapiDone(d); return;   // SET CD SPEED
     case 0x51: { // READ DISC INFORMATION
         if (!needMedia()) return;
         memset(out, 0, 34);
@@ -863,8 +864,8 @@ bool IdeChannel::prdNext(PrdWalk& w) {
     if (w.last) { w.end = true; return false; }
     uint8_t e[8];
     memRead(w.at, e, 8);
-    w.addr = (uint32_t(e[0]) | (uint32_t(e[1]) << 8) | (uint32_t(e[2]) << 16) | (uint32_t(e[3]) << 24)) & ~1u;
-    w.left = uint32_t(e[4] | (e[5] << 8)) & 0xFFFE;
+    w.addr = (uint32_t(e[0]) | (uint32_t(e[1]) << 8) | (uint32_t(e[2]) << 16) | (uint32_t(e[3]) << 24)) & (anyByte ? ~0u : ~1u);
+    w.left = uint32_t(e[4] | (e[5] << 8)) & (anyByte ? 0xFFFF : 0xFFFE);
     if (!w.left) w.left = 0x10000;
     w.last = (e[7] & 0x80) != 0;
     w.at = (w.at & 0xFFFF0000u) | ((w.at + 8) & 0xFFFF);      // the table doesn't cross 64K

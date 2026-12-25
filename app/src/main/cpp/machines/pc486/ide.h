@@ -132,6 +132,7 @@ struct IdeChannel {
     uint8_t control = 0;
     bool irqLine = false;
     int bmCmd = 0, bmStatus = 0;  uint32_t bmPrd = 0;   // bus-master registers
+    bool anyByte = false;                // DMA to odd addresses and of odd lengths, as a Mac's controller can; a PC's drops the lowest bit
     enum { BM_START = 1, BM_TO_MEMORY = 8 };                     // command
     enum { BM_ACTIVE = 1, BM_ERROR = 2, BM_IRQ = 4 };            // status
     bool canDma = false;             // the board has a bus master (the drives say so too)

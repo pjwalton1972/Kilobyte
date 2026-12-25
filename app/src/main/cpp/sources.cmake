@@ -107,6 +107,7 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/core/ppcsteps.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/imac/imac.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/imac/openpic.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/imac/usb.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/netstack.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/econet.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/econetfs.cpp
