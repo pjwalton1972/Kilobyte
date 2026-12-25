@@ -207,6 +207,11 @@ dialog::backdrop { background: rgba(20, 28, 36, .35); }
           <button class="act" id="mdfsStop">Stop</button>
           <a class="act" href="/api/mdfs/printout">Download the printout</a>
         </div>
+        <div class="row" id="mdfsKeyRow">
+          <span>Key: <b id="mdfsKeyAt">RUN</b></span>
+          <button class="act" id="mdfsKey">Turn to SYST</button>
+          <span class="hint">SYST lets a user with system privilege edit the password file and set the clock. Turn it back to RUN afterwards; restarting does too.</span>
+        </div>
         <h2>Files it needs</h2>
         <div class="row" data-bundled hidden><button class="act" data-setup="mdfs">Use the files that came with the server</button></div>
         <p class="note">Or your own copies of SJ's MDFS boot ROM (1.03, from the MDFS64 or MDFS128 archive, or 1.05) and the 800K MDFS system floppy (such as MASTER). The floppy is written back as the server changes it. Users log on with <code>*I AM &lt;station&gt; SYST SYST</code> on the MASTER disc.</p>
@@ -473,6 +478,7 @@ function drawStatus() {
   const cl = st => ({ Running: "ok", Starting: "warn", Installing: "warn", "Utility mode": "warn", Stopped: "", "Needs files": "bad", Failed: "bad" }[st] || "");
   $("#ovMdfs").textContent = md.state; $("#ovMdfs").className = "state " + cl(md.state); $("#ovMdfsmsg").textContent = md.message;
   $("#ovEnet").textContent = en.state; $("#ovEnet").className = "state " + cl(en.state); $("#ovEnetmsg").textContent = en.message;
+  $("#mdfsKeyRow").hidden = !md.keyTurns; $("#mdfsKeyAt").textContent = md.syst ? "SYST" : "RUN"; $("#mdfsKey").textContent = md.syst ? "Turn to RUN" : "Turn to SYST";
   $("#mdfsState").textContent = md.state + (md.message ? ": " + md.message : "");
   $("#enetState").textContent = en.state + (en.message ? ": " + en.message : "");
   showUserJob(en);
@@ -665,6 +671,7 @@ $("#mdfsTypeForm").addEventListener("submit", e => {
 });
 $("#mdfsRestart").onclick = () => post("/api/mdfs/restart", {}, "The MDFS is restarting");
 $("#mdfsUtility").onclick = () => post("/api/mdfs/utility", {}, "The MDFS is restarting in utility mode");
+$("#mdfsKey").onclick = () => { const syst = !status.mdfs.syst; post("/api/mdfs/key", { syst: syst }, syst ? "The key is at SYST" : "The key is at RUN"); };
 $("#mdfsStop").onclick = () => post("/api/mdfs/stop", {}, "The MDFS has stopped");
 $("#mdfsHd").onclick = () => {
   if (!confirm("Make a new, empty " + $("#mdfsHdSize").value + " MB hard disc for the MDFS?")) return;

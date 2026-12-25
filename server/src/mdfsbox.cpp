@@ -62,6 +62,16 @@ int MdfsBox::station() const {
     return box ? box->net.econetId() : 0;
 }
 
+bool MdfsBox::turnKey(bool syst) {
+    std::lock_guard<std::recursive_mutex> g(m);
+    return box && box->net.econetId() != 0 && box->turnKey(syst);
+}
+
+bool MdfsBox::atSyst() const {
+    std::lock_guard<std::recursive_mutex> g(m);
+    return box && box->atSyst();
+}
+
 void MdfsBox::boot(bool utility, bool keep) {
     std::vector<uint8_t> rom, disc;
     if (!readFile(path("sj-mdfs103.rom"), rom, 65536) || !box->loadRom(rom.data(), rom.size())) {

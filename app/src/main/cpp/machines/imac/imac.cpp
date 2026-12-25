@@ -320,6 +320,9 @@ void IMac::dmaWrite(int ch, int reg, uint32_t v) {
         const uint32_t mask = v >> 16, val = v & mask;
         d.status = (d.status & ~(mask & (DMA_RUN | DMA_PAUSE | 0xFF))) | (val & (DMA_RUN | DMA_PAUSE | 0xFF));
         if ((mask & DMA_RUN) && !(val & DMA_RUN)) d.status &= ~DMA_DEAD;
+        // Told to write back how far it's got, or to stop, while waiting for input that hasn't come: none of it has.
+        if (((val & DMA_FLUSH) || !(d.status & DMA_RUN)) && (d.status & DMA_ACTIVE) && ch != 0x16 && ch != 0x1A)
+            if (uint8_t* p = phys(d.cmd, 16)) if ((p[3] >> 4) == 2 || (p[3] >> 4) == 3) { put16(p + 12, uint16_t(p[0] | p[1] << 8)); put16(p + 14, d.status); cpu.ramWritten(d.cmd, 16); }
         if ((d.status & DMA_PAUSE) || !(d.status & DMA_RUN)) {
             d.status &= ~DMA_ACTIVE;
             if (ch == 0x16 || ch == 0x1A) { const int i = ch == 0x1A; ide[i].bmWrite(0, 0, 1); ideAt[i] = ~0ull; }
@@ -346,6 +349,7 @@ void IMac::dmaRun(int ch) {
             IdeChannel& i = ide[ch == 0x1A];
             i.bmWrite(0, 0, 1); i.bmWrite(0, op >= 2 ? 9 : 1, 1); return;
         }
+        if (op == 2 || op == 3) return;              // input from the serial ports and so on: it waits, and nothing comes
         if (op == 4 || op == 5) {
             const int n = p[0] & 4 ? 4 : p[0] & 2 ? 2 : 1; const uint32_t a = le32(p + 4);
             if (uint8_t* q = phys(a, uint32_t(n))) { if (op == 4) memcpy(q, p + 8, size_t(n)); else memcpy(p + 8, q, size_t(n)); cpu.ramWritten(a, uint32_t(n)); }

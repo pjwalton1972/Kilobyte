@@ -267,6 +267,12 @@ jobs:
     with:
       release: true
 
+  haiku:
+    # built and started on Haiku itself, in a virtual machine
+    uses: ./.github/workflows/haiku.yml
+    permissions:
+      contents: read
+
   release:
     needs: [android, windows, windows-test, linux, macos]
     if: always() && needs.android.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.windows-test.result == 'success' || needs.windows-test.result == 'skipped')
@@ -306,6 +312,7 @@ jobs:
           | macOS 11 or later (Apple Silicon and Intel) | RetroBeeb-macOS.zip | Unzip it, move it to Applications, and right-click > Open the first time (on macOS 15: try to open it, then System Settings, Privacy & Security, Open Anyway). |
           | Linux (x86-64) | RetroBeeb-Linux-x86_64.deb | sudo apt install ./RetroBeeb-Linux-x86_64.deb, then start it from the menu or with retrobeeb. Or the AppImage or .tar.gz. |
           | Raspberry Pi 4 and 5 (64-bit) | RetroBeeb-Linux-arm64.deb | sudo apt install ./RetroBeeb-Linux-arm64.deb, then start it from the menu or with retrobeeb. |
+          | Haiku R1/beta6 (64-bit) | retrobeeb-$VER-1-x86_64.hpkg | Double-click it to install, then start it from Applications in the Deskbar menu. |
           | Nintendo Switch that runs homebrew | RetroBeeb-Switch.zip | Unzip it to the top of the SD card and start it from the Homebrew Menu. |
           | PlayStation Vita that runs homebrew | RetroBeeb-Vita.vpk | Copy it to the Vita with VitaShell and install it there. |
 
@@ -317,3 +324,18 @@ jobs:
         if: always()
         run: chown -R "$(stat -c %u:%g "$GITHUB_WORKSPACE/..")" "$GITHUB_WORKSPACE"
 
+  release-haiku:
+    # Haiku's package joins the release when it's ready
+    needs: [release, haiku]
+    if: always() && needs.release.result == 'success' && needs.haiku.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: Haiku-retrobeeb
+          path: haiku
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/retrobeeb/release-upload.py "app-v$(sed -n 's/^val retrobeebVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)" haiku/*.hpkg

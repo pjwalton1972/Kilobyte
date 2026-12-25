@@ -32,6 +32,10 @@ public:
     bool makeHardDisc(int mb, std::string& err);
     bool hasHardDisc() const;
 
+    // The front panel's key: SYST for the system manager's work, else RUN. False if it isn't up yet.
+    bool turnKey(bool syst);
+    bool atSyst() const;
+
     void slice(long cycles);              // run it (at 6 MHz)
     void flush();
 

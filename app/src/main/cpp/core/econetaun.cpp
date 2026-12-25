@@ -41,7 +41,7 @@ void EconetAun::stop() {
     Econet::net().detach(this);
     if (sock >= 0) sock::close(sock);
     sock = -1;
-    out.clear(); inq.clear(); later.clear(); inState = IN_IDLE;
+    out.clear(); outbox.clear(); delivered.clear(); inq.clear(); later.clear(); inState = IN_IDLE;
 }
 
 void EconetAun::sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl, uint32_t s, const uint8_t* data, size_t n) {
@@ -52,6 +52,8 @@ void EconetAun::sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl,
     to.sin_family = AF_INET; to.sin_addr.s_addr = a.ip; to.sin_port = a.port;
     sock::sendTo(sock, p.data(), p.size(), reinterpret_cast<sockaddr*>(&to), sizeof to);
 }
+
+void EconetAun::sendData(const AunOutbox::Packet& p) { sendUdp({p.ip, p.udpPort}, AUN_DATA, p.port, p.ctrl, p.seq, p.data.data(), p.data.size()); }
 
 // ---------------------------------------------------------------- frames from here
 
@@ -82,7 +84,8 @@ void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
     Out& o = out[src];
     if (o.waiting && o.dst == dst) {                          // the data frame: send it on
         o.waiting = false;
-        sendUdp(r->second, AUN_DATA, o.port, o.ctrl, seq += 4, f.data() + 4, f.size() - 4);
+        outbox.add({src, o.port, o.ctrl, r->second.ip, r->second.port, seq += 4, std::vector<uint8_t>(f.begin() + 4, f.end())}, AunOutbox::clock(),
+                   [this](const AunOutbox::Packet& p) { sendData(p); });
         sendLater({src, f[3], dst, 0}, ANSWER);              // its acknowledgement
         return;
     }
@@ -105,7 +108,7 @@ void EconetAun::econetTick(int cycles) {
         else ++it;
     }
     for (auto& kv : out) if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
-    if ((pollTimer -= cycles) <= 0) { pollTimer = POLL; poll(); }
+    if ((pollTimer -= cycles) <= 0) { pollTimer = POLL; poll(); if (!outbox.empty()) outbox.tick(AunOutbox::clock(), [this](const AunOutbox::Packet& p) { sendData(p); }); }
     if (inState != IN_IDLE && (inTimer -= cycles) <= 0) {
         if (++inTries >= TRIES) finishIn(false);
         else { inState = IN_IDLE; }
@@ -121,6 +124,11 @@ void EconetAun::poll() {
         long n = sock::recvFrom(sock, buf, sizeof buf, reinterpret_cast<sockaddr*>(&from), &fl);
         if (n < 8) return;
         Addr a = {from.sin_addr.s_addr, from.sin_port};
+        if (buf[0] == AUN_ACK || buf[0] == AUN_NAK) {
+            outbox.answer(a.ip, a.port, uint32_t(buf[4]) | uint32_t(buf[5]) << 8 | uint32_t(buf[6]) << 16 | uint32_t(buf[7]) << 24, buf[0] == AUN_ACK, AunOutbox::clock(),
+                          [this](const AunOutbox::Packet& p) { sendData(p); });
+            continue;
+        }
         uint8_t station = 0;
         for (auto& kv : remote) if (kv.second.ip == a.ip && kv.second.port == a.port) { station = kv.first; break; }
         if (!station) {                                       // learn it: the last part of its address
@@ -139,6 +147,7 @@ void EconetAun::poll() {
         case AUN_DATA: {
             uint8_t to = (port == 0x99 && fs) ? fs : local;
             if (!to) { sendUdp(a, AUN_NAK, port, ctrl, s, nullptr, 0); break; }
+            if (delivered.had(station, to, s, port, data, AunOutbox::clock())) { sendUdp(a, AUN_ACK, port, ctrl, s, nullptr, 0); break; }
             // A repeat of the packet being delivered (the sender retried): ignore it.
             bool dup = false;
             for (auto& i : inq) if (i.from == station && i.seq == s) dup = true;
@@ -158,7 +167,7 @@ void EconetAun::poll() {
                 Econet::net().transmit(this, f);
             }
             break;
-        default: break;                                       // ACK, NAK, immediate replies: nothing to do
+        default: break;                                       // immediate replies: nothing to do
         }
     }
 }
@@ -173,6 +182,7 @@ void EconetAun::startIn() {
 void EconetAun::finishIn(bool ok) {
     const In& i = inq.front();
     sendUdp(i.reply, ok ? AUN_ACK : AUN_NAK, i.port, i.ctrl, i.seq, nullptr, 0);
+    if (ok) delivered.note(i.from, i.to, i.seq, i.port, i.data, AunOutbox::clock());
     inq.pop_front();
     inState = IN_IDLE; inTries = 0;
 }

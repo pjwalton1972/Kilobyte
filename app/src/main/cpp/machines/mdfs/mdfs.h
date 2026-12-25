@@ -415,6 +415,15 @@ public:
             else { panel = 0x00; bootStep = 3; bootAt = cycles; }      // press the button, key at utility
         } else if (bootStep == 3 && cycles - bootAt > 3000000) { panel = 0x04; bootStep = 0; }
     }
+    // The front panel's key while it's running: SYST lets the system manager do what SJ's software keeps
+    // for that (the password file, the clock). A box switched on with it there goes to utility mode, so
+    // starting puts it back at RUN.
+    bool atSyst() const { return !(panel & 0x80); }
+    bool turnKey(bool syst) {
+        if (bootStep) return false;                                       // still starting
+        panel = uint8_t(syst ? panel & ~0x80 : panel | 0x80);
+        return true;
+    }
     // the clock chip's battery-backed memory (SJ's settings and its checksum)
     static constexpr int NV_FIRST = 0x0E, NV_SIZE = 50;
     void getSettings(uint8_t* out) const { memcpy(out, rtc.reg + NV_FIRST, NV_SIZE); }

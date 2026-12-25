@@ -531,7 +531,7 @@ It starts from OpenBIOS, a free Open Firmware, so it needs no Apple ROM. It does
 | Interrupts, timers, disk DMA, hard disk, CD-ROM, serial port | Yes: Linux 6.8 starts and passes its tests |
 | Screen (up to 1920x1200), keyboard, mouse, clock | Yes |
 | Saved states | Yes |
-| Mac OS 9.2.1 | Starts from its CD to the desktop, prepares a hard disk and copies files to it, and starts from a hard disk; its installer has been tried only as far as the licence |
+| Mac OS 9.2.1 | Installs from its CD, and starts from its hard disk to the desktop |
 | USB | The controller, with nothing plugged in |
 | Sound (but for CD audio), network, USB devices, 3D graphics | Not yet |
 

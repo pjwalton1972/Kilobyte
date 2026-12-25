@@ -21,6 +21,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "../../app/src/main/cpp/core/aunoutbox.h"
 #include "../../app/src/main/cpp/core/econet.h"
 
 class WireLink;
@@ -85,6 +86,10 @@ private:
     std::deque<std::string> events;
     uint32_t seq = 0;
     int pollTimer = 0;
+    AunOutbox outbox;                                      // data on its way to AUN machines
+    AunDelivered delivered;
+    void sendData(uint8_t fromStation, const Addr& a, uint8_t port, uint8_t ctrl, const uint8_t* data, size_t n);
+    void resend(const AunOutbox::Packet& p);
     WireLink* wire = nullptr;
     bool trace = false;
     EconetStation* rawSource = nullptr;

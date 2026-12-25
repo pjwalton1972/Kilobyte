@@ -16,6 +16,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "aunoutbox.h"
 #include "econet.h"
 
 class EconetAun : public EconetStation {
@@ -47,6 +48,9 @@ private:
     std::map<uint8_t, Addr> remote;                  // station -> address
     uint32_t seq = 0;
     int pollTimer = 0;
+    AunOutbox outbox;
+    AunDelivered delivered;
+    void sendData(const AunOutbox::Packet& p);
 
     // A frame from here to a remote station: its scout, then the data.
     struct Out { bool waiting = false; uint8_t ctrl = 0, port = 0, dst = 0; int timer = 0; };

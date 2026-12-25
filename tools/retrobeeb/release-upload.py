@@ -56,6 +56,13 @@ def release(tag, title, notes, target):
             d['target_commitish'] = target
         st, r = call('POST', f'{API}/repos/{REPO}/releases', d)
         if st == 201:
+            # Two jobs can each make one in the same second: the first made stays, and the others go.
+            time.sleep(4)
+            st, every = call('GET', f'{API}/repos/{REPO}/releases?per_page=20')
+            same = [x for x in every if x['tag_name'] == tag] if st == 200 else []
+            if same and min(x['id'] for x in same) != r['id']:
+                call('DELETE', f'{API}/repos/{REPO}/releases/{r["id"]}')
+                return min(same, key=lambda x: x['id'])
             return r
         time.sleep(3)          # (another job made it meanwhile: look again)
     sys.exit(f'Could not find or make release {tag}: {r}')

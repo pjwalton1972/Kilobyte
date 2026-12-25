@@ -198,6 +198,12 @@ jobs:
           name: screenshot-macos
           path: macos.bmp
 
+  # Haiku: built and started on Haiku itself, in a virtual machine.
+  haiku:
+    uses: ./.github/workflows/haiku.yml
+    permissions:
+      contents: read
+
   release:
     needs: [android, windows-test, linux, macos]
     if: needs.android.outputs.signed == 'yes'
@@ -224,6 +230,7 @@ jobs:
           | Windows 10 and 11 (64-bit) | Kilobyte-Windows-x64.zip | Unzip it and run Kilobyte.exe. The first time, Windows may say it protected your PC: choose More info, then Run anyway. |
           | macOS 11 or later (Apple Silicon and Intel) | Kilobyte-macOS.zip | Unzip it and move Kilobyte to Applications. The first time, right-click it and choose Open (on macOS 15: try to open it, then System Settings, Privacy & Security, Open Anyway). |
           | Linux (x86-64) | Kilobyte-Linux-x86_64.deb | On Debian, Ubuntu, Mint and the like: sudo apt install ./Kilobyte-Linux-x86_64.deb, then start it from the menu or with kilobyte. Elsewhere, the .AppImage (make it executable and run it) or the .tar.gz. |
+          | Haiku R1/beta6 (64-bit) | kilobyte-$VER-1-x86_64.hpkg | Double-click it to install, then start it from Applications in the Deskbar menu. |
           | Raspberry Pi 4 and 5, and other 64-bit ARM (arm64) | Kilobyte-Linux-arm64.deb | On 64-bit Raspberry Pi OS: sudo apt install ./Kilobyte-Linux-arm64.deb, then start it from the menu or with kilobyte. Or the arm64 .AppImage or .tar.gz. |
 
           ROMs for most computers aren't included: add your own under Computer, ROM Files (on Android: each computer's settings, ROM files).
@@ -236,3 +243,18 @@ jobs:
           fi
           # the old rolling "latest" pre-release (Android only) is replaced by these
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+
+  # Haiku's package joins the release when it's ready: a hitch there doesn't hold up the others.
+  release-haiku:
+    needs: [release, haiku]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Haiku-kilobyte
+          path: haiku
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)" haiku/*.hpkg --clobber

@@ -7,7 +7,7 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
-#if (defined(__APPLE__) && TARGET_OS_OSX) || (defined(__linux__) && !defined(__ANDROID__))
+#if (defined(__APPLE__) && TARGET_OS_OSX) || (defined(__linux__) && !defined(__ANDROID__)) || defined(__HAIKU__)
 #define GW_POSIX 1
 #include <dirent.h>
 #include <errno.h>
@@ -44,14 +44,25 @@ std::string Greaseweazle::description() const {
 
 std::vector<std::string> Greaseweazle::candidatePorts() {
     std::vector<std::string> out;
-    DIR* d = opendir("/dev");
+#ifdef __HAIKU__
+    const std::string dir = "/dev/ports/";
+#else
+    const std::string dir = "/dev/";
+#endif
+    DIR* d = opendir(dir.c_str());
     if (!d) return out;
     while (dirent* e = readdir(d)) {
         std::string n = e->d_name;
 #ifdef __APPLE__
         if (n.rfind("cu.usbmodem", 0) == 0) out.push_back("/dev/" + n);
 #else
-        if (n.rfind("ttyACM", 0) == 0) out.push_back("/dev/" + n);
+        if (n.rfind(
+#ifdef __HAIKU__
+                    "usb",
+#else
+                    "ttyACM",
+#endif
+                    0) == 0) out.push_back(dir + n);
 #endif
     }
     closedir(d);

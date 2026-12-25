@@ -402,8 +402,9 @@ int Bbc::getOption(int id) const {
 
 void Bbc::setKey(int key, bool down) {
     if (key == KEY_BREAK) {
-        // BREAK resets the processor only; the MOS sees a "soft" reset.
-        if (!down) { dueNow(); cpu.reset(); cpu.exact = true; service(); dueNow(); }
+        // BREAK resets the processor, and the Tube with the second processor on it; not the system VIA, by which
+        // the MOS knows this for a "soft" reset.
+        if (!down) { dueNow(); if (tubeOn) tube.reset(); cpu.reset(); cpu.exact = true; service(); dueNow(); }
         return;
     }
     if (key < 0 || key >= 0x80 || (key & 15) > (master ? 12 : 9)) return;

@@ -190,6 +190,16 @@ void NetHub::sendUdp(uint8_t fromStation, const Addr& a, uint8_t type, uint8_t p
     sock::sendTo(sk, p.data(), p.size(), reinterpret_cast<sockaddr*>(&to), sizeof to);
 }
 
+// Data for an AUN machine, sent until it says it has it.
+void NetHub::resend(const AunOutbox::Packet& p) {
+    Addr a; a.ip = p.ip; a.port = p.udpPort;
+    sendUdp(p.from, a, AUN_DATA, p.port, p.ctrl, p.seq, p.data.data(), p.data.size());
+}
+void NetHub::sendData(uint8_t fromStation, const Addr& a, uint8_t port, uint8_t ctrl, const uint8_t* data, size_t n) {
+    outbox.add({fromStation, port, ctrl, a.ip, a.port, seq += 4, std::vector<uint8_t>(data, data + n)}, AunOutbox::clock(),
+               [this](const AunOutbox::Packet& p) { resend(p); });
+}
+
 // Which station sent this: a listed one, else a dynamic one (allocated now).
 uint8_t NetHub::stationFor(const Addr& a) {
     for (auto& kv : remote) if (kv.second.ip == a.ip && kv.second.port == a.port) return kv.first;
@@ -259,7 +269,7 @@ void NetHub::econetReceive(const std::vector<uint8_t>& f) {
     Out& o = out[src];
     if (o.waiting && o.dst == dst) {                       // the data frame: send it on
         o.waiting = false;
-        if (toRemote) sendUdp(src, remote[dst], AUN_DATA, o.port, o.ctrl, seq += 4, f.data() + 4, f.size() - 4);
+        if (toRemote) sendData(src, remote[dst], o.port, o.ctrl, f.data() + 4, f.size() - 4);
         else toWire(src, dst, AUN_DATA, o.port, o.ctrl, seq += 4, f.data() + 4, f.size() - 4, Addr(), false);
         heard(src, "here", false);
         heard(dst, toRemote ? "aun" : "wire", false);
@@ -297,7 +307,7 @@ void NetHub::econetTick(int cycles) {
         else ++it;
     }
     for (auto& kv : out) if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
-    if ((pollTimer -= cycles) <= 0) { pollTimer = POLL; poll(); pollWire(); }
+    if ((pollTimer -= cycles) <= 0) { pollTimer = POLL; poll(); pollWire(); if (!outbox.empty()) outbox.tick(AunOutbox::clock(), [this](const AunOutbox::Packet& p) { resend(p); }); }
     if (inState != IN_IDLE && (inTimer -= cycles) <= 0) {
         if (++inTries >= TRIES) finishIn(false);
         else inState = IN_IDLE;                               // try again
@@ -322,7 +332,10 @@ void NetHub::poll() {
             }
             uint8_t type = buf[0], port = buf[1], ctrl = uint8_t(buf[2] | 0x80);
             uint32_t s = uint32_t(buf[4]) | uint32_t(buf[5]) << 8 | uint32_t(buf[6]) << 16 | uint32_t(buf[7]) << 24;
-            if (type == AUN_ACK || type == AUN_NAK) continue;   // for our sends: nothing to do
+            if (type == AUN_ACK || type == AUN_NAK) {           // for one of our sends
+                outbox.answer(a.ip, a.port, s, type == AUN_ACK, AunOutbox::clock(), [this](const AunOutbox::Packet& p) { resend(p); });
+                continue;
+            }
             if (type == AUN_RAW) {                            // E-Net: on to the wire, whole
                 // Only on the E-Net server's own port: a client that knows several
                 // stations on this machine sends its E-Net frames to each of them,
@@ -346,7 +359,8 @@ void NetHub::poll() {
             bool here = local.count(to) != 0;
             switch (type) {
             case AUN_DATA:
-                if (here) {
+                if (here && delivered.had(station, to, s, port, data, AunOutbox::clock())) sendUdp(to, a, AUN_ACK, port, ctrl, s, nullptr, 0);   // our ACK got lost
+                else if (here) {
                     bool dup = false;
                     for (auto& i : inq) if (i.from == station && i.seq == s) dup = true;
                     if (!dup && inq.size() < 64) inq.push_back({station, to, ctrl, port, data, s, false, a, to});
@@ -413,7 +427,8 @@ void NetHub::pollWire() {
                     } else sock::close(s);
                 }
             }
-            sendUdp(p.src, r2->second, p.type, p.port, p.ctrl, p.seq, p.data.data(), p.data.size());
+            if (p.type == AUN_DATA) sendData(p.src, r2->second, p.port, p.ctrl, p.data.data(), p.data.size());
+            else sendUdp(p.src, r2->second, p.type, p.port, p.ctrl, p.seq, p.data.data(), p.data.size());
             heard(p.dst, "aun", false);
         }
     }
@@ -428,6 +443,7 @@ void NetHub::startIn() {
 
 void NetHub::finishIn(bool ok) {
     const In& i = inq.front();
+    if (ok && !i.fromWire) delivered.note(i.from, i.to, i.seq, i.port, i.data, AunOutbox::clock());
     if (!i.fromWire) sendUdp(i.replyFrom, i.reply, ok ? AUN_ACK : AUN_NAK, i.port, i.ctrl, i.seq, nullptr, 0);
     heard(i.to, "here", true);
     inq.pop_front();

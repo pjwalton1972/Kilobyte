@@ -1,7 +1,7 @@
 # Kilobyte
 
 Kilobyte emulates more than 30 classic home and personal computers, from the ZX81 and the ZX Spectrum to the
-Amiga, the Archimedes and a 486 PC, in one app for **iPhone and iPad, Android, Windows, macOS, Linux and the Raspberry Pi**. Every system runs the
+Amiga, the Archimedes and a 486 PC, in one app for **iPhone and iPad, Android, Windows, macOS, Linux, the Raspberry Pi and Haiku**. Every system runs the
 same emulation code, so the computers behave the same everywhere. A Google Play edition is on its way.
 
 On Android it fits any screen: phones, tablets, foldables, an external monitor, and **dual-screen handhelds such
@@ -17,7 +17,7 @@ The [latest release](https://github.com/pjwalton1972/Kilobyte/releases/latest) h
 **Android** (`Kilobyte-Android.apk`), **Windows 10 and 11** (`Kilobyte-Windows-x64.zip`), **macOS 11 or later**
 on Apple Silicon and Intel (`Kilobyte-macOS.zip`, one app for both), **Linux** on PCs (`Kilobyte-Linux-x86_64.AppImage`,
 a `.deb` for Debian, Ubuntu and Mint, or the `.tar.gz`) and the **Raspberry Pi 4 and 5** with 64-bit Raspberry Pi OS
-(`Kilobyte-Linux-arm64.deb`, also for other 64-bit ARM Linux; an AppImage and `.tar.gz` too). The desktop versions need no installing; the release notes say how to start each one the first time.
+(`Kilobyte-Linux-arm64.deb`, also for other 64-bit ARM Linux; an AppImage and `.tar.gz` too). There's a package for **Haiku** R1/beta6, 64-bit, too (`kilobyte-…-x86_64.hpkg`). The desktop versions need no installing; the release notes say how to start each one the first time.
 
 For **iPhone and iPad** (iOS 15 or later), Kilobyte is free on the
 [App Store](https://apps.apple.com/us/app/kilobyte/id6845287064), with the same computers as on Android.

@@ -10,7 +10,7 @@ System 3 and System 5 (the rack computers before them), and the
 Acorn Cambridge Workstation (a 32016 running Panos), with
 discs, hard discs, tapes, the 6502, 32016, Z80 and 80186 Second Processors, the Torch
 Z80, the Teletext Adapter and Econet,
-for Android, iPhone and iPad, Windows, macOS, Linux and the Raspberry Pi.
+for Android, iPhone and iPad, Windows, macOS, Linux, the Raspberry Pi and Haiku.
 It's built from Kilobyte's code (which emulates many more computers) as
 an app for Acorn's 8-bit computers, in BBC colours:
 

@@ -1,3 +1,8 @@
+RetroBeeb Server 0.4.1
+
+- BeebEm and other machines over AUN: large files and long catalogues could hang. The server took a packet as delivered once it was sent; now it sends it until the other end acknowledges it. A packet that comes twice because an acknowledgement was lost is no longer delivered twice.
+- MDFS: its key. "Turn to SYST" on the MDFS page turns the front panel's key while the server is running, so a user with system privilege can edit the password file (which says "Key locked" at RUN) and set the clock. Turn it back to RUN afterwards; restarting the MDFS does too.
+
 RetroBeeb Server 0.4.0
 
 - Windows and Mac versions. On both, the server is a tray (Windows) or menu bar (Mac) app: its menu opens the admin page or stops the server, and the admin page opens by itself the first time. Everything works as on Linux, apart from the Pi Econet Bridge HAT (a Pi's alone): a Mac or PC joins the network over AUN. Its settings and discs are kept in AppData\Roaming\RetroBeeb Server (Windows) or ~/Library/Application Support/RetroBeeb Server (Mac).

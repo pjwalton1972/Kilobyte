@@ -245,6 +245,8 @@ static Json statusJson() {
     md.set("state", mdfs->stateText());
     md.set("message", mdfs->message());
     md.set("hardDisc", mdfs->hasHardDisc());
+    md.set("syst", mdfs->atSyst());
+    md.set("keyTurns", mdfs->station() != 0);
     Json mm = Json::array();
     for (auto& x : mdfs->missing()) mm.push(x);
     md.set("missing", mm);
@@ -410,6 +412,10 @@ static void handle(const HttpRequest& rq, HttpResponse& rs) {
         mdfs->start(stn, rq.path == "/api/mdfs/utility");
         rs.body = "{\"ok\":true}";
         return;
+    }
+    if (rq.path == "/api/mdfs/key" && rq.method == "POST") {
+        if (!mdfs->turnKey(Json::parse(rq.body)["syst"].boolean())) { error(409, "The MDFS isn't running yet"); return; }
+        rs.body = "{\"ok\":true}"; return;
     }
     if (rq.path == "/api/mdfs/stop" && rq.method == "POST") { mdfs->stop(); rs.body = "{\"ok\":true}"; return; }
     if (rq.path == "/api/mdfs/harddisc" && rq.method == "POST") {
