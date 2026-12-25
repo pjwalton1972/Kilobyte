@@ -224,6 +224,7 @@ dialog::backdrop { background: rgba(20, 28, 36, .35); }
         <div class="row">
           <select id="mdfsHdSize" aria-label="Hard disc size"><option value="20">20 MB</option><option value="40">40 MB</option><option value="60">60 MB</option></select>
           <button class="act danger" id="mdfsHd">Make a new hard disc…</button>
+          <button class="act danger" id="mdfsHdOut" hidden>Remove the hard disc…</button>
         </div>
       </div>
     </div>
@@ -484,6 +485,7 @@ function drawStatus() {
   showUserJob(en);
   $("#mdfsMissing").hidden = !md.missing.length; $("#mdfsMissing").textContent = md.missing.length ? "Still needed: " + md.missing.join(", ") : "";
   $("#enetMissing").hidden = !en.missing.length; $("#enetMissing").textContent = en.missing.length ? "Still needed: " + en.missing.join(", ") : "";
+  $("#mdfsHdOut").hidden = !md.hardDisc;
   $("#mdfsHdNote").textContent = md.hardDisc ? "It has a SCSI hard disc on ID 0 (drive E). A new one replaces it (the old one is kept as hd.img.old)." :
     "No hard disc yet. A SCSI hard disc goes on ID 0 (drive E); making one restarts the box in utility mode to format it.";
   const miss = $("#missing");
@@ -673,6 +675,10 @@ $("#mdfsRestart").onclick = () => post("/api/mdfs/restart", {}, "The MDFS is res
 $("#mdfsUtility").onclick = () => post("/api/mdfs/utility", {}, "The MDFS is restarting in utility mode");
 $("#mdfsKey").onclick = () => { const syst = !status.mdfs.syst; post("/api/mdfs/key", { syst: syst }, syst ? "The key is at SYST" : "The key is at RUN"); };
 $("#mdfsStop").onclick = () => post("/api/mdfs/stop", {}, "The MDFS has stopped");
+$("#mdfsHdOut").onclick = () => {
+  if (!confirm("Remove the MDFS's hard disc? The MDFS restarts without it. Its image is kept in the server's data folder as mdfs/hd.img.old, in place of any there already.")) return;
+  post("/api/mdfs/harddisc/remove", {}, "Removed the hard disc: the MDFS is restarting");
+};
 $("#mdfsHd").onclick = () => {
   if (!confirm("Make a new, empty " + $("#mdfsHdSize").value + " MB hard disc for the MDFS?")) return;
   post("/api/mdfs/harddisc", { mb: +$("#mdfsHdSize").value }, "Made it: format it on the terminal");

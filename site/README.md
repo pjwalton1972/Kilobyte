@@ -10,7 +10,7 @@ this README in the web server's document root.
 - **Downloads** link to `releases/latest/download/<file>` on GitHub, so the
   site doesn't change when a new version comes out. The page asks GitHub's API
   for the version number to show, and picks the visitor's system for the big
-  button (Windows, Mac, Linux or Android).
+  button (Windows, Mac, Linux, Haiku or Android).
 - **shots/** are Kilobyte's own screenshots, taken with the desktop app's test
   harness (`KILOBYTE_TEST`, with `KILOBYTE_RAWSHOT=file.bmp` for the bare
   picture) and scaled to each computer's pixel shape.

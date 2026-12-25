@@ -30,6 +30,8 @@ public:
     void stop();
     // A new SCSI hard disc (MB): the box restarts in utility mode to format it.
     bool makeHardDisc(int mb, std::string& err);
+    // Take the hard disc out: its image is kept beside it (hd.img.old), and the box restarts without it.
+    bool removeHardDisc(std::string& err);
     bool hasHardDisc() const;
 
     // The front panel's key: SYST for the system manager's work, else RUN. False if it isn't up yet.

@@ -418,6 +418,11 @@ static void handle(const HttpRequest& rq, HttpResponse& rs) {
         rs.body = "{\"ok\":true}"; return;
     }
     if (rq.path == "/api/mdfs/stop" && rq.method == "POST") { mdfs->stop(); rs.body = "{\"ok\":true}"; return; }
+    if (rq.path == "/api/mdfs/harddisc/remove" && rq.method == "POST") {
+        std::string err;
+        if (!mdfs->removeHardDisc(err)) { error(409, err); return; }
+        rs.body = "{\"ok\":true}"; return;
+    }
     if (rq.path == "/api/mdfs/harddisc" && rq.method == "POST") {
         int mb = Json::parse(rq.body)["mb"].integer(20);
         if (mb != 20 && mb != 40 && mb != 60) mb = 20;

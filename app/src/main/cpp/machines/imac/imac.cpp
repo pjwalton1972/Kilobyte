@@ -7,7 +7,7 @@
 
 // Physical addresses
 enum : uint32_t { PCI_MEM = 0x80000000u, PCI_IO = 0xF2000000u, FW_PORT = 0xF0000510u, NVRAM_AT = 0xFFF04000u, ROM_AT = 0xFFF00000u, PRD_AT = 0xFFF00000u };
-enum { VRAM = 16 << 20, IRQ_VIA = 0x19, IRQ_SCC_B = 0x24, IRQ_SCC_A = 0x25, IRQ_IDE = 0x0D, IRQ_IDE_DMA = 2, IRQ_USB = 0x1C };
+enum { VRAM = 16 << 20, IRQ_VIA = 0x19, IRQ_SCC_B = 0x24, IRQ_SCC_A = 0x25, IRQ_IDE = 0x0D, IRQ_IDE_DMA = 2, IRQ_USB = 0x1C, IRQ_SOUND_OUT = 9, DMA_SOUND_OUT = 0x10, DMA_SOUND_IN = 0x12 };
 enum { DMA_RUN = 0x8000, DMA_PAUSE = 0x4000, DMA_FLUSH = 0x2000, DMA_WAKE = 0x1000, DMA_DEAD = 0x800, DMA_ACTIVE = 0x400, DMA_BT = 0x100 };
 enum { TREQ = 8, TACK = 16, TIP = 32 };          // the VIA's port B, all active low
 
@@ -48,6 +48,7 @@ void IMac::loadFirmware() {
         if (be32(&elf[p]) != 1 || at < ROM_AT || size > rom.size() || at - ROM_AT > rom.size() - size || off > elf.size() || size > elf.size() - off) continue;
         std::copy_n(elf.begin() + off, size, rom.begin() + (at - ROM_AT));
     }
+    addSound();
 }
 
 void IMac::loadKernel() {
@@ -95,7 +96,7 @@ void IMac::reset() {
     dev(macio, 12, 0x106B0022, 0xFF0000); dev(vga, 14, 0x12341111, 0x030000);
     for (PciDev* b : { &bridge, &agp, &internal }) { b->cfg[0x0C] = 8; b->cfg[0x0D] = 0x10; }
     bridge.cfg[0x4B] = 1;                // the piece of memory space it answers for: 80000000
-    dev(usbDev, 13, 0x106B003F, 0x0C0310); usbDev.barSize[0] = 0x1000; usbDev.cfg[0x3D] = 1; usbDev.cfg[0x3C] = IRQ_USB; usb.reset(); usb.frameAt = ~0ull;
+    dev(usbDev, 13, 0x106B003F, 0x0C0310); usbDev.barSize[0] = 0x1000; usbDev.cfg[0x3D] = 1; usbDev.cfg[0x3C] = IRQ_USB; usb.reset(); usb.frameAt = ~0ull; snd.reset();
     macio.barSize[0] = 0x80000;
     vga.barSize[0] = VRAM; vga.cfg[0x10] = 8; vga.barSize[2] = 0x1000; vga.cfg[8] = 2;
     memset(cfgAddr, 0, sizeof cfgAddr); fwData.clear(); fwPos = 0;
@@ -266,6 +267,7 @@ uint32_t IMac::ioRead(uint32_t o, int size) {
     if (o >= 0x13000 && o < 0x13040) { const uint8_t v = sccRead(int(o >> 5 & 1), o & 0x10); lines(); return v; }
     if (o >= 0x12000 && o < 0x12010) { const uint8_t v = sccRead(int(o >> 1 & 1), o & 4); lines(); return v; }
     if (o >= 0x8000 && o < 0x9000) return swap(dmaRead(int(o >> 7 & 31), int(o >> 2 & 31)), size);
+    if (o >= 0x14000 && o < 0x15000) return swap(snd.read(o & 0xFF0), size);
     if ((o & ~7u) == 0x15038) {          // the 18.432 MHz counter
         const uint64_t t = uint64_t(double(now()) * (18432000.0 / (cpuKhz * 1000.0)));
         return swap(uint32_t(o & 4 ? t >> 32 : t), size);
@@ -288,6 +290,7 @@ void IMac::ioWrite(uint32_t o, uint32_t v, int size) {
     if (o >= 0x16000 && o < 0x18000) { viaWrite(int(o >> 9 & 15), uint8_t(v)); lines(); return; }
     if (o >= 0x13000 && o < 0x13040) { sccWrite(int(o >> 5 & 1), o & 0x10, uint8_t(v)); lines(); return; }
     if (o >= 0x12000 && o < 0x12010) { sccWrite(int(o >> 1 & 1), o & 4, uint8_t(v)); lines(); return; }
+    if (o >= 0x14000 && o < 0x15000) { snd.write(o & 0xFF0, swap(v, size)); return; }
     if (o >= 0x8000 && o < 0x9000) { dmaWrite(int(o >> 7 & 31), int(o >> 2 & 31), swap(v, size)); lines(); return; }
     if (traceIo) fprintf(stderr, "KeyLargo write %05x = %08x size %d at %08x\n", o, v, size, cpu.pc);
 }
@@ -321,9 +324,13 @@ void IMac::dmaWrite(int ch, int reg, uint32_t v) {
         d.status = (d.status & ~(mask & (DMA_RUN | DMA_PAUSE | 0xFF))) | (val & (DMA_RUN | DMA_PAUSE | 0xFF));
         if ((mask & DMA_RUN) && !(val & DMA_RUN)) d.status &= ~DMA_DEAD;
         // Told to write back how far it's got, or to stop, while waiting for input that hasn't come: none of it has.
-        if (((val & DMA_FLUSH) || !(d.status & DMA_RUN)) && (d.status & DMA_ACTIVE) && ch != 0x16 && ch != 0x1A)
+        if (((val & DMA_FLUSH) || !(d.status & DMA_RUN)) && (d.status & DMA_ACTIVE) && ch != 0x16 && ch != 0x1A && ch != DMA_SOUND_IN)
             if (uint8_t* p = phys(d.cmd, 16)) if ((p[3] >> 4) == 2 || (p[3] >> 4) == 3) { put16(p + 12, uint16_t(p[0] | p[1] << 8)); put16(p + 14, d.status); cpu.ramWritten(d.cmd, 16); }
+        const bool sound = ch == DMA_SOUND_OUT || ch == DMA_SOUND_IN;
+        if (sound && ((val & DMA_FLUSH) || !(d.status & DMA_RUN)) && (d.status & DMA_ACTIVE) && snd.dma[ch == DMA_SOUND_IN].left)
+            if (uint8_t* p = phys(d.cmd, 16)) { put16(p + 12, uint16_t(snd.dma[ch == DMA_SOUND_IN].left)); put16(p + 14, d.status); cpu.ramWritten(d.cmd, 16); }
         if ((d.status & DMA_PAUSE) || !(d.status & DMA_RUN)) {
+            if (sound) { auto& w = snd.dma[ch == DMA_SOUND_IN]; if (!(d.status & DMA_RUN)) w.left = 0; w.at = ~0ull; }
             d.status &= ~DMA_ACTIVE;
             if (ch == 0x16 || ch == 0x1A) { const int i = ch == 0x1A; ide[i].bmWrite(0, 0, 1); ideAt[i] = ~0ull; }
         } else if ((mask & (DMA_RUN | DMA_PAUSE)) || (val & DMA_WAKE)) { d.status |= DMA_ACTIVE; dmaRun(ch); }
@@ -335,6 +342,8 @@ void IMac::dmaInterrupt(int ch, uint16_t c) {
     const int k = c >> 4 & 3; const bool cond = dmaCond(dma[ch], dma[ch].intSel);
     if (!(k == 3 || (k == 1 && cond) || (k == 2 && !cond))) return;
     if (ch == 0x16 || ch == 0x1A) { const int i = ch == 0x1A; ideIrq[i] |= 0x80000000u; pic.pulse(IRQ_IDE_DMA + i); }
+    if (ch == DMA_SOUND_OUT) pic.pulse(IRQ_SOUND_OUT);
+    if (ch == DMA_SOUND_IN) pic.pulse(IRQ_SOUND_OUT + 1);
 }
 
 // Carry on down the list as far as a transfer that has to wait for its device.
@@ -349,16 +358,49 @@ void IMac::dmaRun(int ch) {
             IdeChannel& i = ide[ch == 0x1A];
             i.bmWrite(0, 0, 1); i.bmWrite(0, op >= 2 ? 9 : 1, 1); return;
         }
-        if (op == 2 || op == 3) return;              // input from the serial ports and so on: it waits, and nothing comes
+        if (op < 4 && (ch == DMA_SOUND_OUT || ch == DMA_SOUND_IN)) {         // at the chip's own pace
+            auto& w = snd.dma[ch == DMA_SOUND_IN];
+            if (!w.left) { w.addr = le32(p + 4); w.left = uint32_t(p[0] | p[1] << 8); }
+            if (w.left >= 4) { if (w.at == ~0ull) w.at = now(); soon(); return; }
+            w.left = 0;
+        }
+        else if (op == 2 || op == 3) return;              // input from the serial ports and so on: it waits, and nothing comes
         if (op == 4 || op == 5) {
             const int n = p[0] & 4 ? 4 : p[0] & 2 ? 2 : 1; const uint32_t a = le32(p + 4);
             if (uint8_t* q = phys(a, uint32_t(n))) { if (op == 4) memcpy(q, p + 8, size_t(n)); else memcpy(p + 8, q, size_t(n)); cpu.ramWritten(a, uint32_t(n)); }
         }
-        put16(p + 14, d.status); if (op < 4) put16(p + 12, 0);
-        dmaInterrupt(ch, c);
-        const int b = c >> 2 & 3; const bool cond = dmaCond(d, d.brSel);
-        if (op < 4 || op == 6) if (b == 3 || (b == 1 && cond) || (b == 2 && !cond)) { d.cmd = le32(p + 8) & ~15u; d.status |= DMA_BT; continue; }
-        d.status &= ~DMA_BT; d.cmd += 16;
+        dmaDone(ch, p);
+    }
+}
+
+// A command is over: say so in memory, interrupt if it asks for that, and move to the next one.
+void IMac::dmaDone(int ch, uint8_t* p) {
+    Dma& d = dma[ch]; const uint16_t c = uint16_t(p[2] | p[3] << 8); const int op = c >> 12;
+    put16(p + 14, d.status); if (op < 4) put16(p + 12, 0);
+    dmaInterrupt(ch, c);
+    const int b = c >> 2 & 3; const bool cond = dmaCond(d, d.brSel);
+    if ((op < 4 || op == 6) && (b == 3 || (b == 1 && cond) || (b == 2 && !cond))) { d.cmd = le32(p + 8) & ~15u; d.status |= DMA_BT; }
+    else { d.status &= ~DMA_BT; d.cmd += 16; }
+}
+
+// The next millisecond of sound.
+void IMac::soundStep(int recording) {
+    const int ch = recording ? DMA_SOUND_IN : DMA_SOUND_OUT;
+    Dma& d = dma[ch]; auto& w = snd.dma[recording];
+    if (!(d.status & DMA_ACTIVE) || w.left < 4) { w.at = ~0ull; return; }
+    const uint32_t n = std::min(w.left / 4, uint32_t(std::max(1, snd.rate() / 1000)));
+    static const uint8_t NOTHING[256] = {};
+    uint8_t* q = phys(w.addr, n * 4);
+    if (!recording) snd.play(q ? q : NOTHING, int(n));
+    else if (q) { memset(q, 0, n * 4); cpu.ramWritten(w.addr, n * 4); }
+    if (!recording || snd.dma[0].at == ~0ull) snd.frames += n;
+    w.addr += n * 4; w.left -= n * 4;
+    w.at += uint64_t(n) * uint64_t(cpuKhz) * 1000 / uint64_t(snd.rate());
+    if (w.left < 4) {
+        w.left = 0;
+        if (uint8_t* p = phys(d.cmd, 16)) { dmaDone(ch, p); dmaRun(ch); }
+        if (!w.left) w.at = ~0ull;
+        lines();
     }
 }
 
@@ -634,9 +676,10 @@ void IMac::events() {
     if (pollAt <= t) cudaPoll();
     for (int i = 0; i < 2; i++) if (ideAt[i] <= t) { ideAt[i] = ~0ull; ideDma(i); }
     while (usb.frameAt <= t) usb.frame(ram.data(), uint32_t(ram.size()), us(1000));
+    for (int i = 0; i < 2; i++) while (snd.dma[i].at <= t) soundStep(i);
     viaTimers(); pic.tick(picTicks()); lines();
     uint64_t n = std::min(std::min(srAt, pollAt), std::min(ideAt[0], ideAt[1]));
-    n = std::min(n, usb.frameAt);
+    n = std::min(n, usb.frameAt); n = std::min({ n, snd.dma[0].at, snd.dma[1].at });
     const double perVia = cpuKhz * 1000.0 / 783333.33;
     if (via.run1 && (via.ier & 0x40)) n = std::min(n, uint64_t(double(via.t1 + via.l1 + 2) * perVia) + 1);
     if (via.run2 && (via.ier & 0x20)) n = std::min(n, uint64_t(double(via.t2 + via.l2 + 2) * perVia) + 1);
@@ -656,6 +699,7 @@ int IMac::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
     const int n = std::min(maxSamples, SAMPLE_RATE / 60);
     std::vector<int32_t> mix(size_t(n) * 2);
     ide[1].cdAudio(mix.data(), n);
+    snd.mix(mix.data(), n);
     for (int i = 0; i < n; i++) audio[i] = int16_t(std::max(-32768, std::min(32767, (mix[size_t(i) * 2] + mix[size_t(i) * 2 + 1]) / 2)));
     render(pixels, wasW, wasH);
     return n;
@@ -690,7 +734,7 @@ int IMac::getOption(int id) const {
 void IMac::serialize(StateIO& s) {
     cpu.serialize(s); s.sparse(ram.data(), ram.size()); s.sparse(vram.data(), vram.size()); s.arr(nvram);
     for (PciDev* d : { &bridge, &agp, &internal, &macio, &vga, &usbDev }) s.arr(d->cfg);
-    usb.serialize(s);
+    usb.serialize(s); if (stateHasSound) snd.serialize(s);
     s.arr(cfgAddr); s.bytes(fwData); uint32_t p = uint32_t(fwPos); s.v(p); fwPos = p;
     pic.serialize(s); s.arr(dma); for (auto& c : ide) c.serialize(s);
     s.arr(ideAt); s.arr(ideTiming); s.arr(ideIrq); s.arr(scc); s.arr(sccTxPending); s.v(via); s.arr(cudaIn); s.arr(cudaOut); s.v(cudaInLen); s.v(cudaInPos); s.v(cudaOutLen); s.v(cudaLastB);
@@ -707,13 +751,15 @@ void IMac::serialize(StateIO& s) {
 }
 
 std::vector<uint8_t> IMac::saveState() {
-    std::vector<uint8_t> v; StateIO s(v); uint32_t magic = 0x4D693032, mb = uint32_t(ramMb), khz = uint32_t(cpuKhz);
+    std::vector<uint8_t> v; StateIO s(v); uint32_t magic = 0x4D693033, mb = uint32_t(ramMb), khz = uint32_t(cpuKhz);
     s.v(magic); s.v(mb); s.v(khz); serialize(s); return v;
 }
 bool IMac::loadState(const uint8_t* data, size_t len) {
     StateIO s(data, len); uint32_t magic = 0, mb = 0, khz = 0; s.v(magic); s.v(mb); s.v(khz);
-    if (magic != 0x4D693032 || mb < 32 || mb > 512 || khz < 233000 || khz > 700000) return false;
+    stateHasSound = magic != 0x4D693032;        // 0.99.100 and before had none
+    if ((magic != 0x4D693032 && magic != 0x4D693033) || mb < 32 || mb > 512 || khz < 233000 || khz > 700000) return false;
     ramMb = int(mb); cpuKhz = int(khz); reset(); serialize(s);
+    stateHasSound = true;
     if (!s.ok) reset();
     return s.ok;
 }

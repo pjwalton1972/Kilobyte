@@ -533,9 +533,10 @@ It starts from OpenBIOS, a free Open Firmware, so it needs no Apple ROM. It does
 | Saved states | Yes |
 | Mac OS 9.2.1 | Installs from its CD, and starts from its hard disk to the desktop |
 | USB | The controller, with nothing plugged in |
-| Sound (but for CD audio), network, USB devices, 3D graphics | Not yet |
+| Sound | Screamer chip: Mac OS's alert sounds, and QuickTime films with their sound. Volume control. CD audio. It has a sound input for recording, but nothing on it |
+| Network, USB devices, 3D graphics card | Not yet |
 
-An instruction becomes a ready-compiled step, one after another, and no machine code is made (core/ppcsteps.cpp), so it works the same on iPhones and iPads. ROMs: `openbios-ppc.elf` (OpenBIOS, GPL v2) and `imac-video.ndrv` (the screen's Mac OS driver, GPL v2).
+An instruction becomes a ready-compiled step, one after another, and no machine code is made (core/ppcsteps.cpp), so it works the same on iPhones and iPads. OpenBIOS knows nothing of the sound chip, so the emulator adds it to the firmware's list of devices in memory as it starts (machines/imac/sound.cpp); the file is unmodified. ROMs: `openbios-ppc.elf` (OpenBIOS, GPL v2) and `imac-video.ndrv` (the screen's Mac OS driver, GPL v2).
 
 ## Pentium PC
 

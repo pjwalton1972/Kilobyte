@@ -143,6 +143,17 @@ bool MdfsBox::makeHardDisc(int mb, std::string& err) {
     return true;
 }
 
+bool MdfsBox::removeHardDisc(std::string& err) {
+    std::lock_guard<std::recursive_mutex> g(m);
+    if (!hasHardDisc()) { err = "There's no hard disc"; return false; }
+    const bool on = box != nullptr;
+    if (box) { flush(); box.reset(); }                       // (it has the file open)
+    const bool ok = plat::replace(path("hd.img"), path("hd.img.old"));
+    if (!ok) err = "The hard disc's file couldn't be moved";
+    if (on) start(wantStation, false);
+    return ok;
+}
+
 void MdfsBox::saveSettings() {
     FILE* f = fopen(path("settings.bin").c_str(), "wb");
     if (!f) return;

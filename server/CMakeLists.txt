@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
-set(SERVER_VERSION "0.4.1" CACHE STRING "The server's version")
+set(SERVER_VERSION "0.4.2" CACHE STRING "The server's version")
 
 set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/cpp)
 

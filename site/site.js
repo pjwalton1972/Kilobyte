@@ -44,7 +44,8 @@
 
     // ------------------------------------------------------------ the right download
     var ua = navigator.userAgent, platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-    var os = /Android/i.test(ua) ? "android"
+    var os = /Haiku/i.test(platform + ua) ? "haiku"
+        : /Android/i.test(ua) ? "android"
         : /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1) ? "ios"
         : /Win/i.test(platform) ? "windows"
         : /Mac/i.test(platform) ? "macos"
@@ -64,6 +65,13 @@
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (r) {
             if (!r || !r.tag_name) return;
+            // Haiku's package has its version in its name
+            var pkg = (r.assets || []).filter(function (a) { return /\.hpkg$/.test(a.name); })[0];
+            var hk = document.querySelector('.files tr[data-os="haiku"] td.file a');
+            if (pkg && hk) {
+                hk.href = pkg.browser_download_url; hk.textContent = pkg.name;
+                if (os === "haiku") main.href = hk.href;
+            }
             var d = new Date(r.published_at);
             var when = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
             release.textContent = "Version " + r.tag_name.replace(/^v/, "") + ", released " + when + ".";

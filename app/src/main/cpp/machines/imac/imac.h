@@ -37,6 +37,25 @@ private:
     int current() const { return stack.empty() ? -1 : int(vpr[stack.back()] >> 16 & 15); }
 };
 
+// The sound chip (sound.cpp).
+class Screamer {
+public:
+    uint32_t control = 0, codec = 0, byteSwap = 0, frames = 0;
+    uint16_t r[8] = {};
+    struct Stream { uint32_t addr = 0, left = 0; uint64_t at = ~0ull; } dma[2];     // playing and recording: the piece of memory in hand, and when more of it is due, in processor cycles
+    void reset();
+    int rate() const;
+    uint32_t read(uint32_t o);
+    void write(uint32_t o, uint32_t v);
+    void play(const uint8_t* p, int n);
+    void mix(int32_t* to, int n);        // adds to stereo pairs
+    void serialize(StateIO& s);
+private:
+    uint32_t phase = 0; int32_t last = 0; bool going = false;
+    std::vector<int16_t> out;
+    int gain(int side) const;
+};
+
 // The USB controller (usb.cpp).
 class Ohci {
 public:
@@ -130,6 +149,9 @@ private:
     struct PciDev { int slot; uint8_t cfg[256]; uint32_t barSize[6]; uint32_t bar(int n) const; };
     PciDev bridge, agp, internal, macio, vga, usbDev;
     Ohci usb;
+    Screamer snd; bool stateHasSound = true;
+    void addSound();
+    void soundStep(int recording);
     uint32_t cfgAddr[3];
     PciDev* pciAt(int bus, uint32_t addr, uint32_t& reg);
     uint32_t cfgRead(int bus, uint32_t off, int size);
@@ -153,6 +175,7 @@ private:
     void dmaRun(int ch);
     void ideDma(int i);
     void dmaInterrupt(int ch, uint16_t command);
+    void dmaDone(int ch, uint8_t* p);
     bool dmaCond(const Dma& d, uint32_t sel) const { return ((d.status ^ sel) & (sel >> 16) & 0xFF) == 0; }
     uint8_t* phys(uint32_t pa, uint32_t n) { return pa < ram.size() && n <= ram.size() - pa ? ram.data() + pa : nullptr; }
 

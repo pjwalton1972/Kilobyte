@@ -48,6 +48,8 @@ FILES = [  # (os, label, file or full address, how to start it)
      'Make it executable (<code>chmod +x</code>) and run it. On Debian, Ubuntu or Mint, the <a href="' + LATEST + 'Kilobyte-Linux-x86_64.deb">.deb</a> installs it in the menu: <code>sudo apt install ./Kilobyte-Linux-x86_64.deb</code>. Or the <a href="' + LATEST + 'Kilobyte-Linux-x86_64.tar.gz">.tar.gz</a>.'),
     ("pi", "Raspberry Pi", "Raspberry Pi 4 and 5 with 64-bit Raspberry Pi OS, and other 64-bit ARM Linux", "Kilobyte-Linux-arm64.deb",
      'Install it with <code>sudo apt install ./Kilobyte-Linux-arm64.deb</code>, then start it from the menu (Games) or with <code>kilobyte</code>. Or the <a href="' + LATEST + 'Kilobyte-Linux-arm64.AppImage">AppImage</a> or <a href="' + LATEST + 'Kilobyte-Linux-arm64.tar.gz">.tar.gz</a>.'),
+    ("haiku", "Haiku", "Haiku R1/beta6, 64-bit", REPO + "/releases/latest#haiku",
+     "Double-click the package to install it, then start Kilobyte from Applications in the Deskbar menu."),
     ("android", "Android", "Android 11 or later", "Kilobyte-Android.apk",
      'Open it on your phone or tablet to install it; allow installs from your browser when it asks. '
      'Or get it from <a href="' + PLAY_STORE + '">Google Play</a>, which keeps it up to date for you. '
@@ -77,7 +79,8 @@ gallery = ['    <div class="machines">\n%s\n    </div>' % "\n".join(tiles)]
 
 rows = []
 for os_, label, system, f, how in FILES:
-    url, text = (f, "App Store") if f.startswith("https://") else (LATEST + f, f)
+    # (Haiku's package has its version in its name: site.js finds the newest; without it, the release page)
+    url, text = (f.split("#")[0], "Kilobyte for Haiku (.hpkg)") if os_ == "haiku" else (f, "App Store") if f.startswith("https://") else (LATEST + f, f)
     rows.append('        <tr data-os="%s" data-label="%s"><th scope="row">%s</th><td class="file"><a href="%s">%s</a></td><td class="how">%s</td></tr>'
                 % (os_, label, system, url, text, how))
 
