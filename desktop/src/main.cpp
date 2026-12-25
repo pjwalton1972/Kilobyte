@@ -4218,7 +4218,13 @@ bool App::init() {
     scale = 1.25f;                                      // a 5" screen of 960 x 544
     win = SDL_CreateWindow(APP_NAME, 960, 544, 0);
 #else
-    win = SDL_CreateWindow(APP_NAME, int(960 * scale), int(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    int winW = int(960 * scale), winH = int(760 * scale);
+#ifdef __HAIKU__
+    // its windows are put with the title tab off the top if they're nearly as tall as the screen
+    SDL_Rect room;
+    if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &room)) { winW = std::min(winW, room.w - 40); winH = std::min(winH, room.h - 90); }
+#endif
+    win = SDL_CreateWindow(APP_NAME, winW, winH, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 #endif
     if (!win) return fatal("SDL_CreateWindow");
     kbStartLog("window made");
