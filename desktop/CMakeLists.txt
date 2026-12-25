@@ -131,9 +131,9 @@ endforeach()
 if(KILOBYTE_IOS)
     # The App Store's terms don't sit with the GPL and LGPL, so the iPad and
     # iPhone app leaves out the free ROMs under those licences (EmuTOS,
-    # Minerva, Open ROMs, SeaBIOS, the VGA BIOS, FreeDOS); people fetch them
+    # Minerva, Open ROMs, SeaBIOS, the VGA BIOS, OpenBIOS, FreeDOS); people fetch them
     # into the app from the public repository instead.
-    list(FILTER ROM_FILES EXCLUDE REGEX "/(emutos-[^/]*|ql-minerva\\.rom|openroms-[^/]*|seabios\\.bin|vgabios-[^/]*|pc-freedos\\.img)$")
+    list(FILTER ROM_FILES EXCLUDE REGEX "/(emutos-[^/]*|ql-minerva\\.rom|openroms-[^/]*|seabios\\.bin|openbios-[^/]*|imac-video\\.ndrv|vgabios-[^/]*|pc-freedos\\.img)$")
 endif()
 # Disks the app makes new ones from (the Oric's Sedoric system disk).
 file(GLOB DISK_FILES ${ROOT}/app/src/main/assets/disks/*)

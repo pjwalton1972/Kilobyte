@@ -103,6 +103,10 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/machines/pc486/sb16.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/pc486/opl3.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/pc486/pc486_state.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/ppc750.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/ppcsteps.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/imac/imac.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/imac/openpic.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/netstack.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/econet.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/econetfs.cpp
@@ -128,8 +132,8 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/third_party/xdms/u_quick.c
     ${CMAKE_CURRENT_LIST_DIR}/third_party/xdms/u_rle.c
 )
-# RetroBeeb has no PCs of this kind: neither the 486 and Pentium machines nor their processor.
+# RetroBeeb has no PCs of this kind: neither the 486 and Pentium machines nor their processor, nor the iMac.
 # (The BBC's hard discs use ide.cpp, and the PC1640's screen vga.cpp.)
 if(RETROBEEB OR KB_RETROBEEB)
-    list(FILTER KILOBYTE_CORE_SOURCES EXCLUDE REGEX "/core/(i386|i386_pm|i387|i586|i587|f80|mmx|x86jit)\\.cpp$|/machines/pc486/(pc486|pc486_state|cirrus|voodoo|voodoo_raster|sb16|opl3)\\.cpp$")
+    list(FILTER KILOBYTE_CORE_SOURCES EXCLUDE REGEX "/core/(i386|i386_pm|i387|i586|i587|f80|mmx|x86jit|ppc750|ppcsteps)\\.cpp$|/machines/pc486/(pc486|pc486_state|cirrus|voodoo|voodoo_raster|sb16|opl3)\\.cpp$|/machines/imac/")
 endif()

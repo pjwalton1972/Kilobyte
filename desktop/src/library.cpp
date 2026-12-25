@@ -84,7 +84,7 @@ static int kindFor(const std::string& family, const std::string& fileName) {
     // what the computer's games usually came on
     if (f == "pc" || f == "apple2" || f == "bbc" || f == "acornsys" || f == "c64" || f == "atari800" || f == "pet" || f == "rainbow") return DISK525;
     if (f == "ti99") return CARTRIDGE;
-    if (f == "cpc" || f == "atarist" || f == "pc486" || f == "pentium") return DISK35;
+    if (f == "cpc" || f == "atarist" || f == "pc486" || f == "pentium" || f == "imac") return DISK35;
     return TAPE;
 }
 

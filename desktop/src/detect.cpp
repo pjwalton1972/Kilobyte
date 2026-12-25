@@ -296,7 +296,9 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if ((ext == "td0" || ext == "imd" || ext == "dsk") && is("newbrain")) return "newbrain";
     if ((ext == "td0" || ext == "imd") && is("pcw")) return "pcw";
     if (ext == "td0") return "rainbow";
-    if (ext == "iso" || ext == "cue") return is("pentium") ? "pentium" : "pc486";
+    if (ext == "toast" || ext == "cdr") return "imac";
+    if (ext == "iso" || ext == "cue") return is("pentium") ? "pentium" : is("imac") ? "imac" : "pc486";
+    if ((ext == "img" || ext == "hdd" || ext == "hda") && is("imac")) return h();
     if ((ext == "img" || ext == "ima" || ext == "vfd" || ext == "flp" || ext == "hdd" || ext == "vhd" || ext == "hdf") && (is("pc486") || is("pentium"))) return h();
     // RM: the Nimbus's MS-DOS discs carry "RML" as the boot sector's OEM name (after a .FLP header)
     if (ext == "img" || ext == "flp") {

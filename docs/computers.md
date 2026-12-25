@@ -513,6 +513,28 @@ A mid-1990s PC compatible: a 486DX2-66 (or DX4-100, or DX-33 for games that run 
 - Save states (quick save and resume) include the whole machine; the hard disk itself lives in its file.
 - **Network:** an NE2000 Ethernet card at 300h, IRQ 10, on a private network with a router to the internet (like QEMU's user-mode networking): the PC gets 10.0.2.15 by DHCP, the gateway 10.0.2.2 is also the phone itself, and 10.0.2.3 answers DNS with the phone's resolver. TCP and UDP go out through ordinary sockets, so FTP, telnet, IRC, web browsers and mail work; ping works where Android allows it. Load a packet driver (NE2000.COM 0x60 10 0x300) for DOS programs such as mTCP; Windows 95/98 has its own NE2000 driver (I/O 300, IRQ 10).
 
+## iMac G3
+
+The slot-loading iMac of 1999 to 2001, in Blueberry, Grape, Tangerine, Lime, Strawberry or Graphite (the colour is the on-screen keyboard's; the computer inside is the same). A PowerPC 750 at 350 to 600 MHz (400 as it comes), 64 to 512 MB of RAM (128 as it comes), a hard disk and a CD-ROM drive.
+
+It starts from OpenBIOS, a free Open Firmware, so it needs no Apple ROM. It does need an operating system: your own Mac OS 9 CD, as an image (.ISO, .TOAST, .CDR or .CUE).
+
+1. Make a blank hard disk (2, 4 or 8 GB) from the disk menu.
+2. Put the CD in the CD-ROM drive, choose Start from the CD, and let it start.
+3. Prepare the hard disk with Drive Setup, on the CD, then run the installer.
+4. Turn Start from the CD off.
+
+| Feature | Status |
+|---|---|
+| Processor: integer, floating point, memory management, exceptions | Yes, checked against QEMU on 1.7 million random instructions |
+| Interrupts, timers, disk DMA, hard disk, CD-ROM, serial port | Yes: Linux 6.8 starts and passes its tests |
+| Screen (up to 1920x1200), keyboard, mouse, clock | Yes |
+| Saved states | Yes |
+| Mac OS 9 | Not tried yet |
+| Sound (but for CD audio), network, USB, 3D graphics | Not yet |
+
+An instruction becomes a ready-compiled step, one after another, and no machine code is made (core/ppcsteps.cpp), so it works the same on iPhones and iPads. ROMs: `openbios-ppc.elf` (OpenBIOS, GPL v2) and `imac-video.ndrv` (the screen's Mac OS driver, GPL v2).
+
 ## Pentium PC
 
 A PC of 1997: a Pentium MMX at 233 MHz (or 75 to 200), 16 to 256 MB of RAM (64 MB as it comes), a Cirrus Logic GD5446 PCI graphics card with 4 MB, a 3dfx Voodoo Graphics card for 3D games, a Sound Blaster 16, bus-master IDE with a hard disk and a CD-ROM drive, an NE2000 network card, a floppy drive, a PS/2 mouse and a 104-key keyboard, on an Intel 440FX/PIIX3 board with SeaBIOS as its BIOS. It's a separate computer from the 486 PC (Computer → PC compatible), with its own hard disk and CD.

@@ -1954,6 +1954,49 @@ object MacProfile : MachineProfile() {
     }
 }
 
+/** The slot-loading iMac. The models are its colours: the same computer in each. */
+object IMacProfile : MachineProfile() {
+    override val family = "imac"
+    override val nativeId = NativeMachine.IMAC
+    override val familyName = "iMac G3"
+    // OpenBIOS, and the driver Mac OS uses for its screen (both GPL v2).
+    override val roms = listOf("openbios-ppc.elf", "imac-video.ndrv")
+    override val models = listOf(
+        ModelInfo(1, "iMac G3 (Blueberry)", "PowerPC G3, 64 to 512 MB, hard disk, CD-ROM; bring your own Mac OS 9 CD"),
+        ModelInfo(2, "iMac G3 (Grape)", "the same computer, in purple"),
+        ModelInfo(3, "iMac G3 (Tangerine)", "the same computer, in orange"),
+        ModelInfo(4, "iMac G3 (Lime)", "the same computer, in green"),
+        ModelInfo(5, "iMac G3 (Strawberry)", "the same computer, in red"),
+        ModelInfo(6, "iMac G3 (Graphite)", "the same computer, in smoky grey"),
+    )
+    override val fileTypes = setOf("iso", "cue", "toast", "cdr", "img", "hdd", "hda")
+    /** CD images: a Mac's are often .toast or .cdr, which are the same as .iso. */
+    fun isCd(ext: String) = ext == "iso" || ext == "cue" || ext == "toast" || ext == "cdr"
+    fun isHardDisk(ext: String, size: Long) = ext in setOf("img", "hdd", "hda") && size > 2949120
+    override val hasMouse = true
+    override val stickMouseByDefault = true
+    private val compactFor = ModelLayouts { m -> IMacLayout.compact.rebranded(Themes.imac(m)) }
+    private val fullFor = ModelLayouts { m -> IMacLayout.full.rebranded(Themes.imac(m)) }
+    override fun layoutFor(model: Int) = compactFor[model]
+    override fun classicLayoutFor(model: Int) = fullFor[model]
+    // The older Macintosh's codes, but for the arrows and what its keyboard hadn't got.
+    private val KEYS: Map<Int, Int> by lazy {
+        val m = HashMap<Int, Int>()
+        val fn = intArrayOf(0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F)
+        for (n in 0..11) m[KeyEvent.KEYCODE_F1 + n] = fn[n]
+        m[KeyEvent.KEYCODE_ESCAPE] = IMacLayout.ESC; m[KeyEvent.KEYCODE_FORWARD_DEL] = 0x75; m[KeyEvent.KEYCODE_INSERT] = 0x72
+        m[KeyEvent.KEYCODE_MOVE_HOME] = 0x73; m[KeyEvent.KEYCODE_MOVE_END] = 0x77; m[KeyEvent.KEYCODE_PAGE_UP] = 0x74; m[KeyEvent.KEYCODE_PAGE_DOWN] = 0x79
+        m[KeyEvent.KEYCODE_CTRL_LEFT] = IMacLayout.CONTROL; m[KeyEvent.KEYCODE_CTRL_RIGHT] = IMacLayout.CONTROL
+        m[KeyEvent.KEYCODE_DPAD_UP] = IMacLayout.UP; m[KeyEvent.KEYCODE_DPAD_DOWN] = IMacLayout.DOWN
+        m[KeyEvent.KEYCODE_DPAD_LEFT] = IMacLayout.LEFT; m[KeyEvent.KEYCODE_DPAD_RIGHT] = IMacLayout.RIGHT
+        m
+    }
+    override fun physicalKey(keyCode: Int, model: Int): IntArray? = KEYS[keyCode]?.let { intArrayOf(it) } ?: MacProfile.physicalKey(keyCode, 1)
+    override fun defaultAction(b: PadButton) = MacProfile.defaultAction(b)
+    val MEMORY = intArrayOf(64, 128, 256, 512)
+    val SPEEDS = intArrayOf(350, 400, 500, 600)
+}
+
 object AmigaProfile : MachineProfile() {
     override val family = "amiga"
     override val nativeId = NativeMachine.AMIGA
@@ -2787,7 +2830,7 @@ object Machines {
         return sz == 1 && (ns == 10 || ns == 16)
     }
 
-    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, AcornSystemProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, TriplexProfile, M20Profile, C900Profile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile, PentiumProfile, Rm380zProfile, Rm480zProfile, NimbusProfile, Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, Pc1512Profile, Pc1640Profile, PcwProfile, AltairProfile, Sol20Profile, SorcererProfile)
+    private val everything: List<MachineProfile> = listOf(SpectrumProfile, CpcProfile, C64Profile, Vic20Profile, BbcProfile, Apple2Profile, Zx81Profile, AtariProfile, ElectronProfile, OricProfile, DragonProfile, CocoProfile, Trs80Profile, PcProfile, AtariStProfile, MacProfile, AmigaProfile, MsxProfile, AtomProfile, AcornSystemProfile, Plus4Profile, C128Profile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, TriplexProfile, M20Profile, C900Profile, ArchimedesProfile, Apple2gsProfile, LisaProfile, Ti99Profile, PetProfile, RainbowProfile, QlProfile, Pc486Profile, PentiumProfile, IMacProfile, Rm380zProfile, Rm480zProfile, NimbusProfile, Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, Pc1512Profile, Pc1640Profile, PcwProfile, AltairProfile, Sol20Profile, SorcererProfile)
 
     fun forFamily(family: String): MachineProfile = all.firstOrNull { it.family == family } ?: SpectrumProfile
 
@@ -2800,7 +2843,7 @@ object Machines {
         BbcProfile -> if (model == 6) "Torch" else "Acorn"
         ElectronProfile, AtomProfile, AcornSystemProfile, ArchimedesProfile -> "Acorn"
         CpcProfile -> "Amstrad"
-        Apple2Profile, MacProfile, Apple2gsProfile, LisaProfile -> "Apple"
+        Apple2Profile, MacProfile, IMacProfile, Apple2gsProfile, LisaProfile -> "Apple"
         AtariProfile, AtariStProfile -> "Atari"
         C64Profile, Vic20Profile, AmigaProfile, Plus4Profile, C128Profile, PetProfile, C900Profile -> "Commodore"
         DragonProfile -> "Dragon Data"
@@ -2832,7 +2875,7 @@ object Machines {
         "Acorn" to "Archimedes A3000, Atom, BBC Micro, BBC Master, Electron, System 3, System 5",
         "ACT" to "Apricot PC / Xi",
         "Amstrad" to "CPC 464, CPC 6128",
-        "Apple" to "Apple II family, IIGS, Lisa, Macintosh",
+        "Apple" to "Apple II family, IIGS, Lisa, Macintosh, iMac G3",
         "Atari" to "800XL, ST",
         "Commodore" to "64, 128, VIC-20, 16, Plus/4, Amiga, PET / CBM, 900 (Unix-like Coherent)",
         "DEC" to "Rainbow 100",
@@ -2861,7 +2904,7 @@ object Machines {
     private fun modelShown(p: MachineProfile, model: Int) = true
 
     // Within a maker: families in this order, then each family's own model order.
-    private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, AcornSystemProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, AtariProfile, AtariStProfile,
+    private val ORDER = listOf(ArchimedesProfile, AtomProfile, BbcProfile, ElectronProfile, AcornSystemProfile, CpcProfile, Apple2Profile, Apple2gsProfile, LisaProfile, MacProfile, IMacProfile, AtariProfile, AtariStProfile,
         C64Profile, C128Profile, Vic20Profile, Plus4Profile, PetProfile, AmigaProfile, DragonProfile, PcProfile, Pc1512Profile, Pc1640Profile, PcwProfile, Pc486Profile, PentiumProfile, MsxProfile, OricProfile, SpectrumProfile, Zx81Profile, QlProfile,
         Trs80Profile, CocoProfile, Ti99Profile, RainbowProfile, Victor9kProfile, Max80Profile, ApricotProfile, PlexusProfile, TriplexProfile, M20Profile, C900Profile, Rm380zProfile, Rm480zProfile, NimbusProfile,
         Osborne1Profile, OsborneExecProfile, KayproProfile, LynxProfile, NewBrainProfile, AltairProfile, Sol20Profile, SorcererProfile)
@@ -2962,9 +3005,10 @@ object Machines {
             "nib" -> if (hint === Apple2Profile || hint === Apple2gsProfile) hint else cbm
             "g64" -> cbm
             "td0" -> if (hint in cpmPortables || hint === PcwProfile || hint === NewBrainProfile) hint!! else RainbowProfile
-            "iso", "cue" -> if (hint === PentiumProfile) PentiumProfile else Pc486Profile
+            "toast", "cdr" -> IMacProfile
+            "iso", "cue" -> if (hint === PentiumProfile || hint === IMacProfile) hint else Pc486Profile
             "img", "ima", "vfd", "flp", "hdd", "vhd", "hdf" -> when {
-                hint === Pc486Profile || hint === PentiumProfile -> hint!!
+                hint === Pc486Profile || hint === PentiumProfile || (hint === IMacProfile && ext in IMacProfile.fileTypes) -> hint!!
                 hint === Pc1512Profile || hint === Pc1640Profile -> hint!!
                 hint === NimbusProfile && ext in setOf("img", "flp") -> NimbusProfile
                 isNimbusDisk(data) -> NimbusProfile
@@ -2988,7 +3032,7 @@ object Machines {
                 else if (ext == "img" && (hint === PlexusProfile || PlexusProfile.isPlexusDisk(data))) PlexusProfile
                 else if ((hint === Victor9kProfile || hint === ApricotProfile) && ext == "img") hint
                 else if (hint === MacProfile || isMacDisk(data) || MacProfile.isHardDisk(ext, data, data.size.toLong())) MacProfile else PcProfile
-            "hda" -> MacProfile
+            "hda" -> if (hint === IMacProfile) IMacProfile else MacProfile
             "hd" -> AtariStProfile
             "image", "dc42", "dc4", "diskcopy", "dc" -> if (hint === LisaProfile || (hint !== MacProfile && LisaProfile.isLisaDisk(data))) LisaProfile else MacProfile
             "hdd" -> if (hint === C900Profile || data.size == C900Profile.HARD_DISC) C900Profile else if (hint === M20Profile || data.size == M20Profile.HARD_DISC) M20Profile else if (hint === Victor9kProfile || hint === ApricotProfile || hint === Pc1512Profile || hint === Pc1640Profile) hint else PcProfile

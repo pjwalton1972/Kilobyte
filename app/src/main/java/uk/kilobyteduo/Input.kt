@@ -295,6 +295,18 @@ class Prefs(context: Context) {
     var pc486HardDisk: String
         get() = sp.getString("pc486HardDisk", "") ?: ""
         set(v) = sp.edit().putString("pc486HardDisk", v).apply()
+    var imacHardDisk: String
+        get() = sp.getString("imacHardDisk", "") ?: ""
+        set(v) = sp.edit().putString("imacHardDisk", v).apply()
+    var imacCd: String
+        get() = sp.getString("imacCd", "") ?: ""
+        set(v) = sp.edit().putString("imacCd", v).apply()
+    var imacMhz: Int
+        get() = sp.getInt("imacMhz", 400)
+        set(v) = sp.edit().putInt("imacMhz", v).apply()
+    var imacRam: Int
+        get() = sp.getInt("imacRam", 128)
+        set(v) = sp.edit().putInt("imacRam", v).apply()
     var pentiumHardDisk: String
         get() = sp.getString("pentiumHardDisk", "") ?: ""
         set(v) = sp.edit().putString("pentiumHardDisk", v).apply()

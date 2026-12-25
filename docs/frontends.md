@@ -59,6 +59,7 @@ own browser (ZIPs, multi-disk sets, auto-start and disk write-back included).
 | Torch Triple X | `triplex` | 1 |
 | Commodore 900 | `c900` | 1 graphics, 2 text |
 | 486 PC | `pc486` | 66 = DX2-66, 100 = DX4-100, 33 = DX-33 |
+| iMac G3 | `imac` | 1 to 6 (its colours) |
 | Pentium PC | `pentium` | 233 (its speed is a setting) |
 | Olivetti M20 | `m20` | 1 black and white, 2 four colours, 3 eight colours, 4 128K |
 | Exidy Sorcerer | `sorcerer` | 1 BASIC, 2 Word Processor, 3 Development PAC, 4 no ROM PAC |

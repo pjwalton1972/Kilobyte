@@ -41,6 +41,7 @@
 #include "machines/pc/pcdisk.h"
 #ifndef KB_RETROBEEB            // (sources.cmake leaves their files out of it)
 #include "machines/pc486/pc486.h"
+#include "machines/imac/imac.h"
 #endif
 #include "machines/rm/rm380z.h"
 #include "machines/rm/rm480z.h"
@@ -104,6 +105,7 @@ Machine* createMachine(int id, const std::vector<uint8_t>& r) {
 #ifndef KB_RETROBEEB
         case MACHINE_PC486: m = new Pc486(r.data(), r.size()); break;
         case MACHINE_PENTIUM: m = new Pc486(r.data(), r.size(), Pc486::BOARD_P5); break;
+        case MACHINE_IMAC: m = new IMac(r.data(), r.size()); break;
 #endif
         case MACHINE_RM380Z: m = new Rm380z(r.data(), r.size()); break;
         case MACHINE_RM480Z: m = new Rm480z(r.data(), r.size()); break;

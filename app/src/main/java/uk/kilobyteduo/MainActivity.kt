@@ -154,6 +154,7 @@ class MainActivity : Activity() {
             "sol20", "sol-20", "sol", "proctec", "processortechnology" -> Sol20Profile
             "sorcerer", "exidy", "exidysorcerer" -> SorcererProfile
             "atarist", "st", "atari_st", "atari-st", "ataristf", "atari520st", "atari1040st", "tos" -> AtariStProfile
+            "imac", "imacg3", "powermac", "macppc" -> IMacProfile
             "mac", "macintosh", "macplus", "mac512", "mac512k", "mac512ke", "macos", "classicmac" -> MacProfile
             "amiga", "amiga500", "a500", "amiga500plus", "a500plus", "a500+", "amigaocs" -> AmigaProfile
             "msx", "msx1", "msx2" -> MsxProfile
@@ -323,7 +324,9 @@ class MainActivity : Activity() {
             }
             if (profile === PentiumProfile && emu.getOption(NativeMachine.OPT_CPU_KHZ) != prefs.pentiumMhz * 1000)
                 emu.setOptionValue(NativeMachine.OPT_CPU_KHZ, prefs.pentiumMhz * 1000)
-            panel.keyboard.ledState = if (profile === BbcProfile || isIdePc(profile)) emu.getOption(NativeMachine.OPT_LEDS) else 0
+            if (profile === IMacProfile && emu.getOption(NativeMachine.OPT_CPU_KHZ) != prefs.imacMhz * 1000)
+                emu.setOptionValue(NativeMachine.OPT_CPU_KHZ, prefs.imacMhz * 1000)
+            panel.keyboard.ledState = if (profile === BbcProfile || (isIdePc(profile) && profile !== IMacProfile)) emu.getOption(NativeMachine.OPT_LEDS) else 0
             panel.keyboard.lcdText = if (profile === ApricotProfile) emu.keyboardDisplay() else ""
             if (openDialogs == 0) input.poll()
             // After a minute of actual play (not loading), take the game's
@@ -1226,6 +1229,14 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (profile === IMacProfile) {
+            items += MenuItem("Processor speed: ${prefs.imacMhz} MHz") {
+                choosePentium("Processor speed", IMacProfile.SPEEDS, "MHz", prefs.imacMhz) { prefs.imacMhz = it }
+            }
+            items += MenuItem("Memory: ${prefs.imacRam} MB") {
+                choosePentium("Memory", IMacProfile.MEMORY, "MB", prefs.imacRam) { prefs.imacRam = it }
+            }
+        }
         if (profile.hasTvStandard) {
             val ntsc = emu.getOption(NativeMachine.OPT_VIDEO) == 1
             items += MenuItem("TV standard: ${if (ntsc) "NTSC (60 Hz)" else "PAL (50 Hz)"}") {
@@ -1515,6 +1526,11 @@ class MainActivity : Activity() {
     }
 
     private fun applyPentium() {
+        if (profile === IMacProfile) {
+            emu.setOptionValue(NativeMachine.OPT_CPU_KHZ, prefs.imacMhz * 1000)
+            emu.setOptionValue(NativeMachine.OPT_RAM_MB, prefs.imacRam)
+            return
+        }
         emu.setOptionValue(NativeMachine.OPT_VOODOO, if (prefs.pentiumVoodoo) 1 else 0)
         emu.setOptionValue(NativeMachine.OPT_CPU_KHZ, prefs.pentiumMhz * 1000)
         emu.setOptionValue(NativeMachine.OPT_RAM_MB, prefs.pentiumRam)      // (a restart, if that's a change)
@@ -2317,7 +2333,7 @@ class MainActivity : Activity() {
         val amigaHd = p === AmigaProfile && emu.model != model
         if (amigaHd && emu.model == 1200) saveHardDisk(sync = true)
         emu.model = model
-        if (p === PentiumProfile) applyPentium()           // (choosing the model sets its own clock)
+        if (p === PentiumProfile || p === IMacProfile) applyPentium()           // (choosing the model sets its own clock)
         if (amigaHd && model == 1200) attachPcHardDisk()
         panel.setKeyboardLayout(keyboardFor(p, model))
         panel.setLayoutChoice(p.classicLayoutFor(model) != null, prefs.classicKeyboard(p))
@@ -2554,6 +2570,7 @@ class MainActivity : Activity() {
                     "• Atari: 800XL, 520 ST, 520 STFM and 1040 STF\n" +
                     "• Tandy and Dragon: TRS-80 Model I and III, Color Computer 2, Dragon 32 and 64\n" +
                     "• PCs: IBM PC/XT, Tandy 1000 SX, 486 PCs (DX-33, DX2-66, DX4-100), Pentium PC (75 to 233 MHz MMX), DEC Rainbow 100\n" +
+                    "• iMac G3 (slot-loading, 350 to 600 MHz; bring your own Mac OS 9 CD)\n" +
                     "• Research Machines: RM 380Z, LINK 480Z, Nimbus PC-186\n" +
                     "• CP/M and business: Osborne 1 and Executive, Kaypro II, Victor 9000 / Sirius 1, ACT Apricot PC / Xi, LOBO MAX-80, Plexus P/20 (UNIX System V)\n" +
                     "• Torch Triple X (Unix and OpenTop)\n" +
@@ -2618,6 +2635,7 @@ class MainActivity : Activity() {
                     "TRS-80 ROMs © Tandy / Microsoft; character sets from xtrs (Tim Mann).\n" +
                     "IBM PC/XT BIOS and BASIC © IBM; Tandy 1000 SX BIOS © Tandy / Phoenix.\n" +
                     "FreeDOS kernel and FreeCOM © the FreeDOS Project (GPL).\n" +
+                    "iMac firmware: OpenBIOS (GPL v2; openbios.org) and its Mac OS screen driver © Benjamin Herrenschmidt (GPL v2).\n" +
                     "486 and Pentium PC firmware: SeaBIOS and SeaVGABIOS © Kevin O'Connor and contributors (LGPL v3; source at seabios.org).\n" +
                     "Atari TOS © Atari Corp.\n" +
                     "Macintosh Plus ROM, System 6.0.8 and System 3.0 © Apple.\n" +
@@ -2701,7 +2719,7 @@ class MainActivity : Activity() {
         emu.setOptionValue(NativeMachine.OPT_JOY_PORT, prefs.joyPort)
         emu.setOption(NativeMachine.OPT_TRUE_DRIVE, prefs.trueDrive)
         if (profile === AmigaProfile) emu.setOption(NativeMachine.OPT_SECOND_DRIVE, prefs.amigaDf1)
-        if (profile === PentiumProfile) applyPentium()
+        if (profile === PentiumProfile || profile === IMacProfile) applyPentium()
         if (profile === AltairProfile) emu.setOptionValue(NativeMachine.OPT_VDM1, if (prefs.altairVdm1) 1 else 0)
         if (profile === ElectronProfile) {
             emu.setOptionValue(NativeMachine.OPT_ELK_ADFS, prefs.elkAdfs)
@@ -3416,13 +3434,13 @@ class MainActivity : Activity() {
     /** The hard disk file of the running computer (PC or Apricot Xi), or "". */
     private var hardDiskPath: String
         get() = when (profile) {
-            PcProfile -> prefs.pcHardDisk; Pc1512Profile -> prefs.pc1512HardDisk; Pc1640Profile -> prefs.pc1640HardDisk; Pc486Profile -> prefs.pc486HardDisk; PentiumProfile -> prefs.pentiumHardDisk; ApricotProfile -> prefs.apricotHardDisk; PlexusProfile -> prefs.plexusHardDisk; TriplexProfile -> prefs.triplexHardDisk; M20Profile -> prefs.m20HardDisk; C900Profile -> prefs.c900HardDisk
+            PcProfile -> prefs.pcHardDisk; Pc1512Profile -> prefs.pc1512HardDisk; Pc1640Profile -> prefs.pc1640HardDisk; Pc486Profile -> prefs.pc486HardDisk; PentiumProfile -> prefs.pentiumHardDisk; IMacProfile -> prefs.imacHardDisk; ApricotProfile -> prefs.apricotHardDisk; PlexusProfile -> prefs.plexusHardDisk; TriplexProfile -> prefs.triplexHardDisk; M20Profile -> prefs.m20HardDisk; C900Profile -> prefs.c900HardDisk
             ArchimedesProfile -> prefs.archimedesHardDisk; Apple2gsProfile -> prefs.apple2gsHardDisk; BbcProfile -> prefs.bbcHardDisk
             AmigaProfile -> prefs.amigaHardDisk; LisaProfile -> prefs.lisaHardDisk; MacProfile -> prefs.macHardDisk; AtariStProfile -> prefs.stHardDisk; Apple2Profile -> prefs.apple2HardDisk; else -> ""
         }
         set(v) {
             when (profile) {
-                PcProfile -> prefs.pcHardDisk = v; Pc1512Profile -> prefs.pc1512HardDisk = v; Pc1640Profile -> prefs.pc1640HardDisk = v; Pc486Profile -> prefs.pc486HardDisk = v; PentiumProfile -> prefs.pentiumHardDisk = v; ApricotProfile -> prefs.apricotHardDisk = v; PlexusProfile -> prefs.plexusHardDisk = v; TriplexProfile -> prefs.triplexHardDisk = v; M20Profile -> prefs.m20HardDisk = v; C900Profile -> prefs.c900HardDisk = v
+                PcProfile -> prefs.pcHardDisk = v; Pc1512Profile -> prefs.pc1512HardDisk = v; Pc1640Profile -> prefs.pc1640HardDisk = v; Pc486Profile -> prefs.pc486HardDisk = v; PentiumProfile -> prefs.pentiumHardDisk = v; IMacProfile -> prefs.imacHardDisk = v; ApricotProfile -> prefs.apricotHardDisk = v; PlexusProfile -> prefs.plexusHardDisk = v; TriplexProfile -> prefs.triplexHardDisk = v; M20Profile -> prefs.m20HardDisk = v; C900Profile -> prefs.c900HardDisk = v
                 ArchimedesProfile -> prefs.archimedesHardDisk = v
                 BbcProfile -> prefs.bbcHardDisk = v
                 Apple2gsProfile -> prefs.apple2gsHardDisk = v
@@ -3574,6 +3592,7 @@ class MainActivity : Activity() {
     private fun isHardDiskFile(f: File): Boolean = when (profile) {
         PcProfile, Pc1512Profile, Pc1640Profile -> isPcHardDisk(f)
         Pc486Profile, PentiumProfile -> Pc486Profile.isHardDisk(f.name.substringAfterLast('.', "").lowercase(), f.length())
+        IMacProfile -> IMacProfile.isHardDisk(f.name.substringAfterLast('.', "").lowercase(), f.length())
         ApricotProfile -> f.name.substringAfterLast('.', "").lowercase() == "hdd"
         PlexusProfile -> f.name.substringAfterLast('.', "").lowercase() == "img"
         C900Profile -> f.length() > 2949120 && f.name.substringAfterLast('.', "").lowercase() in setOf("img", "hdd", "bin")
@@ -3649,24 +3668,24 @@ class MainActivity : Activity() {
         if (sync) write() else Thread { write() }.start()
     }
 
-    // ---- 486 and Pentium PCs: IDE hard disk and CD-ROM drive
+    // ---- 486 and Pentium PCs, and the iMac: IDE hard disk and CD-ROM drive
 
-    private fun isIdePc(p: MachineProfile) = p === Pc486Profile || p === PentiumProfile
+    private fun isIdePc(p: MachineProfile) = p === Pc486Profile || p === PentiumProfile || p === IMacProfile
 
     /** The CD image in the running PC's drive, or "". */
     private var cdPath: String
-        get() = if (profile === PentiumProfile) prefs.pentiumCd else prefs.pc486Cd
-        set(v) { if (profile === PentiumProfile) prefs.pentiumCd = v else prefs.pc486Cd = v }
+        get() = if (profile === PentiumProfile) prefs.pentiumCd else if (profile === IMacProfile) prefs.imacCd else prefs.pc486Cd
+        set(v) { if (profile === PentiumProfile) prefs.pentiumCd = v else if (profile === IMacProfile) prefs.imacCd = v else prefs.pc486Cd = v }
 
     /** Opened a CD image, or a hard disk for these PCs: use the file where it is. */
     private fun loadIdePcByPath(f: File): Boolean {
         val ext = f.name.substringAfterLast('.', "").lowercase()
         val target = loadHint ?: profile
-        val cd = Pc486Profile.isCd(ext)
-        val hd = isIdePc(target) && Pc486Profile.isHardDisk(ext, f.length())
+        val cd = IMacProfile.isCd(ext)               // (a PC takes a .toast or .cdr too: it's the same as an .iso)
+        val hd = isIdePc(target) && if (target === IMacProfile) IMacProfile.isHardDisk(ext, f.length()) else Pc486Profile.isHardDisk(ext, f.length())
         if (!cd && !hd) return false
-        // A CD opened from another computer goes to the 486.
-        val pc = if (isIdePc(target)) target else Pc486Profile
+        // A CD opened from another computer goes to the 486, or a Mac's sort to the iMac.
+        val pc = if (isIdePc(target)) target else if (ext == "toast" || ext == "cdr") IMacProfile else Pc486Profile
         if (profile !== pc) switchTo(pc, prefs.model(pc))
         if (cd) {
             val err = emu.attachCdFile(f.absolutePath)
@@ -3699,13 +3718,15 @@ class MainActivity : Activity() {
     }
 
     private fun idePcHardDiskMenu() {
-        val items = arrayListOf("Make a new hard disk with FreeDOS…", "Make a new blank hard disk (to install an operating system on)…")
+        val mac = profile === IMacProfile
+        val items = if (mac) arrayListOf("Make a new blank hard disk (Drive Setup on the Mac OS CD prepares it)…")
+            else arrayListOf("Make a new hard disk with FreeDOS…", "Make a new blank hard disk (to install an operating system on)…")
         val has = hardDiskPath.isNotEmpty() && File(hardDiskPath).exists()
         if (has) items += "Remove the hard disk"
         val name = if (has) File(hardDiskPath).name else "none (open an IMG, HDD or VHD file to use one)"
         show(dialog().setTitle("Hard disk (IDE): $name")
             .setItems(items.toTypedArray()) { _, which ->
-                when (which) {
+                when (if (mac) which + 1 else which) {
                     0 -> newIdePcHardDisk(freedos = true)
                     1 -> newIdePcHardDisk(freedos = false)
                     else -> {
@@ -3721,8 +3742,8 @@ class MainActivity : Activity() {
     }
 
     private fun newIdePcHardDisk(freedos: Boolean) {
-        val sizes = if (freedos) intArrayOf(64, 128, 256, 500) else if (profile === PentiumProfile) intArrayOf(2000, 4000, 8000) else intArrayOf(256, 500, 1000, 2000)
-        val which = if (profile === PentiumProfile) "Pentium" else "486"
+        val sizes = if (freedos) intArrayOf(64, 128, 256, 500) else if (profile === PentiumProfile || profile === IMacProfile) intArrayOf(2000, 4000, 8000) else intArrayOf(256, 500, 1000, 2000)
+        val which = if (profile === PentiumProfile) "Pentium" else if (profile === IMacProfile) "iMac" else "486"
         show(dialog().setTitle(if (freedos) "New FreeDOS hard disk" else "New blank hard disk")
             .setItems(sizes.map { if (it >= 1000) "${it / 1000} GB" else "$it MB" }.toTypedArray()) { _, i ->
                 val mb = sizes[i]
@@ -3762,7 +3783,7 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> browseFiles("CD image") { files ->
                         val f = files.firstOrNull() ?: return@browseFiles
-                        if (!Pc486Profile.isCd(f.name.substringAfterLast('.', "").lowercase())) { error("Pick an .ISO or .CUE file"); return@browseFiles }
+                        if (!IMacProfile.isCd(f.name.substringAfterLast('.', "").lowercase())) { error("Pick an .ISO, .CUE, .TOAST or .CDR file"); return@browseFiles }
                         val err = emu.attachCdFile(f.absolutePath)
                         if (err != null) error(err) else { cdPath = f.absolutePath; toast("${f.name} is in the CD-ROM drive") }
                     }
@@ -4696,4 +4717,4 @@ private const val MDFS_ROM = "sj-mdfs103.rom"
 private val ELK_ADFS = arrayOf("Acorn ADFS 1.00", "PRES ADFS 1.13", "PRES ADFS 1.15")
 private val ELK_DFS = arrayOf("ACP 1770 DFS 2.10", "ACP Advanced 1770 DFS 2.00")
 
-private val ROM_SIZES = mapOf("acornsys-dos3.rom" to 4096, "acornsys-dos5.rom" to 4096, "acornsys-char80.rom" to 2048, "acornsys-basic.rom" to 4096, "acornsys-float.rom" to 4096, "atom-nfs.rom" to 4096, "lynx.rom" to 73728, "newbrain.rom" to 185344, "sol20.rom" to 8192, "sorcerer.rom" to 30720, "triplex.rom" to 16388, "m20.rom" to 16384, "c900.rom" to 32768, "coco-disk.rom" to 8192, "dragondos.rom" to 8192, "electron-adfs.rom" to 16384, "electron-dfs.rom" to 16384, "electron-plus1.rom" to 4096, "pcw-printer.rom" to 1024, "electron-adfs113.rom" to 16384, "electron-adfs115.rom" to 16384, "electron-dfs200.rom" to 16384, "apple2-disk2.rom" to 256, "apple2-ssc.rom" to 2048, "apple2-video.rom" to 2048, "apple2.rom" to 12288, "apple2e-enh.rom" to 16384, "apple2e-video.rom" to 4096, "apple2e.rom" to 16384, "apple2gs.chr" to 4096, "apple2gs.rom" to 262144, "apple2plus.rom" to 12288, "apricot-bios.rom" to 16384, "archimedes-cmos.bin" to 256, "ataribas.rom" to 8192, "atarixl.rom" to 16384, "atom-basic.rom" to 4096, "atom-dos.rom" to 4096, "atom-float.rom" to 4096, "atom-kernel.rom" to 4096, "amcom-enet614b.rom" to 16384, "amcom-enet623m.rom" to 16384, "amcom-wfs634b.rom" to 16384, "bbc-adfs130.rom" to 16384, "bbc-dnfs.rom" to 16384, "bbcmaster-anfs425.rom" to 16384, "bbc-basic2.rom" to 16384, "bbc-dfs226.rom" to 16384, "bbc-os12.rom" to 16384, "bbc-teletext.rom" to 46080, "bbc-tube6502.rom" to 2048, "bbcbplus-mos200.rom" to 16384, "bbcmc-mos510.rom" to 65536, "bbc-pandora200.rom" to 32768, "bbcabc-mos200.rom" to 16384, "bbc-tubez80.rom" to 4096, "bbctorch-cccp102.rom" to 8192, "bbctorch-mcp121abl.rom" to 16384, "bbctorch-mcp121abw.rom" to 16384, "bbctorch-mcp122abm.rom" to 16384, "bbc-znos101.rom" to 8192, "bbc-m512bios.rom" to 16384, "bbc-ats30.rom" to 16384, "bbc-dfs8271.rom" to 16384, "bbc-tube65c102.rom" to 4096, "bbc-armeval101.rom" to 16384, "bbcmaster-mos320.cmos" to 64, "bbcmaster-mos320.rom" to 131072, "c128-basic.rom" to 32768, "c128-chargen.rom" to 8192, "c128-kernal.rom" to 16384, "c64-1541.rom" to 16384, "c64-basic.rom" to 8192, "c64-chargen.rom" to 4096, "c64-kernal.rom" to 8192, "cga-font.rom" to 2048, "coco2.rom" to 16384, "cpc-amsdos.rom" to 16384, "cpc-rs232.rom" to 8192, "cpc464.rom" to 32768, "cpc6128.rom" to 32768, "dragon32.rom" to 16384, "dragon64.rom" to 32768, "electron-os100.rom" to 16384, "emutos-192uk.img" to 196608, "kick13.rom" to 262144, "kick204.rom" to 524288, "kick31.rom" to 524288, "lisa.rom" to 16640, "mac-system3.img" to 819200, "mac-system608.img" to 819200, "macplus.rom" to 131072, "max80-boot.rom" to 512, "rm380z.rom" to 7680, "rm480z.rom" to 40960, "rm480z-mq2.rom" to 8192, "nimbus.rom" to 65536, "nimbus-hexec.rom" to 4096, "nimbus-eeprom.bin" to 32, "osborne1.rom" to 6144, "osbexec.rom" to 8192, "kayproii.rom" to 6144, "msx-disk.rom" to 16384, "msx-rs232.rom" to 16384, "msx1-bios.rom" to 32768, "msx2-bios.rom" to 32768, "msx2-sub.rom" to 16384, "oric-atmos.rom" to 16384, "oric-microdisc.rom" to 8192, "oric1.rom" to 16384, "pc-freedos.img" to 368640, "seabios.bin" to 131072, "vgabios-stdvga.bin" to 39424, "vgabios-cirrus.bin" to 39424, "pcxt.rom" to 65536, "pc1512.rom" to 24576, "pc1640.rom" to 49152, "pet.rom" to 79872, "plexus-u15.rom" to 32768, "plexus-u17.rom" to 32768, "plus4-3plus1-hi.rom" to 16384, "plus4-3plus1-lo.rom" to 16384, "plus4-basic.rom" to 16384, "plus4-kernal.rom" to 16384, "ql-ipc.rom" to 2048, "ql-js.rom" to 49152, "ql-minerva.rom" to 49152, "ql-tk2.rom" to 16384, "rainbow.rom" to 37376, "riscos311.rom" to 2097152, "spectrum-if1.rom" to 8192, "spectrum-pentagon.rom" to 32768, "spectrum-plus2.rom" to 32768, "spectrum-plus3.rom" to 65536, "spectrum-trdos.rom" to 16384, "spectrum128-0.rom" to 16384, "spectrum128-1.rom" to 16384, "spectrum48.rom" to 16384, "tandy1000.rom" to 65536, "ti99-rs232.rom" to 4096, "ti99.rom" to 81920, "tos100uk.img" to 196608, "tos102uk.img" to 196608, "tos104uk.img" to 196608, "trs80-model1.rom" to 12288, "trs80-model3.rom" to 14336, "vic20-basic.rom" to 8192, "vic20-chargen.rom" to 4096, "vic20-kernal-ntsc.rom" to 8192, "vic20-kernal.rom" to 8192, "victor9k-bios.rom" to 8192, "victor9k-gcr.rom" to 2048, "victor9k-kb.rom" to 1024, "victor9k-scp.rom" to 1024, "zx81.rom" to 8192)
+private val ROM_SIZES = mapOf("openbios-ppc.elf" to 677196, "imac-video.ndrv" to 18752, "acornsys-dos3.rom" to 4096, "acornsys-dos5.rom" to 4096, "acornsys-char80.rom" to 2048, "acornsys-basic.rom" to 4096, "acornsys-float.rom" to 4096, "atom-nfs.rom" to 4096, "lynx.rom" to 73728, "newbrain.rom" to 185344, "sol20.rom" to 8192, "sorcerer.rom" to 30720, "triplex.rom" to 16388, "m20.rom" to 16384, "c900.rom" to 32768, "coco-disk.rom" to 8192, "dragondos.rom" to 8192, "electron-adfs.rom" to 16384, "electron-dfs.rom" to 16384, "electron-plus1.rom" to 4096, "pcw-printer.rom" to 1024, "electron-adfs113.rom" to 16384, "electron-adfs115.rom" to 16384, "electron-dfs200.rom" to 16384, "apple2-disk2.rom" to 256, "apple2-ssc.rom" to 2048, "apple2-video.rom" to 2048, "apple2.rom" to 12288, "apple2e-enh.rom" to 16384, "apple2e-video.rom" to 4096, "apple2e.rom" to 16384, "apple2gs.chr" to 4096, "apple2gs.rom" to 262144, "apple2plus.rom" to 12288, "apricot-bios.rom" to 16384, "archimedes-cmos.bin" to 256, "ataribas.rom" to 8192, "atarixl.rom" to 16384, "atom-basic.rom" to 4096, "atom-dos.rom" to 4096, "atom-float.rom" to 4096, "atom-kernel.rom" to 4096, "amcom-enet614b.rom" to 16384, "amcom-enet623m.rom" to 16384, "amcom-wfs634b.rom" to 16384, "bbc-adfs130.rom" to 16384, "bbc-dnfs.rom" to 16384, "bbcmaster-anfs425.rom" to 16384, "bbc-basic2.rom" to 16384, "bbc-dfs226.rom" to 16384, "bbc-os12.rom" to 16384, "bbc-teletext.rom" to 46080, "bbc-tube6502.rom" to 2048, "bbcbplus-mos200.rom" to 16384, "bbcmc-mos510.rom" to 65536, "bbc-pandora200.rom" to 32768, "bbcabc-mos200.rom" to 16384, "bbc-tubez80.rom" to 4096, "bbctorch-cccp102.rom" to 8192, "bbctorch-mcp121abl.rom" to 16384, "bbctorch-mcp121abw.rom" to 16384, "bbctorch-mcp122abm.rom" to 16384, "bbc-znos101.rom" to 8192, "bbc-m512bios.rom" to 16384, "bbc-ats30.rom" to 16384, "bbc-dfs8271.rom" to 16384, "bbc-tube65c102.rom" to 4096, "bbc-armeval101.rom" to 16384, "bbcmaster-mos320.cmos" to 64, "bbcmaster-mos320.rom" to 131072, "c128-basic.rom" to 32768, "c128-chargen.rom" to 8192, "c128-kernal.rom" to 16384, "c64-1541.rom" to 16384, "c64-basic.rom" to 8192, "c64-chargen.rom" to 4096, "c64-kernal.rom" to 8192, "cga-font.rom" to 2048, "coco2.rom" to 16384, "cpc-amsdos.rom" to 16384, "cpc-rs232.rom" to 8192, "cpc464.rom" to 32768, "cpc6128.rom" to 32768, "dragon32.rom" to 16384, "dragon64.rom" to 32768, "electron-os100.rom" to 16384, "emutos-192uk.img" to 196608, "kick13.rom" to 262144, "kick204.rom" to 524288, "kick31.rom" to 524288, "lisa.rom" to 16640, "mac-system3.img" to 819200, "mac-system608.img" to 819200, "macplus.rom" to 131072, "max80-boot.rom" to 512, "rm380z.rom" to 7680, "rm480z.rom" to 40960, "rm480z-mq2.rom" to 8192, "nimbus.rom" to 65536, "nimbus-hexec.rom" to 4096, "nimbus-eeprom.bin" to 32, "osborne1.rom" to 6144, "osbexec.rom" to 8192, "kayproii.rom" to 6144, "msx-disk.rom" to 16384, "msx-rs232.rom" to 16384, "msx1-bios.rom" to 32768, "msx2-bios.rom" to 32768, "msx2-sub.rom" to 16384, "oric-atmos.rom" to 16384, "oric-microdisc.rom" to 8192, "oric1.rom" to 16384, "pc-freedos.img" to 368640, "seabios.bin" to 131072, "vgabios-stdvga.bin" to 39424, "vgabios-cirrus.bin" to 39424, "pcxt.rom" to 65536, "pc1512.rom" to 24576, "pc1640.rom" to 49152, "pet.rom" to 79872, "plexus-u15.rom" to 32768, "plexus-u17.rom" to 32768, "plus4-3plus1-hi.rom" to 16384, "plus4-3plus1-lo.rom" to 16384, "plus4-basic.rom" to 16384, "plus4-kernal.rom" to 16384, "ql-ipc.rom" to 2048, "ql-js.rom" to 49152, "ql-minerva.rom" to 49152, "ql-tk2.rom" to 16384, "rainbow.rom" to 37376, "riscos311.rom" to 2097152, "spectrum-if1.rom" to 8192, "spectrum-pentagon.rom" to 32768, "spectrum-plus2.rom" to 32768, "spectrum-plus3.rom" to 65536, "spectrum-trdos.rom" to 16384, "spectrum128-0.rom" to 16384, "spectrum128-1.rom" to 16384, "spectrum48.rom" to 16384, "tandy1000.rom" to 65536, "ti99-rs232.rom" to 4096, "ti99.rom" to 81920, "tos100uk.img" to 196608, "tos102uk.img" to 196608, "tos104uk.img" to 196608, "trs80-model1.rom" to 12288, "trs80-model3.rom" to 14336, "vic20-basic.rom" to 8192, "vic20-chargen.rom" to 4096, "vic20-kernal-ntsc.rom" to 8192, "vic20-kernal.rom" to 8192, "victor9k-bios.rom" to 8192, "victor9k-gcr.rom" to 2048, "victor9k-kb.rom" to 1024, "victor9k-scp.rom" to 1024, "zx81.rom" to 8192)

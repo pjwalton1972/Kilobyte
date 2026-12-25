@@ -550,6 +550,13 @@ KilobyteDuo/Sources folder.
   Source: Debian source package seabios 1.16.3-2,
   https://snapshot.debian.org/package/seabios/1.16.3-2/
   Notices: seabios.txt and seabios-copyright.txt below.
+- OpenBIOS 1.1 (the iMac G3's firmware: openbios-ppc.elf), Ubuntu's build,
+  unmodified: GNU GPL v2. Source: roms/openbios in Ubuntu's
+  source package qemu 1:8.2.2+ds-0ubuntu1.20,
+  https://launchpad.net/ubuntu/+source/qemu/1:8.2.2+ds-0ubuntu1.20
+- QemuMacDrivers (the iMac G3's Mac OS screen driver: imac-video.ndrv),
+  unmodified, as in QEMU's pc-bios folder: GNU GPL v2, (c) Benjamin
+  Herrenschmidt. Source: https://gitlab.com/qemu-project/QemuMacDrivers
 - FreeDOS kernel 2043 (KERNEL.SYS on the PC's DOS floppy, pc-freedos.img):
   GNU GPL v2 or later. Source: https://github.com/FDOS/kernel/tree/ke2043
 - FreeCOM 0.86 (COMMAND.COM on the same floppy): GNU GPL v2 or later.

@@ -961,6 +961,22 @@ void IdeChannel::runDma() {
     else raise(d);
 }
 
+void IdeChannel::serialize(StateIO& s) {
+    s.v(control); s.v(irqLine); s.v(bmCmd); s.v(bmStatus); s.v(bmPrd);
+    for (auto& d : dev) {
+        s.v(d.cyls); s.v(d.heads); s.v(d.spt); s.v(d.curHeads); s.v(d.curSpt); s.v(d.multiple);
+        s.v(d.error); s.v(d.feature); s.v(d.nsect); s.v(d.sector); s.v(d.lcyl); s.v(d.hcyl); s.v(d.select); s.v(d.status);
+        s.v(d.hobNsect); s.v(d.hobSector); s.v(d.hobLcyl); s.v(d.hobHcyl);
+        s.v(d.bufPos); s.v(d.bufLen); s.v(d.cmd); s.v(d.remainingSectors); s.v(d.lba); s.v(d.irqPending);
+        if (d.bufLen < 0 || d.bufLen > int(sizeof d.buf)) { s.ok = false; return; }
+        s.raw(d.buf, size_t(d.bufLen));
+        s.arr(d.packet); s.v(d.senseKey); s.v(d.asc); s.v(d.ascq); s.v(d.mediaChanged); s.v(d.trayOpen);
+        s.v(d.atapiLba); s.v(d.atapiSectors); s.v(d.atapiChunk); s.v(d.byteLimit);
+        s.v(d.playing); s.v(d.paused); s.v(d.playLba); s.v(d.playEnd);
+        if (!s.saving) d.audioPos = 2352;
+    }
+}
+
 void IdeChannel::cdAudio(int32_t* out, int n) {
     for (auto& d : dev) {
         if (d.kind != IdeDevice::CDROM || !d.playing || d.paused || !d.cd) continue;

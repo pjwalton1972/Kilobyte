@@ -263,6 +263,20 @@ object Themes {
         brand = "Macintosh ", brandColor = 0xFF2A2824.toInt(), brandAccent = "Plus",
         brandAccentColor = 0xFF6A655B.toInt(),
     )
+    // The iMac's keyboard: smoky black keys in a clear case, with the computer's colour showing through at the edges.
+    fun imac(model: Int): KeyTheme {
+        val (case, name) = when (model) {
+            2 -> 0xFF7E62B8 to "Grape"; 3 -> 0xFFF08A3C to "Tangerine"; 4 -> 0xFF8DC63F to "Lime"
+            5 -> 0xFFD8406A to "Strawberry"; 6 -> 0xFF8A9096 to "Graphite"; else -> 0xFF2E9CCB to "Blueberry"
+        }
+        return KeyTheme(
+            case = case.toInt(), key = 0xFF26282C.toInt(), label = 0xFFF4F6F8.toInt(),
+            special = 0xFF2F3237.toInt(), specialLabel = 0xFFF4F6F8.toInt(),
+            function = 0xFF3A3E44.toInt(), functionLabel = 0xFFF4F6F8.toInt(),
+            keyword = 0xFFD5DADF.toInt(), symbol = 0xFFD5DADF.toInt(),
+            brand = "iMac ", brandColor = 0xFFFFFFFF.toInt(), brandAccent = name, brandAccentColor = 0xFFF2F6FA.toInt(),
+        )
+    }
     // Atari 1040 STF: light grey case, grey keys, darker grey function and edit keys.
     // TI-99/4A: black keyboard in a silver case; FCTN legends on the key fronts.
     val TI99_4A = KeyTheme(
@@ -1570,6 +1584,43 @@ object MacLayout {
     val plus = KeyboardLayout("Macintosh Plus", rows(), theme = Themes.MAC_PLUS)
     /** The 512Ke's badge just says Macintosh. */
     val mac512 = plus.rebranded(Themes.MAC_PLUS.copy(brand = "Macintosh", brandAccent = ""), "Macintosh 512Ke")
+}
+
+/** The Apple USB Keyboard that came with the iMac: keys send the codes of Apple's desktop bus. */
+object IMacLayout {
+    const val ESC = 0x35; const val CONTROL = 0x36; const val POWER = 0x7F
+    const val UP = 0x3E; const val DOWN = 0x3D; const val LEFT = 0x3B; const val RIGHT = 0x3C
+
+    private fun s(label: String, code: Int, w: Float = 1f, mod: Boolean = false) = KeyDef(label, code, weight = w, modifier = mod, style = KeyDef.SPECIAL)
+    private fun f(label: String, code: Int, w: Float = 1f) = KeyDef(label, code, weight = w, style = KeyDef.FUNCTION)
+    private fun k(label: String, code: Int, sym: String = "") = KeyDef(label, code, symbol = sym)
+    private fun kp(label: String, code: Int, w: Float = 1f) = KeyDef(label, code, weight = w)
+    private val g = KeyDef.gap(0.3f)
+
+    private val top = listOf(f("esc", ESC), f("F1", 0x7A), f("F2", 0x78), f("F3", 0x63), f("F4", 0x76), f("F5", 0x60), f("F6", 0x61),
+        f("F7", 0x62), f("F8", 0x64), f("F9", 0x65), f("F10", 0x6D), f("F11", 0x67), f("F12", 0x6F))
+    private val digits = listOf(k("`", 0x32, "~"), k("1", 0x12, "!"), k("2", 0x13, "@"), k("3", 0x14, "#"), k("4", 0x15, "$"),
+        k("5", 0x17, "%"), k("6", 0x16, "^"), k("7", 0x1A, "&"), k("8", 0x1C, "*"), k("9", 0x19, "("),
+        k("0", 0x1D, ")"), k("-", 0x1B, "_"), k("=", 0x18, "+"), s("delete", 0x33, 1.5f))
+    private val q = listOf(s("tab", 0x30, 1.5f), k("Q", 0x0C), k("W", 0x0D), k("E", 0x0E), k("R", 0x0F), k("T", 0x11),
+        k("Y", 0x10), k("U", 0x20), k("I", 0x22), k("O", 0x1F), k("P", 0x23), k("[", 0x21, "{"), k("]", 0x1E, "}"), k("\\", 0x2A, "|"))
+    private val a = listOf(s("caps lock", MacLayout.CAPS, 1.8f, true), k("A", 0x00), k("S", 0x01), k("D", 0x02), k("F", 0x03), k("G", 0x05),
+        k("H", 0x04), k("J", 0x26), k("K", 0x28), k("L", 0x25), k(";", 0x29, ":"), k("'", 0x27, "\""), s("return", MacLayout.RETURN, 1.7f))
+    private val z = listOf(s("shift", MacLayout.SHIFT, 2.25f, true), k("Z", 0x06), k("X", 0x07), k("C", 0x08), k("V", 0x09), k("B", 0x0B),
+        k("N", 0x2D), k("M", 0x2E), k(",", 0x2B, "<"), k(".", 0x2F, ">"), k("/", 0x2C, "?"), s("shift", MacLayout.SHIFT, 2.25f, true))
+    private fun bottom(space: Float) = listOf(s("ctrl", CONTROL, 1.2f, true), s("option", MacLayout.OPTION, 1.3f, true), s("⌘", MacLayout.COMMAND, 1.5f, true),
+        KeyDef("", MacLayout.SPACE, weight = space), s("⌘", MacLayout.COMMAND, 1.5f, true))
+
+    val full = KeyboardLayout("iMac G3", listOf(
+        top + listOf(KeyDef.gap(1.5f), g, s("help", 0x72), s("home", 0x73), s("pg up", 0x74), s("power", POWER)),
+        digits + listOf(g, s("clear", 0x47), kp("=", 0x51), kp("/", 0x4B), kp("*", 0x43)),
+        q + listOf(g, kp("7", 0x59), kp("8", 0x5B), kp("9", 0x5C), kp("−", 0x4E)),
+        a + listOf(g, kp("4", 0x56), kp("5", 0x57), kp("6", 0x58), kp("+", 0x45)),
+        z + listOf(g, kp("1", 0x53), kp("2", 0x54), kp("3", 0x55), s("enter", 0x4C)),
+        bottom(5f) + listOf(s("←", LEFT), s("→", RIGHT), s("↓", DOWN), s("↑", UP), g, kp("0", 0x52, 2f), kp(".", 0x41), s("pg dn", 0x79)),
+    ), theme = Themes.imac(1))
+    val compact = KeyboardLayout("iMac G3", listOf(top + s("power", POWER, 1.5f), digits, q, a, z,
+        bottom(5f) + listOf(s("←", LEFT), s("→", RIGHT), s("↓", DOWN), s("↑", UP))), theme = Themes.imac(1))
 }
 
 /**

@@ -21,7 +21,11 @@ git ls-files | while IFS= read -r f; do
     tests/roms/*) readlink "$f" | grep -q "/personal/\|/retrobeeb/assets/" && continue ;;
   esac
   [ -f "$f" ] || [ -L "$f" ] || continue
-  if [ -f "$f" ] && head -c 4 "$f" | grep -q "ELF"; then continue; fi
+  # Not the built tests; a firmware image may be an ELF file, though.
+  case "$f" in
+    app/src/main/assets/roms/*) ;;
+    *) if [ -f "$f" ] && head -c 4 "$f" | grep -q "ELF"; then continue; fi ;;
+  esac
   printf '%s\n' "$f"
 done > "$list"
 

@@ -242,11 +242,11 @@ private:
     // the PC's turbo switch: the processor's speed for each model (0 = its own)
     int turboKhz() { return settings.geti("cpuKhz_pc_" + std::to_string(model), 0); }
     void applyTurbo() { int k = turboKhz(); if (m->getOption(OPT_CPU_KHZ) != (k ? k : 4772)) m->setOption(OPT_CPU_KHZ, k); }
-    // the PCs with an IDE hard disk and a CD-ROM drive: the 486 and the Pentium
-    bool idePc() const { return prof && (std::string(prof->family) == "pc486" || std::string(prof->family) == "pentium"); }
+    // the computers with an IDE hard disk and a CD-ROM drive: the 486, the Pentium and the iMac
+    bool idePc() const { return prof && (std::string(prof->family) == "pc486" || std::string(prof->family) == "pentium" || std::string(prof->family) == "imac"); }
     std::string cdKey() const { return "cd_" + std::string(prof->family); }
     // the Pentium's processor, which choosing the model puts back to 233 MHz
-    void applyPentiumClock() { m->setOption(OPT_CPU_KHZ, settings.geti("pentiumMhz", 233) * 1000); }
+    void applyPentiumClock() { if (std::string(prof->family) == "imac") m->setOption(OPT_CPU_KHZ, settings.geti("imacMhz", 400) * 1000); else m->setOption(OPT_CPU_KHZ, settings.geti("pentiumMhz", 233) * 1000); }
     int texW = 0, texH = 0;
     SDL_AudioStream* audio = nullptr;
     SDL_Gamepad* pad = nullptr;
@@ -550,7 +550,7 @@ Bytes App::romFile(const std::string& name, bool& found) {
 // The free ROMs the iPad and iPhone app leaves out (GPL and LGPL), fetched
 // from the public repository into the ROMs folder when wanted.
 static const char* const DOWNLOADABLE[] = {"emutos-192uk.img", "ql-minerva.rom", "openroms-basic.rom", "openroms-kernal.rom",
-                                           "openroms-chargen.rom", "seabios.bin", "vgabios-stdvga.bin", "vgabios-cirrus.bin", "pc-freedos.img", nullptr};
+                                           "openroms-chargen.rom", "seabios.bin", "openbios-ppc.elf", "imac-video.ndrv", "vgabios-stdvga.bin", "vgabios-cirrus.bin", "pc-freedos.img", nullptr};
 static const char* const DOWNLOAD_BASE = "https://github.com/pjwalton1972/Kilobyte/raw/main/app/src/main/assets/roms/";
 static bool downloadable(const std::string& name) {
     if (!KB_TOUCH) return false;
@@ -643,6 +643,7 @@ void App::applyOptions() {
     if (fam == "bbc") m->setOption(OPT_SECOND_PROCESSOR, settings.geti("bbcCopro", settings.geti("bbcTube", 0)));
     if (fam == "bbc") m->setOption(OPT_SIDEWAYS_RAM, settings.geti("bbcSidewaysRam", 0));
     if (fam == "pentium") { m->setOption(OPT_VOODOO, settings.geti("pentiumVoodoo", 1)); m->setOption(OPT_RAM_MB, settings.geti("pentiumRam", 64)); }
+    if (fam == "imac") m->setOption(OPT_RAM_MB, settings.geti("imacRam", 128));
     if (fam == "altair") m->setOption(OPT_VDM1, settings.geti("altairVdm1", 0));
     if (fam == "electron") { m->setOption(OPT_ELK_ADFS, settings.geti("elkAdfs", 0)); m->setOption(OPT_ELK_DFS, settings.geti("elkDfs", 0)); }
     if (fam == "bbc") m->setOption(OPT_FDC_8271, settings.geti("bbc8271", 0));
@@ -756,7 +757,7 @@ void App::switchTo(const GenProfile* p, int mdl) {
     if (changed && !missingNow().empty()) showMissing = true;
     m->setOption(OPT_MODEL, mdl);
     if (std::string(p->family) == "pc") applyTurbo();
-    if (std::string(p->family) == "pentium") applyPentiumClock();
+    if (std::string(p->family) == "pentium" || std::string(p->family) == "imac") applyPentiumClock();
     if (fresh) attachRememberedMedia();
     if (std::string(p->family) == "max80" && !m->getOption(OPT_DISK_LOADED)) {
         // its boot ROM has no font of its own: the screen stays blank until a disk boots
@@ -1225,10 +1226,11 @@ void App::addRecent(const std::string& path) {
 void App::openPath(const std::string& path) {
     std::string ext = extOf(path);
     // CDs and hard disks are used where they are.
-    if (ext == "iso" || ext == "cue") {
-        const GenProfile* pc = idePc() ? prof : findProfile("pc486");
+    if (ext == "iso" || ext == "cue" || ext == "toast" || ext == "cdr") {
+        const char* taker = ext == "toast" || ext == "cdr" ? "imac" : "pc486";
+        const GenProfile* pc = idePc() ? prof : findProfile(taker);
         if (!pc) { toast("Unsupported file type: ." + ext); return; }      // (RetroBeeb)
-        if (prof != pc) switchTo(pc, settings.geti("model_pc486", defaultModel(pc)));
+        if (prof != pc) switchTo(pc, settings.geti("model_" + std::string(taker), defaultModel(pc)));
         if (insertCd(path)) addRecent(path);
         return;
     }
@@ -2188,7 +2190,7 @@ std::vector<MenuNode> App::buildMenus() {
             cd.push_back(N::item(cur.empty() ? "Empty" : baseName(cur), nullptr, 0, false, false));
             cd.push_back(N::sep());
             cd.push_back(N::item("Insert CD...", [this] {
-                static SDL_DialogFileFilter f[] = {{"CD images", "iso;cue"}};
+                static SDL_DialogFileFilter f[] = {{"CD images", "iso;cue;toast;cdr"}};
                 kbShowOpenFileDialog([](void* ud, const char* const* list, int) {
                     if (list && list[0]) static_cast<DialogResult*>(ud)->put(DLG_CD, list[0]);
                 }, &dialogs, win, f, 1, nullptr, false);
@@ -2370,7 +2372,8 @@ std::vector<MenuNode> App::buildMenus() {
                 toast(!on ? "The VDM-1's screen shows in place of the terminal: its 1K at CC00h" : "The terminal again");
             }, 0, on));
         }
-        if (std::string(prof->family) == "pentium") {
+        const bool imac = std::string(prof->family) == "imac";
+        if (imac || std::string(prof->family) == "pentium") {
             // each needs a restart, as on a real one
             auto pick = [&](const char* title, const char* key, int def, const char* unit, std::vector<int> values) {
                 std::vector<N> o;
@@ -2385,9 +2388,14 @@ std::vector<MenuNode> App::buildMenus() {
                     }, 0, cur == v));
                 comp.push_back(N::sub(title, o));
             };
+            if (imac) {
+                pick("Processor Speed", "imacMhz", 400, " MHz", {600, 500, 400, 350});
+                pick("Memory", "imacRam", 128, " MB", {64, 128, 256, 512});
+            } else {
             pick("Processor Speed", "pentiumMhz", 233, " MHz", {233, 200, 166, 150, 133, 120, 100, 90, 75});
             pick("Memory", "pentiumRam", 64, " MB", {16, 32, 64, 128, 256});
-            if (m->getOption(OPT_VOODOO) >= 0) {
+            }
+            if (!imac && m->getOption(OPT_VOODOO) >= 0) {
                 bool on = settings.geti("pentiumVoodoo", 1);
                 comp.push_back(N::item("3dfx Voodoo Card", [this, on] { settings.seti("pentiumVoodoo", !on); applyOptions(); m->reset(); }, 0, on));
             }

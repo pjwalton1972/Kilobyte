@@ -44,7 +44,7 @@ class Typist private constructor(private val steps: ArrayDeque<Step>) {
         private const val LINE_GAP = 10
 
         /** Computers whose unshifted letter keys type lower case. */
-        private val LOWERCASE = setOf("pc", "pc486", "pentium", "atarist", "mac", "amiga", "archimedes", "apple2gs", "lisa", "apricot",
+        private val LOWERCASE = setOf("pc", "pc486", "pentium", "atarist", "mac", "imac", "amiga", "archimedes", "apple2gs", "lisa", "apricot",
             "victor9k", "plexus", "triplex", "m20", "c900", "rainbow", "ql", "msx", "cpc", "ti99", "max80", "spectrum")
 
         /**

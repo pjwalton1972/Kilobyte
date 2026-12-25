@@ -178,6 +178,16 @@ std::map<std::string, HardDiskKind> build() {
         k[fam] = pc486;
     }
 
+    // The iMac: Drive Setup, on every Mac OS CD, prepares a blank one.
+    HardDiskKind imac{"Hard disk (ATA)", {"img", "hdd", "hda"}, {}, "start from a Mac OS CD and prepare it with Drive Setup"};
+    for (int gb : {2, 4, 8}) {
+        HardDiskNew n = sized(std::to_string(gb) + " GB blank (install from a CD)", "img",
+            [gb](const std::string& p, const std::string&, Asset, std::string&) { return writeSparse(p, uint64_t(gb) * 1000 << 20, {}); });
+        n.bootsFromCd = true;
+        imac.news.push_back(n);
+    }
+    k["imac"] = imac;
+
     HardDiskKind apricot{"Winchester disk", {"hdd"}, {}, "FORMAT /S or COPY puts MS-DOS on it"};
     for (int cyl : {306, 612}) {
         apricot.news.push_back(sized(cyl == 306 ? "10 MB" : "20 MB", "hdd", [cyl](const std::string& p, const std::string&, Asset a, std::string& err) {

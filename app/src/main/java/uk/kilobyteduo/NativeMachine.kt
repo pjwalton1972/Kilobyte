@@ -59,6 +59,7 @@ object NativeMachine {
     const val M20 = 49
     const val C900 = 50
     const val PENTIUM = 51
+    const val IMAC = 52
     const val TRS80 = 11
 
     const val OPT_FAST_LOAD = 0
