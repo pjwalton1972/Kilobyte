@@ -602,62 +602,31 @@ bool Atom::load(const uint8_t* data, size_t len, const std::string& ext, bool au
         disk.assign(data, data + len);
         diskDirty = false;
         if (autoStart) {
-            // DFS-style catalogue: pick the first file, BASIC programs with LOAD + RUN.
-            std::string cmd = "*DOS\r";
-            int files = disk[0x105] / 8;
-            if (files > 0) {
-                std::string name;
-                for (int i = 0; i < 7; i++) { char c = char(disk[8 + i] & 0x7F); if (c != ' ') name += c; }
-                int load = disk[0x108] | (disk[0x109] << 8);
-                if (load == 0x2900) cmd += "LOAD\"" + name + "\"\rRUN\r";
-                else cmd += "*RUN\"" + name + "\"\r";
-            } else cmd += "*CAT\r";
             tape.clear();
             powerOn();
-            typeQueue = cmd;
-            typeDelay = 60;
+            typeQueue.clear();
         }
         return true;
     }
     std::vector<uint8_t> t;
     int exec = -1, loadAddr = -1;
-    std::string firstName;
     if (ext == "uef") {
         std::vector<uint16_t> ev;
         if (!uefParse(data, len, ev, err)) return false;
         for (uint16_t e : ev) if (e < 0x100) t.push_back(uint8_t(e));
-        // The first block's header gives the exec address.
-        for (size_t p = 0; p + 4 < t.size(); p++) {
-            if (t[p] == '*' && t[p + 1] == '*' && t[p + 2] == '*' && t[p + 3] == '*') {
-                size_t q = p + 4;
-                while (q < t.size() && t[q] != 0x0D) firstName += char(t[q++]);
-                if (q + 9 <= t.size()) { exec = (t[q + 5] << 8) | t[q + 6]; loadAddr = (t[q + 7] << 8) | t[q + 8]; }
-                break;
-            }
-        }
     } else if (len >= 4 && memcmp(data, "****", 4) == 0) {
         t.assign(data, data + len);
-        size_t q = 4;
-        while (q < t.size() && t[q] != 0x0D) firstName += char(t[q++]);
-        if (q + 9 <= t.size()) { exec = (t[q + 5] << 8) | t[q + 6]; loadAddr = (t[q + 7] << 8) | t[q + 8]; }
     } else if (!parseAtm(data, len, t, exec, loadAddr)) {
         err = "Not an Acorn Atom tape (UEF, ATM or TAP)";
         return false;
     }
     if (t.empty()) { err = "The tape is empty"; return false; }
-    if (firstName.empty())
-        for (size_t q = 4; q < t.size() && t[q] != 0x0D && q < 17; q++) firstName += char(t[q]);
     tape = t;
     tapeDirty = false;
     tapePos = 0;
     if (autoStart) {
         powerOn();
-        // BASIC programs (loaded to #2900, or run through BASIC at #C2B2) get LOAD + RUN.
-        bool basic = exec == 0xC2B2 || loadAddr == 0x2900;
-        // (An empty name makes the kernel read headerless data, so use the first file's name.)
-        std::string q = "\"" + firstName + "\"\r ";              // the space answers "PLAY TAPE"
-        typeQueue = basic ? "LOAD" + q + "\rRUN\r" : "*RUN" + q;
-        typeDelay = 60;
+        typeQueue.clear();
     }
     return true;
 }

@@ -10,8 +10,8 @@ plugins {
 // identifiers, folder and version.
 val product = (project.findProperty("product") as String?) ?: "kilobyte"
 val retrobeeb = product == "retrobeeb"
-val retrobeebVersion = "0.4.51"
-val retrobeebVersionCode = 58
+val retrobeebVersion = "0.4.52"
+val retrobeebVersionCode = 59
 
 android {
     namespace = "uk.kilobyteduo"
@@ -21,8 +21,8 @@ android {
         applicationId = "uk.kilobyteduo"
         minSdk = 30
         targetSdk = 36
-        versionCode = 270
-        versionName = "0.99.102"
+        versionCode = 271
+        versionName = "0.99.103"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }

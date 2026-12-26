@@ -352,7 +352,6 @@ private:
     bool tapeDeckPlay = false, fastTape = true;
     void tapeTick();
     bool loadUef(const uint8_t* d, size_t len, std::string& err);
-    int tapeFirstExec() const;
 
     // uPD7002 ADC
     uint8_t adcStatus = 0x40, adcHigh = 0, adcLow = 0;
@@ -394,6 +393,5 @@ private:
     int shiftFrames = 0;
     void typeStep();
     static bool asciiKey(char c, int& key, bool& shift);
-    std::string discBootCommand() const;
     void powerOn();
 };

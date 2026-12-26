@@ -409,8 +409,7 @@ bool Electron::load(const uint8_t* data, size_t len, const std::string& ext, boo
         plus3 = true;
         if (autoStart) {
             powerOn();
-            typeQueue = adfs ? "*ADFS\r*CAT\r" : "*DISC\r*CAT\r";
-            typeAtFrame = 150;
+            typeQueue.clear();
         } else plus3Control(plus3Ctrl);
         return true;
     }
@@ -423,10 +422,7 @@ bool Electron::load(const uint8_t* data, size_t len, const std::string& ext, boo
         tapeDeckPlay = true;
         if (autoStart) {
             powerOn();
-            int exec = uefFirstExec(tapeEvents);
-            bool basicProg = exec < 0 || (exec >= 0x8000 && exec < 0xC000);
-            typeQueue = basicProg ? "CHAIN\"\"\r" : "*RUN\r";
-            typeAtFrame = 60;
+            typeQueue.clear();
         }
         return true;
     }

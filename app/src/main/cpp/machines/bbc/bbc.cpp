@@ -1450,7 +1450,6 @@ bool Bbc::loadUef(const uint8_t* d, size_t len, std::string& err) {
     return true;
 }
 
-int Bbc::tapeFirstExec() const { return uefFirstExec(tapeEvents); }
 
 // A byte to the cassette: the carrier tone since the last one (up to a few
 // seconds of it) and then the byte, on the end of the tape.
@@ -1799,30 +1798,6 @@ void Bbc::typeStep() {
     }
 }
 
-// What to type when the disc has no !BOOT set to run (boot option 0).
-std::string Bbc::discBootCommand() const {
-    if (disc.size() < 512) return "";
-    int boot = (disc[0x106] >> 4) & 3;
-    if (boot != 0) return "";
-    int n = disc[0x105] / 8;
-    std::string first;
-    for (int i = 0; i < n && i < 31; i++) {
-        const uint8_t* e = disc.data() + 8 + i * 8;
-        const uint8_t* m = disc.data() + 0x108 + i * 8;
-        std::string name;
-        for (int k = 0; k < 7 && e[k] > ' '; k++) name += char(e[k] & 0x7F);
-        char dir = char(e[7] & 0x7F);
-        if (dir != '$') name = std::string(1, dir) + "." + name;
-        if (name == "!BOOT" || name == "$.!BOOT") return "*EXEC !BOOT\r";
-        if (first.empty() && !name.empty()) {
-            uint16_t exec = m[2] | (m[3] << 8);
-            bool basic = exec >= 0x8000 && exec < 0xC000;      // entry into the BASIC ROM
-            first = (basic ? "CHAIN\"" : "*RUN \"") + name + "\"\r";
-        }
-    }
-    return first;
-}
-
 bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) {
     if (ext == "rom") {
         // A sideways ROM into the highest free socket below the DFS (Model B: 13-0;
@@ -1860,10 +1835,11 @@ bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
         if (autoStart) {
             dfsFitted = true;
             powerOn();
-            // SHIFT+BREAK boots the disc; option-0 discs get their first program run.
-            bootShift = true; shiftFrames = 100;
-            typeQueue = discBootCommand();
-            typeAtFrame = frameCount + 150;
+            // SHIFT+BREAK, for a DFS disc set to boot. Nothing is ever typed: on any other disc (one of CP/M's, say)
+            // it would be the wrong thing.
+            typeQueue.clear();
+            const bool boots = !(disc[0x105] & 7) && (disc[0x106] & 0x30);
+            bootShift = boots; shiftFrames = boots ? 100 : 0;
         }
         return true;
     }
@@ -1898,8 +1874,8 @@ bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
         headTrack = 0;
         if (autoStart) {
             powerOn();
-            // SHIFT+BREAK boots the disc (the Compact's own filing system is ADFS; the others are told *ADFS).
-            if (!compact) { typeQueue = "*ADFS\r"; typeAtFrame = frameCount + 100; }
+            // SHIFT+BREAK boots the disc on the Compact, whose own filing system is ADFS; the others wait for *ADFS.
+            typeQueue.clear();
             bootShift = compact; shiftFrames = compact ? 100 : 0;
         }
         return true;
@@ -1911,10 +1887,7 @@ bool Bbc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
             // Tapes load into the machine without the disc ROM (PAGE at &E00).
             dfsFitted = false;
             powerOn();
-            int exec = tapeFirstExec();
-            bool basic = exec < 0 || (exec >= 0x8000 && exec < 0xC000);
-            typeQueue = basic ? "CHAIN\"\"\r" : "*RUN\r";
-            typeAtFrame = frameCount + 50;
+            typeQueue.clear();
         }
         return true;
     }

@@ -346,8 +346,7 @@ bool Lynx::load(const uint8_t* data, size_t len, const std::string& ext, bool au
         if (!driveLoad(0, data, len, ext, err)) return false;
         if (autoStart) {
             reset();
-            typeQueue = "XROM\rEXT DIR\r";
-            typeWait = 100;
+            typeQueue.clear();
         }
         return true;
     }

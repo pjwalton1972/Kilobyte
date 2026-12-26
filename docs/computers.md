@@ -322,7 +322,7 @@ Not yet: sound (the CVSD speech codec), the serial ports, IEEE-488 and the print
 | Video | HD6845 with characters drawn from 10 x 16 bitmaps in RAM: 80 x 25 on an 800 x 400 green screen, highlight, reverse, underline and strike-through; 16-pixel graphics cells (GW-BASIC graphics) |
 | Keyboard | The keyboard's serial protocol on the Z80 SIO (make and break codes, reset, time and date from the host clock), and its MicroScreen: a 40 x 2 LCD on the on-screen keyboard, over the six function keys, showing what programs say they do (and the clock, boot messages) |
 | Mouse | Through the keyboard, as the Apricot mouse (enabled by the mouse driver) |
-| Winchester (Xi) | The ACT controller board: WD1010, 8K buffer, latch; 10 and 20 MB disks (raw `.HDD`, 4 heads, 16 x 512-byte sectors a track). The Computer menu makes one ready formatted (FORMAT A:/S puts MS-DOS on it); ACT's factory formatter (TES 004) runs on it too; the Xi boots from it |
+| Winchester (Xi) | The ACT controller board: WD1010, 8K buffer, latch; 10 and 20 MB disks (raw `.HDD`, 4 heads, 16 x 512-byte sectors a track). The app makes one ready formatted (FORMAT A:/S puts MS-DOS on it); ACT's factory formatter (TES 004) runs on it too; the Xi boots from it |
 | Floppy | WD2797 with two 3.5-inch drives: APRIDISK `.DSK` images (single- and double-sided, saved back as APRIDISK) and raw 315K/720K images; read, write and format |
 | Sound | SN76489 |
 | Software | MS-DOS 2.11 with the ACT RAM BIOS 3.1, GW-BASIC 3.10 with graphics |

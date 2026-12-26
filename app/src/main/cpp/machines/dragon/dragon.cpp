@@ -559,8 +559,7 @@ bool Dragon::load(const uint8_t* data, size_t len, const std::string& ext, bool 
         if (autoStart) {
             cart.clear();
             powerOn();
-            typeQueue = "DIR\r";
-            typeAtFrame = 120;
+            typeQueue.clear();
         }
         return true;
     }

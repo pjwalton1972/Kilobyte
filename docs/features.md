@@ -1,6 +1,8 @@
 # Kilobyte: features in detail
 
-The menu names here are the Android app's; on the desktop the same things are in the File and Computer menus.
+The menu names here are the Android app's; on the desktop the same things are in the File and Machine menus, and on iPhones and iPads in the tab named after the computer.
+
+With a PC or Mac keyboard, the BBC, Electron and Atom type the symbols printed on your keys (SHIFT+8 is * on a UK or US one). Machine, PC or Mac Keyboard changes to the symbols' places on the Acorn's own keyboard, which suits games played with : and /. F12 is BREAK.
 
 ## WiFi modem
 
@@ -56,7 +58,7 @@ The Lynx's joystick ports read the controller: `INP(&7A)` is joystick 1 (`INP(&7
 
 ## Electron Plus 3
 
-Putting an Electron disc in (.ADF/.ADL for ADFS, .SSD/.DSD for DFS) plugs in a Plus 3: a WD1770 at &FCC4 (its NMIs move the bytes), ADFS in ROM 4 and Acorn's 1770 DFS in ROM 5. *ADFS or *DISC picks the filing system; reading, writing and saving go back into the file. New blank disk makes formatted ADFS and DFS discs. The computer's options pick the Plus 3's ROMs: **Plus 3 ADFS** is Acorn's ADFS 1.00 or PRES's Advanced DFS (their ADFS) 1.13 or 1.15, and **Plus 3 DFS** is ACP's 1770 DFS 2.10 or their Advanced 1770 DFS 2.00 (with sideways RAM commands); changing one resets the Electron.
+Putting an Electron disc in (.ADF/.ADL for ADFS, .SSD/.DSD for DFS) plugs in a Plus 3: a WD1770 at &FCC4 (its NMIs move the bytes), ADFS in ROM 4 and Acorn's 1770 DFS in ROM 5. Nothing is typed for you on the BBC, Electron or Atom when a disc or tape goes in: a BBC disc set to boot is started as SHIFT+BREAK does, and for anything else the computer waits at its prompt. *ADFS or *DISC picks the filing system; reading, writing and saving go back into the file. New blank disk makes formatted ADFS and DFS discs. The computer's options pick the Plus 3's ROMs: **Plus 3 ADFS** is Acorn's ADFS 1.00 or PRES's Advanced DFS (their ADFS) 1.13 or 1.15, and **Plus 3 DFS** is ACP's 1770 DFS 2.10 or their Advanced 1770 DFS 2.00 (with sideways RAM commands); changing one resets the Electron.
 
 ## TRS-80 disks
 

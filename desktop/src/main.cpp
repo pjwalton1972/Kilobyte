@@ -295,6 +295,11 @@ private:
 
     // input
     std::map<SDL_Scancode, std::vector<int>> held;
+    // Acorn's computers have their symbols in other places than a PC or Mac keyboard's: these are the keys that
+    // are down as what's printed on them (keyAsPrinted), with SHIFT as that needs it, not as it's held.
+    std::set<SDL_Scancode> printedHeld;
+    bool keysAsPrinted() { std::string f = prof ? prof->family : ""; return (f == "bbc" || f == "electron" || f == "atom") && !settings.geti("acornKeyPlaces", 0); }
+    bool keyAsPrinted(const SDL_KeyboardEvent& k);
     uint8_t joyBits = 0;
     std::vector<int> joyKeysDown;
     bool mouseCaptured = false;
@@ -1639,8 +1644,34 @@ void App::releaseKeys() {
         m->setJoystick(0);
     }
     held.clear();
+    printedHeld.clear();
     joyKeysDown.clear();
     joyBits = 0;
+}
+
+// A digit or a symbol: the machine's own key for it, with or without its SHIFT. False if it isn't one (then the
+// key goes by its place, as they all do without this).
+bool App::keyAsPrinted(const SDL_KeyboardEvent& k) {
+    if (!keysAsPrinted() || (k.mod & SDL_KMOD_CTRL) || (k.scancode >= SDL_SCANCODE_KP_DIVIDE && k.scancode <= SDL_SCANCODE_KP_PERIOD)) return false;
+    SDL_Keycode c = SDL_GetKeyFromScancode(k.scancode, SDL_Keymod(k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_MODE)), false);
+    const GenTypeKey* shifted = findTypeKey(prof, model, '!');
+    if (!shifted || shifted->count != 2) return false;
+    const int shift = shifted->codes[0];
+    if (c <= ' ' || c == 127 || c >= 0x10000 || (c < 127 && isalpha(int(c)))) return false;      // letters, and keys like RETURN
+    const bool pound = c == 0xA3, electron = std::string(prof->family) == "electron";
+    int key = -1; bool withShift = true;
+    if (electron) {      // SHIFT with the cursor keys and COPY
+        static const std::pair<int, int> EXTRA[] = {{0xA3, 9}, {'_', 5}, {'^', 4}, {'|', 0}, {'[', 1}};
+        for (auto [ch, code] : EXTRA) if (int(c) == ch) key = code;
+    }
+    if (key < 0 && (c < 127 || (pound && std::string(prof->family) == "bbc")))
+        if (const GenTypeKey* t = findTypeKey(prof, model, pound ? '_' : int(c))) { key = t->codes[t->count - 1]; withShift = pound || t->count > 1; }     // (the BBC's pound sign is SHIFT and _)
+    if (key < 0) return true;            // one it hasn't got: nothing, rather than another
+    netsvc::setKey(m, shift, withShift);
+    netsvc::setKey(m, key, true);
+    held[k.scancode] = {key};
+    printedHeld.insert(k.scancode);
+    return true;
 }
 
 void App::keyEvent(const SDL_KeyboardEvent& k, bool down) {
@@ -1648,6 +1679,9 @@ void App::keyEvent(const SDL_KeyboardEvent& k, bool down) {
     if (!down) {
         auto it = held.find(k.scancode);
         if (it != held.end()) { for (int c : it->second) netsvc::setKey(m, c, false); held.erase(it); }
+        // the last of the keys that had their own idea of SHIFT is up: it's as it's held again
+        if (printedHeld.erase(k.scancode) && printedHeld.empty())
+            if (const GenTypeKey* sh = findTypeKey(prof, model, '!'); sh && sh->count == 2) netsvc::setKey(m, sh->codes[0], held.count(SDL_SCANCODE_LSHIFT) || held.count(SDL_SCANCODE_RSHIFT));
         return;
     }
     if (k.repeat || held.count(k.scancode)) return;
@@ -1656,6 +1690,7 @@ void App::keyEvent(const SDL_KeyboardEvent& k, bool down) {
     // (unless the mouse is captured: then the game gets them, Apple key combinations and all)
     if ((k.mod & SDL_KMOD_GUI) && k.key != SDLK_LGUI && k.key != SDLK_RGUI && !mouseCaptured) return;
 #endif
+    if (keyAsPrinted(k)) return;
     int ak = androidKeyFor(k.key, k.scancode);
     if (ak < 0) return;
     const GenKey* g = findKey(prof, model, ak);
@@ -2263,6 +2298,13 @@ std::vector<MenuNode> App::buildMenus() {
             joys.push_back(N::item(prof->joysticks[i].label, [this, i] { releaseKeys(); settings.seti("joy_" + std::string(prof->family), i); }, 0, joystickType() == i));
         if (!joys.empty()) comp.push_back(N::sub("Joystick", joys));
         comp.push_back(N::item("Controller Buttons...", [this] { showButtons = true; }));
+        if (std::string f = prof->family; f == "bbc" || f == "electron" || f == "atom") {
+            bool places = settings.geti("acornKeyPlaces", 0);
+            comp.push_back(N::sub("PC or Mac Keyboard", {
+                N::item("Symbols as Printed on It", [this] { releaseKeys(); settings.seti("acornKeyPlaces", 0); }, 0, !places),
+                N::item(std::string("Symbols Where the ") + prof->familyName + " Has Them (Games)", [this] { releaseKeys(); settings.seti("acornKeyPlaces", 1); }, 0, places),
+            }));
+        }
         if (std::string(prof->family) == "c64") {
             bool freeRoms = settings.geti("c64FreeRoms", 0);
             comp.push_back(N::sub("C64 ROMs", {
@@ -2530,7 +2572,18 @@ std::vector<MenuNode> App::buildMenus() {
     bool fast = settings.geti("fastLoad", 1);
     comp.push_back(N::item("Fast Loading", [this, fast] { settings.seti("fastLoad", !fast); if (m) m->setOption(OPT_FAST_LOAD, !fast); }, 0, fast));
     comp.push_back(N::item("ROM Files...", [this] { showRoms = true; }));
+#ifdef KB_RETROBEEB
     menus.push_back(N::sub("Computer", comp));
+#else
+    // the computer that's running has a menu of its own: what follows the makers' names
+    {
+        auto makers = std::find_if(comp.begin(), comp.end(), [](const N& n) { return n.separator; });
+        std::vector<N> own(makers == comp.end() ? makers : makers + 1, comp.end());
+        comp.erase(makers, comp.end());
+        menus.push_back(N::sub("Computer", comp));
+        menus.push_back(N::sub("Machine", own));
+    }
+#endif
 
     std::vector<N> view;
     bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
@@ -2720,7 +2773,11 @@ void App::drawWindows() {
 #ifdef KB_RETROBEEB
         ImGui::Text("Add your own copies under Help > ROM Files.");
 #else
-        ImGui::Text("Add your own copies under Computer > ROM files.");
+#ifdef KB_RETROBEEB
+        ImGui::Text("Add your own copies under Help > ROM Files.");
+#else
+        ImGui::Text("Add your own copies under %s > ROM Files.", touchUi() && prof ? prof->familyName : "Machine");
+#endif
 #endif
         if (ImGui::Button("ROM files...")) { showRoms = true; ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
@@ -3518,6 +3575,9 @@ void App::drawSheet() {
     sheetMenusAt = SDL_GetTicks();
     std::vector<MenuNode>& tabs = sheetMenus;
     tabs = buildMenus();
+#ifndef KB_RETROBEEB
+    if (prof) for (auto& n : tabs) if (n.label == "Machine") n.label = prof->familyName;
+#endif
     tabs.erase(std::remove_if(tabs.begin(), tabs.end(), [](const MenuNode& n) { return n.children.empty(); }), tabs.end());
     {
         std::vector<MenuNode> app;
