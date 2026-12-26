@@ -1062,7 +1062,8 @@ class MainActivity : Activity() {
         if (emu.floppyDrives() > 1) {
             val f = prefs.drive1Path(profile).takeIf { it.isNotEmpty() }?.let { File(it).name }
             val now = if (emu.driveLoaded(1)) f ?: "a disk" else "empty"
-            items += MenuItem("${if (profile === AmigaProfile) "Drive DF1:" else "Drive B"}: $now") { submenu(if (profile === AmigaProfile) "Drive DF1:" else "Drive B", ::drive1Items) }
+            val name = if (profile === AmigaProfile) "Drive DF1:" else if (profile === BbcProfile) "Drive 1" else "Drive B"
+            items += MenuItem("$name: $now") { submenu(name, ::drive1Items) }
         }
         if (profile === AmigaProfile) items += MenuItem("External drive DF1: ${onOff(prefs.amigaDf1)}") {
             prefs.amigaDf1 = !prefs.amigaDf1
@@ -2669,7 +2670,7 @@ class MainActivity : Activity() {
         // The notices, then the full licence texts and notices they refer to.
         val parts = listOf(
             "seabios.txt" to "SeaBIOS", "seabios-copyright.txt" to "SeaBIOS copyright holders",
-            "emutos.txt" to "EmuTOS", "open-roms-LICENSE" to "Open ROMs", "opencoherent.txt" to "OpenCoherent",
+            "emutos.txt" to "EmuTOS", "open-roms-LICENSE" to "Open ROMs", "opencoherent.txt" to "OpenCoherent", "cpm.txt" to "CP/M",
             "GPL-2.0.txt" to "GNU General Public License, version 2",
             "GPL-3.0.txt" to "GNU General Public License, version 3",
             "LGPL-3.0.txt" to "GNU Lesser General Public License, version 3")
@@ -2741,7 +2742,7 @@ class MainActivity : Activity() {
     // ---- Drive B / DF1: (the MAX-80, the Amiga's external drive)
     private var lastWrittenDrive1: ByteArray? = null
 
-    private fun driveName() = if (profile === AmigaProfile) "DF1:" else "drive B"
+    private fun driveName() = if (profile === AmigaProfile) "DF1:" else if (profile === BbcProfile) "drive 1" else "drive B"
 
     /** Put back the disk that was in drive B last time (it stays until ejected). */
     private fun restoreDrive1() {
@@ -2884,6 +2885,15 @@ class MainActivity : Activity() {
     }
 
     // The BBC's second processors whose ROMs are here, to choose between.
+    /** The Z80 Second Processor for a CP/M disc, fitted (which resets the BBC and starts the disc); what to say about it. */
+    private fun fitZ80(ok: String): String {
+        if (emu.getOption(NativeMachine.OPT_FDC_8271) > 0) return "CP/M needs the 1770 disc interface: turn the 8271 off, then choose the Z80 Second Processor"
+        if (emu.getOption(NativeMachine.OPT_SECOND_PROCESSOR) < 0) return "CP/M needs a BBC B, B+ or Master with the Z80 Second Processor"
+        prefs.bbcCopro = 3
+        emu.setOptionValue(NativeMachine.OPT_SECOND_PROCESSOR, 3)
+        return ok
+    }
+
     private fun coproItems(): List<MenuItem> {
         val have = emu.getOption(NativeMachine.OPT_SECOND_PROCESSORS)
         val now = emu.getOption(NativeMachine.OPT_SECOND_PROCESSOR)
@@ -2900,7 +2910,8 @@ class MainActivity : Activity() {
     private fun drive1Items(): List<MenuItem> {
         val items = ArrayList<MenuItem>()
         items += MenuItem("Insert a disk…") { browseFiles("Disk for ${driveName()}") { files -> files.firstOrNull()?.let { insertDrive1(it) } } }
-        items += MenuItem("New blank disk") { newDrive1Disk() }
+        if (profile === AmigaProfile || profile === Max80Profile) items += MenuItem("New blank disk") { newDrive1Disk() }
+        else if (blankKinds().isNotEmpty()) items += MenuItem("New blank disk…") { newDrive1BlankDisk() }
         // the disks of the ZIP that's open
         for ((n, d) in drive1Disks(mediaSet)) items += MenuItem(n) { putInDrive1(n, d, "") }
         if (emu.driveLoaded(1)) items += MenuItem("Eject") {
@@ -2910,6 +2921,32 @@ class MainActivity : Activity() {
             toast("${driveName()} ejected")
         }
         return items
+    }
+
+    /** One of this computer's blank disks (BlankDisks) in its folder, put in the second drive. */
+    private fun newDrive1BlankDisk() {
+        val kinds = blankKinds()
+        show(dialog().setTitle("New blank disk")
+            .setItems(kinds.map { it.label }.toTypedArray()) { _, which ->
+                val k = kinds[which]
+                withStorageAccess {
+                    try {
+                        val folder = profile.familyName.replace(Regex("[^A-Za-z0-9+ -]"), "").trim()
+                        val ext0 = File(Storage.root, folder)
+                        val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
+                            else File(filesDir, "blank").apply { mkdirs() }
+                        val stem = if (BlankDisks.isCpm(k)) "CPM" else "Blank"
+                        var n = 1
+                        while (File(dir, "$stem$n.${k.ext}").exists()) n++
+                        val f = File(dir, "$stem$n.${k.ext}")
+                        f.writeBytes(k.asset?.let { a -> bundled(a) } ?: k.make("BLANK$n"))
+                        insertDrive1(f)
+                    } catch (e: Exception) {
+                        error(e.message ?: e.toString())
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null))
     }
 
     /** A blank disk in this computer's folder, put in drive B / DF1:. */
@@ -3968,18 +4005,20 @@ class MainActivity : Activity() {
                         val dir = if (Storage.ready() && (ext0.isDirectory || ext0.mkdirs())) ext0
                             else File(filesDir, "blank").apply { mkdirs() }
                         var n = 1
-                        while (File(dir, "Blank$n.${k.ext}").exists()) n++
-                        val f = File(dir, "Blank$n.${k.ext}")
+                        val stem = if (BlankDisks.isCpm(k)) "CPM" else "Blank"
+                        while (File(dir, "$stem$n.${k.ext}").exists()) n++
+                        val f = File(dir, "$stem$n.${k.ext}")
                         f.writeBytes(k.asset?.let { a -> bundled(a) } ?: k.make("BLANK$n"))
                         saveModifiedDisk()
                         emu.diskEject()
                         val bytes = f.readBytes()
-                        val err = emu.load(bytes, k.ext, false)
+                        val err = emu.load(bytes, k.ext, k.asset == BlankDisks.CPM_CPC)
                         if (err != null) throw IllegalStateException(err)
                         saveCurrentFile(bytes, k.ext)
                         prefs.diskSourcePath = f.absolutePath
                         lastWrittenDisk = null
-                        show(dialog().setTitle("${f.name} is in the drive").setMessage(k.hint).setPositiveButton("OK", null))
+                        val hint = if (k.asset == BlankDisks.CPM_BBC) fitZ80(k.hint) else k.hint
+                        show(dialog().setTitle("${f.name} is in the drive").setMessage(hint).setPositiveButton("OK", null))
                     } catch (e: Exception) {
                         error(e.message ?: e.toString())
                     }

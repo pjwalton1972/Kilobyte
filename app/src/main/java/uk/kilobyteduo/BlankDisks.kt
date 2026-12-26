@@ -10,11 +10,19 @@ package uk.kilobyteduo
 object BlankDisks {
     class Kind(val label: String, val ext: String, val hint: String, val asset: String? = null, val make: (String) -> ByteArray)
 
+    const val CPM_BBC = "disks/cpm22-bbcz80.dsd"
+    const val CPM_CPC = "disks/cpm22-cpc.dsk"
+    /** Our CP/M system discs, one for each computer: named CPM1 and so on. */
+    fun isCpm(k: Kind) = k.asset?.startsWith("disks/cpm") == true
+
     fun kindsFor(p: MachineProfile): List<Kind> = when (p) {
         C64Profile, C128Profile, Vic20Profile, Plus4Profile ->
             listOf(Kind("1541 disk (.D64, 170K)", "d64", "SAVE \"NAME\",8 writes to it") { d64(it) })
         SpectrumProfile -> listOf(Kind("+3 disk (.DSK, 180K)", "dsk", "Use it on the +3: SAVE \"NAME\"") { cpcDsk(0x01) })
-        CpcProfile -> listOf(Kind("Data format disk (.DSK, 180K)", "dsk", "SAVE \"NAME\" writes to it") { cpcDsk(0xC1) })
+        CpcProfile -> listOf(
+            Kind("Data format disk (.DSK, 180K)", "dsk", "SAVE \"NAME\" writes to it") { cpcDsk(0xC1) },
+            Kind("CP/M 2.2 system disc (.DSK)", "dsk", "Starts by itself: DIR lists it, and |CPM starts it again", CPM_CPC) { ByteArray(0) },
+        )
         PcwProfile -> listOf(
             Kind("180K disc (.DSK, CF2)", "dsk", "Formatted: drive A, or B on the 8256") { edsk(40, 1, 9, (1..9).toList()) },
             Kind("720K disc (.DSK, CF2DD)", "dsk", "Formatted: drive B on the 8512") {
@@ -52,6 +60,8 @@ object BlankDisks {
             Kind("ADFS S, 40 track (.ADF, 160K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(40, 1) },
             Kind("ADFS M, 80 track (.ADF, 320K)", "adf", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(80, 1) },
             Kind("ADFS L, double sided (.ADL, 640K)", "adl", "Formatted for ADFS: *ADFS, then SAVE \"NAME\"") { adfs(80, 2) },
+            Kind("CP/M 2.2 system disc (.DSD, for the Z80 Second Processor)", "dsd", "Starts by itself: DIR lists it, and *CPM starts it again", CPM_BBC) { ByteArray(0) },
+            Kind("CP/M data disc (.DSD, 400K)", "dsd", "Empty, for files: best in drive B, with the CP/M system disc in A") { ByteArray(409600) { 0xE5.toByte() } },
         )
         C900Profile -> listOf(Kind("1.2M floppy (.IMG)", "img", "Blank: /etc/mkfs /dev/fd1 2392 prepares it") { ByteArray(1224704) })
         M20Profile -> listOf(

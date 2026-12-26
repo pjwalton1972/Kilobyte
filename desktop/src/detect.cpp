@@ -73,6 +73,16 @@ bool isLynxTap(const Bytes& d) {
     while (j < d.size() && j < i + 40 && d[j] != 0x22) { if (d[j] < 0x20 || d[j] > 0x7E) return false; j++; }
     return j + 1 < d.size() && d[j] == 0x22 && (d[j + 1] == 'A' || d[j + 1] == 'B' || d[j + 1] == 'M');
 }
+// A Spectrum .TAP: a header block (19 bytes, flag 0) or, for headerless loaders, any first block whose
+// length fits the file and whose bytes XOR to nothing.
+bool isSpectrumTap(const Bytes& d, bool header) {
+    if (d.size() < 4) return false;
+    size_t n = size_t(d[0]) | size_t(d[1]) << 8;
+    if (n < 2 || n + 2 > d.size() || (header && (n != 19 || d[2] != 0))) return false;
+    uint8_t x = 0;
+    for (size_t i = 0; i < n; i++) x ^= d[2 + i];
+    return x == 0;
+}
 bool isPlus3Disk(const Bytes& d) { if (!isCpcDsk(d)) return false; int r = u8(d, 0x11A); return r >= 1 && r <= 9; }
 bool isTiDisk(const Bytes& d) { return d.size() >= 92160 && d.size() % 256 == 0 && starts(d, "DSK", 0x0D); }
 bool isC900Disc(size_t n) { return n == 21307392 || (n >= 1180000 && n <= 1224704); }
@@ -212,13 +222,13 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "dsk" || ext == "tap") return "atom";
 #endif
     if (ext == "dsk") {
-        if (is("sorcerer") || d.size() == 332640) return "sorcerer";    // 77 tracks of 16 sectors of 270 bytes
+        if (is("sorcerer") || (d.size() == 332640 && !isCpcDsk(d))) return "sorcerer";    // 77 tracks of 16 sectors of 270 bytes
         if (is("newbrain")) return h();
         if (is("pcw") || isPcwBootDisk(d)) return "pcw";                // a PCW start-up disc, as on Android
         if (is("msx") || is("atom") || is("apricot") || is("ti99") || is("dragon") || is("coco") || is("trs80") || is("oric") || is("newbrain")) return h();
         // an Altair disc: 77 tracks of 32 sectors of 137 bytes, or the minidisk's 35 of 16 (give or take 4K)
         auto near = [&](size_t n) { return d.size() + 4096 >= n && d.size() <= n + 4096; };
-        if (is("altair") || near(337568) || near(76720)) return "altair";
+        if (is("altair") || (!isCpcDsk(d) && (near(337568) || near(76720)))) return "altair";
         if (isOricDisk(d)) return "oric";
         if (isTiDisk(d)) return "ti99";
         if (starts(d, "ACT Apricot disk image")) return "apricot";
@@ -257,13 +267,19 @@ const char* detectFamily(const std::string& ext, const std::vector<uint8_t>& d, 
     if (ext == "nsi") return is("altair") ? "altair" : "sol20";      // North Star discs
     if (ext == "svh" || (ext == "raw" && Helios::isRaw(d.data(), d.size()))) return "sol20";     // Helios discs
     if ((ext == "bas" || ext == "dat") && (is("newbrain") || isNewBrainTape(d))) return "newbrain";
-    if (ext == "tap" && (is("lynx") || isLynxTap(d))) return "lynx";
-    if (ext == "tap" && (is("altair") || S100::isMitsTape(d.data(), d.size()))) return "altair";
     if (ext == "tap") {
-        if (is("atom")) return "atom";
+        // A tape that says what it is first, then the computer that's selected.
         bool c64raw = starts(d, "C64-TAPE-RAW");
-        if (!d.empty() && d[0] == 0x16 && !c64raw) return "oric";
-        if (!c64raw) return "spectrum";
+        if (!c64raw) {
+            if (isSpectrumTap(d, true)) return "spectrum";
+            if (is("lynx") || is("altair") || is("atom")) return h();
+            if (is("spectrum") && isSpectrumTap(d, false)) return "spectrum";
+            if (d.size() > 1 && d[0] == 0x16 && d[1] == 0x16) return "oric";
+            if (isLynxTap(d)) return "lynx";
+            if (S100::isMitsTape(d.data(), d.size())) return "altair";
+            if (is("spectrum") || is("oric")) return h();
+            return !d.empty() && d[0] == 0x16 && !isSpectrumTap(d, false) ? "oric" : "spectrum";
+        }
         if (is("pet")) return "pet";
         if (u8(d, 13) == 1) return "vic20";
         if (u8(d, 13) == 3) return "pet";

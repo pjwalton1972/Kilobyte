@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // bbctest: script runner for the BBC Micro.  args: commands
-//   file F | insert F | hd F | hdflush | screen | run N | type TEXT | key K N | shot F | joy B N | peek A | status
+//   file F | insert F | discout F | insert1 F | discout1 F | hd F | hdflush | screen | run N | type TEXT | key K N | shot F | joy B N | peek A | status
 #include "../app/src/main/cpp/machines/bbc/bbc.h"
 #include "../app/src/main/cpp/core/econetfs.h"
 #include "../app/src/main/cpp/core/econetaun.h"
@@ -109,6 +109,7 @@ int main(int argc, char** argv) {
         else if (cmd == "eeprom") { for (int k = 0; k < 128; k++) printf("0x%02X,%s", m.eepromForTest()[k], (k & 15) == 15 ? "\n" : " "); }
         else if (cmd == "brk") { m.setKey(0x80, true); m.setKey(0x80, false); }
         else if (cmd == "key") { int kk = strtol(argv[++i], 0, 0); m.setKey(kk, true); runN(atoi(argv[++i])); m.setKey(kk, false); }
+        else if (cmd == "ctrl") { int kk = strtol(argv[++i], 0, 0); m.setKey(0x01, true); runN(3); m.setKey(kk, true); runN(4); m.setKey(kk, false); runN(3); m.setKey(0x01, false); runN(4); }   // CTRL and a key
         else if (cmd == "joy") { int b = atoi(argv[++i]); m.setJoystick(b); runN(atoi(argv[++i])); m.setJoystick(0); }
         else if (cmd == "type") { std::string t = argv[++i]; for (auto& ch : t) if (ch == '|') ch = 13; m.typeForTest(t); runN(t.size() * 5 + 10); }
         else if (cmd == "poke") { int a = strtol(argv[++i], 0, 0); m.poke(uint16_t(a), uint8_t(strtol(argv[++i], 0, 0))); }
@@ -119,6 +120,9 @@ int main(int argc, char** argv) {
             fclose(f);
         }
         else if (cmd == "hash") { if (hashing) printf("hash %016llx cycles %llu\n", (unsigned long long)hash, (unsigned long long)m.cyclesForTest()); hashing = true; }
+        else if (cmd == "insert1") { auto f = rd(argv[++i]); std::string err, x(argv[i]); if (!m.driveLoad(1, f.data(), f.size(), x.substr(x.rfind('.') + 1), err)) printf("drive 1: %s\n", err.c_str()); }
+        else if (cmd == "discout1") { auto d = m.driveImage(1); printf("drive 1 %zu modified %d\n", d.size(), m.driveModified(1)); if (FILE* f = fopen(argv[++i], "wb")) { fwrite(d.data(), 1, d.size(), f); fclose(f); } }
+        else if (cmd == "discout") { auto d = m.diskImage(); printf("disc %zu\n", d.size()); if (FILE* f = fopen(argv[++i], "wb")) { fwrite(d.data(), 1, d.size(), f); fclose(f); } }
         else if (cmd == "printout") { printf("%s\n", m.printer.text().c_str()); }
         else if (cmd == "status") {
             const uint8_t* c = m.crtcForTest();

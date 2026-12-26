@@ -18,15 +18,14 @@ AcornSystem::AcornSystem(const uint8_t* roms, size_t len) : cpu(this) {
     const uint8_t* p = r.data();
     memcpy(dos3, p, 0x1000); memcpy(dos5, p + 0x1000, 0x1000); memcpy(chars, p + 0x2000, 0x800);
     memcpy(basic, p + 0x2800, 0x1000); memcpy(fp, p + 0x3800, 0x1000); memcpy(font, p + 0x4800, FONT);
-    fdc.image = &disc[0];
+    fdc.images[0] = &disc[0];
+    fdc.images[1] = &disc[1];
     fdc.sector = [this](int d, int t, int side, int s) {
         if (!ok(d) || disc[d].empty() || side || t >= 80 || s >= 10) return -1;
-        fdc.image = &disc[d];
-        busyDrive = d;
         return t * TRACK + s * SECTOR;
     };
     fdc.ready = [this](int d) { return ok(d) && !disc[d].empty(); };
-    fdc.written = [this] { modified[busyDrive] = true; };
+    fdc.written = [this](int d) { modified[d & 1] = true; };
     powerOn();
 }
 

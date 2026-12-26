@@ -145,6 +145,9 @@ if(KILOBYTE_DEV_ROMS)
     file(GLOB f ${ROOT}/app/src/personal/assets/disks/*)
     list(APPEND DISK_FILES ${f})
 endif()
+if(KILOBYTE_IOS)
+    list(FILTER DISK_FILES EXCLUDE REGEX "/cpm22-")      # not in the App Store edition yet
+endif()
 file(GLOB LICENCE_FILES ${ROOT}/app/src/main/assets/licenses/*)
 if(KILOBYTE_IOS)
     list(FILTER LICENCE_FILES EXCLUDE REGEX "/(emutos\\.txt|minerva-[^/]*|open-roms-[^/]*|seabios[^/]*)$")
@@ -157,7 +160,7 @@ if(RETROBEEB)
     # without the other computers' free ROMs' notices or template disks
     list(FILTER ROM_FILES INCLUDE REGEX "/(bbc[^/]*|amcom-[^/]*|electron-[^/]*|atom-[^/]*|acornsys-[^/]*)$")
     list(FILTER LICENCE_FILES EXCLUDE REGEX "/(emutos\\.txt|minerva-[^/]*|open-roms-[^/]*|seabios[^/]*|opencoherent\\.txt)$")
-    set(DISK_FILES)
+    list(FILTER DISK_FILES INCLUDE REGEX "/cpm22-bbc")
     # the discs that come with RetroBeeb, put in its games folder on first run
     file(GLOB INCLUDED_DISCS ${ROOT}/app/src/retrobeeb/assets/discs/*)
 endif()

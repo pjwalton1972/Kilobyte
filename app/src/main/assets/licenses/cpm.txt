@@ -1,0 +1,17 @@
+CP/M 2.2 is (C) 1979 Digital Research. The CP/M system discs in this app are
+Digital Research's own CP/M and tools, under the permission its owner gave on
+7 July 2022:
+
+  "Let this paragraph represent a right to use, distribute, modify, enhance,
+  and otherwise make available in a nonexclusive manner CP/M and its
+  derivatives. This right comes from the company, DRDOS, Inc.'s purchase of
+  Digital Research, the company and all assets, dating back to the
+  mid-1990's. DRDOS, Inc. and I, Bryan Sparks, President of DRDOS, Inc. as
+  its representative, is the owner of CP/M and the successor in interest of
+  Digital Research assets."
+
+It comes with no warranty of any kind. (http://www.cpm.z80.de/license.html)
+
+The BIOS and boot sectors on them are (C) 2026 Pete Walton, under the GNU General Public License,
+version 3 or later.
+Source: tools/cpm at https://github.com/pjwalton1972/Kilobyte

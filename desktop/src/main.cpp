@@ -285,11 +285,12 @@ private:
     ZipChoice zipChoice;
     bool showZipChoice = false;
     void newDiskInDrive(int d);
+    void newDiskInDrive(int d, const media::BlankKind& k);
     std::string driveName(int d);
     void ejectDrive(int d);
     void newBlankTape();
     void printoutAction(int what);       // 0 print, 1 save a PDF, 2 save text
-    void insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject = true);
+    void insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject = true, const char* stem = "Blank");
     void showDiskContents();
     void swapMedia(size_t i);
 
@@ -849,10 +850,13 @@ void App::newBlankTape() {
 
 // A new disk (or cartridge) file, BlankN.ext in this computer's Documents
 // folder, put in the drive and written back as it's used.
-void App::insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject) {
+static const char* const CPM_BBC = "disks/cpm22-bbcz80.dsd";
+static const char* const CPM_CPC = "disks/cpm22-cpc.dsk";
+static bool isCpm(const media::BlankKind& k) { return k.asset.compare(0, 9, "disks/cpm") == 0; }    // our CP/M system discs
+void App::insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject, const char* stem) {
     std::string dir = documentsDir(prof->familyName), path;
     int n = 1;
-    for (;; n++) { path = dir + "Blank" + std::to_string(n) + "." + ext; if (!SDL_GetPathInfo(path.c_str(), nullptr)) break; }
+    for (;; n++) { path = dir + stem + std::to_string(n) + "." + ext; if (!SDL_GetPathInfo(path.c_str(), nullptr)) break; }
     Bytes bytes = make(n);
     if (bytes.empty() || !writeFileAtomic(path, bytes)) { toast("Couldn't make " + baseName(path)); return; }
     writeBackDisk(true);
@@ -1018,7 +1022,19 @@ void App::putInDrive(int d, const std::string& name, const Bytes& data, const st
 
 std::string App::driveName(int d) {
     if (std::string(prof->family) == "amiga") return "DF" + std::to_string(d) + ":";
+    if (std::string(prof->family) == "bbc") return "drive " + std::to_string(d);       // (its other side is drive 3)
     return std::string("drive ") + char('A' + d);
+}
+
+// One of this computer's blank disks in a further drive.
+void App::newDiskInDrive(int d, const media::BlankKind& k) {
+    std::string dir = documentsDir(prof->familyName), path, stem = isCpm(k) ? "CPM" : "Blank";
+    int n = 1;
+    do path = dir + stem + std::to_string(n++) + "." + k.ext; while (SDL_GetPathInfo(path.c_str(), nullptr));
+    Bytes b;
+    if (k.asset.empty()) b = media::makeBlank(k.id, "BLANK" + std::to_string(n - 1)); else readFile(bundleDir + k.asset, b);
+    if (b.empty() || !writeFileAtomic(path, b)) { toast("Couldn't make " + baseName(path)); return; }
+    insertInDrive(d, path);
 }
 
 void App::newDiskInDrive(int d) {
@@ -2133,12 +2149,22 @@ std::vector<MenuNode> App::buildMenus() {
         for (const media::BlankKind& k : media::blankKinds(fam)) {
             if (!k.asset.empty()) { Bytes b; if (!readFile(bundleDir + k.asset, b)) continue; }
             nd.push_back(N::item(k.label, [this, k] {
+                if (k.asset == CPM_CPC && model != 6128) switchTo(prof, 6128);        // (the 464 has no disc drive)
                 insertNewDisk(k.ext, [this, k](int n) {
                     if (k.asset.empty()) return media::makeBlank(k.id, "BLANK" + std::to_string(n));
                     Bytes b;
                     readFile(bundleDir + k.asset, b);
                     return b;
-                }, k.hint);
+                }, k.hint, true, isCpm(k) ? "CPM" : "Blank");
+                if (k.asset == CPM_CPC && m && !diskPath.empty()) {       // (as opening it does: a reset, and |CPM)
+                    std::string err;
+                    m->load(lastDisk.data(), lastDisk.size(), "dsk", true, err);
+                }
+                if (k.asset != CPM_BBC || !m || diskPath.empty()) return;
+                // CP/M's computer is the Z80: fitting it resets the BBC, which starts the disc
+                if (m->getOption(OPT_FDC_8271) > 0) toast("CP/M needs the 1770 disc interface: turn the 8271 off, then choose the Z80 Second Processor");
+                else if (m->getOption(OPT_SECOND_PROCESSOR) < 0) toast("CP/M needs a BBC B, B+ or Master with the Z80 Second Processor");
+                else { settings.seti("bbcCopro", 3); m->setOption(OPT_SECOND_PROCESSOR, 3); }
             }));
         }
         if (fam == "max80")
@@ -2171,6 +2197,14 @@ std::vector<MenuNode> App::buildMenus() {
                 }, &driveDialog[d], win, nullptr, 0, dir.empty() ? nullptr : dir.c_str(), false);
             }));
             if (fam == "max80" || fam == "amiga") dm.push_back(N::item("New Blank Disk", [this, d] { newDiskInDrive(d); }));
+            else {
+                std::vector<N> nk;
+                for (const media::BlankKind& k : media::blankKinds(fam)) {
+                    if (!k.asset.empty()) { Bytes b; if (!readFile(bundleDir + k.asset, b)) continue; }
+                    nk.push_back(N::item(k.label, [this, d, k] { newDiskInDrive(d, k); }));
+                }
+                if (!nk.empty()) dm.push_back(N::sub("New Blank Disk", nk));
+            }
             bool zipSep = false;
             for (size_t i = 0; i < mediaSet.size(); i++) {
                 std::string x = extOf(mediaSet[i].first);
@@ -4405,6 +4439,7 @@ static void pushKey(char c, bool down) {
     else if (c >= '1' && c <= '9') { e.key.key = SDL_Keycode(c); e.key.scancode = SDL_Scancode(SDL_SCANCODE_1 + (c - '1')); }
     else if (c == '0') { e.key.key = SDLK_0; e.key.scancode = SDL_SCANCODE_0; }
     else if (c == '.') { e.key.key = SDLK_PERIOD; e.key.scancode = SDL_SCANCODE_PERIOD; }
+    else if (c == '\'') { e.key.key = SDLK_APOSTROPHE; e.key.scancode = SDL_SCANCODE_APOSTROPHE; }      // (the BBC's : by place)
     else if (c == '!') { e.key.key = SDLK_F1; e.key.scancode = SDL_SCANCODE_F1; }        // tests: F1
     else if (c == '^') { e.key.key = SDLK_F9; e.key.scancode = SDL_SCANCODE_F9; }        // tests: F9
     else if (c == '~') { e.key.key = SDLK_ESCAPE; e.key.scancode = SDL_SCANCODE_ESCAPE; } // tests: Escape
@@ -4569,14 +4604,13 @@ void App::run() {
                 std::string item;
                 while (std::getline(items, item, '+')) {
                     std::vector<MenuNode> nodes = buildMenus();
-                    std::stringstream ps(item);
-                    std::string part;
                     const MenuNode* found = nullptr;
                     const std::vector<MenuNode>* level = &nodes;
-                    while (std::getline(ps, part, '/')) {
+                    for (std::string left = item; !left.empty();) {       // (a name can have a / of its own)
                         found = nullptr;
-                        for (auto& n : *level) if (n.label == part) found = &n;
+                        for (auto& n : *level) if (!n.label.empty() && (left == n.label || left.compare(0, n.label.size() + 1, n.label + "/") == 0)) found = &n;
                         if (!found) break;
+                        left.erase(0, found->label.size() + 1);
                         level = &found->children;
                     }
                     if (found && found->action) found->action(); else SDL_Log("test: no menu item %s", item.c_str());

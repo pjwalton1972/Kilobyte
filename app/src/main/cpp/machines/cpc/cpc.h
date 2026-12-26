@@ -42,6 +42,14 @@ public:
     int getOption(int id) const override;
     std::vector<uint8_t> diskImage() override;
     void diskEject() override { fdc.eject(0); }
+    // Drive B, on the computers with drives
+    int floppyDrives() const override { return model == MODEL_6128 ? 2 : 1; }
+    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override;
+    std::vector<uint8_t> driveImage(int d) override { Disk* k = d == 0 || d == 1 ? fdc.drive(d) : nullptr; return k ? k->save() : std::vector<uint8_t>(); }
+    bool driveLoaded(int d) const override { return (d == 0 || d == 1) && const_cast<Fdc765&>(fdc).drive(d); }
+    bool driveModified(int d) const override { Disk* k = d == 0 || d == 1 ? const_cast<Fdc765&>(fdc).drive(d) : nullptr; return k && k->modified; }
+    void driveEject(int d) override { if (d == 0 || d == 1) fdc.eject(d); }
+    void typeForTest(const std::string& text) { typeText(text, frameCount); }
 
     uint8_t read(uint16_t a) override;
     void write(uint16_t a, uint8_t v) override;

@@ -111,6 +111,7 @@ python3 makecpc.py                                  # hello.dsk and red.cdt test
 C=../app/src/main/cpp
 g++ -O2 -o cpctest cpctest.cpp $C/machines/cpc/cpc.cpp $C/core/z80.cpp $C/core/tape.cpp $C/core/ay8912.cpp $C/core/fdc765.cpp
 ./cpctest ../app/src/main/assets/roms 6128 hello.dsk 400 out.ppm
+python3 ../tools/cpm/mkdisc.py cpc cpm.dsk && ./cpctest ../app/src/main/assets/roms 6128 cpm.dsk 700 a.ppm b blank.dsk type "PIP B:=A:*.*[V]~" run 9000 shot out.ppm   # our CP/M disc
 g++ -O2 -o klaus klaus.cpp $C/core/m6502.cpp && ./klaus 6502_functional_test.bin   # Klaus Dormann's test binary
 python3 c64basic.py hello.prg '10 POKE 53280,2:PRINT "HELLO"'                      # tiny BASIC tokenizer
 python3 maked64.py hello.prg && python3 maketap64.py hello.prg hello.tap HELLO     # test.d64 / hello.tap
@@ -160,6 +161,7 @@ python3 mkiso.py floppy144.img test.iso && ./pc486test 500 "" "" test.iso   # El
 pc486/mkpm.sh pc486/bmide.c bmide.img && truncate -s 12G big.img && BOARD=p5 ./pc486test 600 big.img bmide.img test.iso   # bare-machine tests (also sb16.c, pcicard.c)
 g++ -O2 -std=c++17 -o bbctest bbctest.cpp $C/machines/bbc/bbc.cpp $C/core/m6502.cpp $C/core/via6522.cpp $C/core/uef.cpp $C/machines/pc486/ide.cpp $C/core/econet.cpp $C/core/econetfs.cpp $C/core/econetaun.cpp -lz
 python3 mkbbchd.py w.dat 20 && ./bbctest model 128 hd w.dat run 150 type "*ADFS|" run 50 type "*CAT|" run 60 screen   # Winchester + ADFS
+python3 ../tools/cpm/mkdisc.py bbcz80 cpm.dsd && ./bbctest tube 3 insert cpm.dsd run 400 type "ASM DUMP|" run 1500 type "DIR|" run 200 png cpm.png   # our CP/M disc for the Z80 (needs z80asm)
 # https://github.com/dp111/6502Timing: 6502timing and 6502timing1M on model 1, 65C12timing and 65C12timing1M on 128 ("Number of failures : 0x00")
 ./bbctest model 128 run 200 insert 65C12timing1M.ssd type '*FX5,1|*FX6,0|' run 20 type 'VDU2|*RUN 6502tim|' run 9000 printout
 g++ -O2 -std=c++17 -o aunserve aunserve.cpp $C/core/econet.cpp $C/core/econetfs.cpp $C/core/econetaun.cpp -lpthread

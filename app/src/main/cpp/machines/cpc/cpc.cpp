@@ -514,6 +514,10 @@ void Cpc::typeText(const std::string& text, uint32_t f) {
             case '.': key = 31; break;
             case ',': key = 39; break;
             case ':': key = 29; break;
+            case '*': key = 29; shift = true; break;
+            case '=': key = 25; shift = true; break;
+            case '[': key = 17; break;
+            case ']': key = 19; break;
             case '-': key = 25; break;
             case ' ': key = KEY_SPACE; break;
             case '\n': key = KEY_RETURN; break;
@@ -600,6 +604,9 @@ bool Cpc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
             std::string prog = pickDiskProgram();
             Disk::Track* t0 = fdc.drive(0)->track(0, 0);
             bool system = t0 && !t0->sectors.empty() && (t0->sectors[0].r & 0xC0) == 0x40;
+            // Nothing here for BASIC, on a disc with CP/M's boot sector: CP/M's
+            const std::string kind = prog.size() > 4 ? prog.substr(prog.size() - 4) : "";
+            if (system && prog.find('.') != std::string::npos && kind != ".BAS" && kind != ".BIN") prog.clear();
             std::string cmd = !prog.empty() ? "RUN\"" + prog + "\n" : (system ? "|CPM\n" : "CAT\n");
             typeText(cmd, frameCount + 120);
         }
@@ -608,6 +615,16 @@ bool Cpc::load(const uint8_t* data, size_t len, const std::string& ext, bool aut
     if (ext == "sna") return loadSNA(data, len, err);
     err = "Unsupported file type: ." + ext;
     return false;
+}
+
+bool Cpc::driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) {
+    if (d == 0) return load(data, len, ext, false, err);
+    if (d != 1) { err = "The CPC has two drives"; return false; }
+    if (ext != "dsk") { err = "Not a CPC disc: ." + ext; return false; }
+    auto k = std::make_unique<Disk>();
+    if (!k->load(data, len, err)) return false;
+    fdc.insert(1, std::move(k));
+    return true;
 }
 
 bool Cpc::loadSNA(const uint8_t* h, size_t len, std::string& err) {
@@ -667,6 +684,7 @@ std::vector<uint8_t> Cpc::saveState() {
     w.u8(fdc.cylinder(0));
     int banks = model == MODEL_6128 ? 8 : 4;
     for (int b = 0; b < banks; b++) w.bytes(ram[b], 0x4000);
+    w.u8(fdc.cylinder(1));                    // (newer states)
     return w.v;
 }
 
@@ -677,7 +695,7 @@ bool Cpc::loadState(const uint8_t* data, size_t len) {
     Model m = r.u8() ? MODEL_6128 : MODEL_464;
     const size_t header = 6 + 37 + 1 + 17 + 9 + 1 + 18 + 6 + 2 + 4 + 4 + 2 + 2 + 3 + 17 + 4 + 1 + 1;
     size_t banks = m == MODEL_6128 ? 8 : 4;
-    if (len != header + banks * 0x4000) return false;
+    if (len != header + banks * 0x4000 && len != header + banks * 0x4000 + 1) return false;       // (newer states have drive B's head too)
     setModel(m);
     r.cpu(cpu);
     gaPen = r.u8(); r.bytes(gaInk, 17);
@@ -698,5 +716,6 @@ bool Cpc::loadState(const uint8_t* data, size_t len) {
     motor = r.u8();
     fdc.setCylinder(0, r.u8());
     for (size_t b = 0; b < banks; b++) r.bytes(ram[b], 0x4000);
+    fdc.setCylinder(1, r.i < r.n ? r.u8() : 0);
     return r.ok;
 }

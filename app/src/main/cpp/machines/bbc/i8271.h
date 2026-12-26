@@ -20,8 +20,8 @@ public:
     // -1 when the disc in the drive hasn't got it. drive is 0 or 1.
     std::function<int(int drive, int t, int h, int s)> sector;
     std::function<bool(int drive)> ready;             // a disc in that drive
-    std::vector<uint8_t>* image = nullptr;            // drive 0's disc (the only one written)
-    std::function<void()> written;                    // the disc has been written to
+    std::vector<uint8_t>* images[2] = {nullptr, nullptr};     // the drives' discs
+    std::function<void(int drive)> written;           // that disc has been written to
     // A real disc (through a Greaseweazle): wait says the track isn't here yet (ask again
     // shortly); writable says whether the track can be written; wroteTrack follows each write.
     std::function<bool(int drive, int t, int h)> wait, writable;
@@ -185,6 +185,7 @@ private:
 
     bool fetch() {                                    // sector sec into buf, false if it isn't there
         int off = sector ? sector(drive(), physical(track), side(), sec) : -1;
+        const std::vector<uint8_t>* image = images[drive()];
         if (off < 0 || !image) return false;
         for (int i = 0; i < size && i < (int)sizeof buf; i++) buf[i] = off + i < (int)image->size() ? (*image)[off + i] : 0;
         return true;
@@ -227,9 +228,10 @@ private:
                 buf[pos++] = data; dataIn = false;
                 if (pos < size) { status |= 0x0C; timer = 128; break; }
                 int off = sector(drive(), physical(track), side(), sec);
+                std::vector<uint8_t>* image = images[drive()];
                 if ((int)image->size() < off + size) image->resize(off + size, 0);
                 memcpy(image->data() + off, buf, size);
-                if (written) written();
+                if (written) written(drive());
                 if (wroteTrack) wroteTrack(drive(), physical(track), side());
                 pos = 0; sec++;
                 if (--count) { timer = 600; break; }
@@ -251,6 +253,7 @@ private:
                     if (r == 1) { finish(0x12); break; }                 // write protected
                     if (r == 0) { settling = true; phase = FINISH; timer = 2000; break; }
                 }
+                std::vector<uint8_t>* image = images[drive()];
                 for (int i = 0; i < count; i++) {
                     int off = sector(drive(), physical(track), side(), ids[i * 4 + 2]);
                     if (off < 0) continue;
@@ -258,7 +261,7 @@ private:
                     if ((int)image->size() < off + n) image->resize(off + n, 0);
                     memset(image->data() + off, 0xE5, n);
                 }
-                if (written) written();
+                if (written) written(drive());
                 if (wroteTrack) wroteTrack(drive(), physical(track), side());
                 phase = FINISH; timer = 2000;
                 break;

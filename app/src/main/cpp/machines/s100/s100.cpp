@@ -448,18 +448,25 @@ int S100::loadMitsRecords(const uint8_t* d, size_t len, bool commit) {
     return -1;
 }
 
+// Checksum records (3C, count, address, data, sum) that follow one another, nothing but nulls between, to the
+// 78 that starts the program. One record alone proves nothing: a 3C with the right sum after it turns up by
+// chance in any long file.
 bool S100::isMitsTape(const uint8_t* d, size_t len) {
-    int records = 0;
-    for (size_t p = 0; p < len; ) {
-        if (d[p] == 0x3C && p + 4 < len) {
-            int n = d[p + 1] ? d[p + 1] : 256;
-            if (p + 4 + size_t(n) < len) {
-                uint8_t sum = uint8_t(d[p + 2] + d[p + 3]);
-                for (int k = 0; k < n; k++) sum = uint8_t(sum + d[p + 4 + k]);
-                if (sum == d[p + 4 + n]) { p += 5 + size_t(n); records++; continue; }
-            }
-        } else if (d[p] == 0x78 && records > 0 && p + 2 < len) return true;
-        p++;
+    auto record = [&](size_t p) -> size_t {             // its length, or 0
+        if (p + 4 >= len || d[p] != 0x3C) return 0;
+        size_t n = d[p + 1] ? d[p + 1] : 256;
+        if (p + 4 + n >= len) return 0;
+        uint8_t sum = uint8_t(d[p + 2] + d[p + 3]);
+        for (size_t k = 0; k < n; k++) sum = uint8_t(sum + d[p + 4 + k]);
+        return sum == d[p + 4 + n] ? 5 + n : 0;
+    };
+    for (size_t at = 0; at < len; at++) {
+        int records = 0;
+        for (size_t p = at, n; (n = record(p)); records++) {
+            p += n;
+            while (p < len && !d[p]) p++;
+            if (records >= 2 && p + 2 < len && d[p] == 0x78) return true;
+        }
     }
     return false;
 }

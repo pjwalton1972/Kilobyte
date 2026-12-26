@@ -581,6 +581,12 @@ KilobyteDuo/Sources folder.
   Source: https://github.com/MichalPleban/commodore-900-coherent/tree/3c8fdc76d85f5723d09f900a1998f5649d27907a
   Licence: opencoherent.txt below.
 
+- CP/M 2.2 (the CP/M system discs, cpm22-*): (C) 1979 Digital
+  Research, free to use, distribute and modify by permission of its owner,
+  DRDOS, Inc. Our BIOS and
+  boot sectors on them: GNU GPL v3 or later, (C) 2026 Pete Walton.
+  Source: tools/cpm in this app's own repository. Licence: cpm.txt below.
+
 If any of these addresses stops working, ask the developer (see the app's
 download page) for a copy of the source: it will be supplied, free, for at
 least three years after the last release that included the program.

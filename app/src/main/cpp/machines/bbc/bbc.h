@@ -59,6 +59,13 @@ public:
     std::string tapeImageExt() const override { return "uef"; }
     std::vector<uint8_t> diskImage() override { return discModified && !live ? disc : std::vector<uint8_t>(); }
     void diskEject() override { liveDiscDisconnect(); disc.clear(); discModified = false; }
+    // Drive 1 (the DFS's drives 1 and 3). A real disc through a Greaseweazle is always in drive 0.
+    int floppyDrives() const override { return 2; }
+    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override;
+    std::vector<uint8_t> driveImage(int d) override { return d == 1 ? (drives[1].modified ? drives[1].data : std::vector<uint8_t>()) : d ? std::vector<uint8_t>() : diskImage(); }
+    bool driveLoaded(int d) const override { return d >= 0 && d < 2 && !drives[d].data.empty(); }
+    bool driveModified(int d) const override { return d >= 0 && d < 2 && drives[d].modified && !(d == 0 && live); }
+    void driveEject(int d) override { if (d == 1) drives[1] = Drive(); else if (d == 0) diskEject(); }
     // a real disc through a Greaseweazle in drive 0
     bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err) override;
     void liveDiscDisconnect() override;
@@ -235,7 +242,6 @@ private:
     bool torchModel = false;
     uint8_t mosAbc[0x4000];
     void applyCopro();
-    bool discFromImd = false;
     std::unique_ptr<LiveDisc> live;
     static bool imdToRaw(const uint8_t* d, size_t n, std::vector<uint8_t>& out, std::string& kind);
     uint8_t bpRam[0x3000];
@@ -359,11 +365,20 @@ private:
     void adcTick();
 
     // Acorn 1770 disc interface
-    std::vector<uint8_t> disc;
-    bool discDouble = false, discModified = false;
-    bool discAdfs = false;            // an ADFS disc (.adf, .adl): double density, 16 sectors a track
+    struct Drive {
+        std::vector<uint8_t> data;
+        bool dbl = false, modified = false;
+        bool adfs = false;            // an ADFS disc (.adf, .adl): double density, 16 sectors a track
+        bool fromImd = false;
+        uint8_t head = 0;             // the track its head is over
+    } drives[2];
+    std::vector<uint8_t>& disc = drives[0].data;      // drive 0's, by their old names
+    bool &discDouble = drives[0].dbl, &discModified = drives[0].modified, &discAdfs = drives[0].adfs, &discFromImd = drives[0].fromImd;
+    uint8_t& headTrack = drives[0].head;
+    // The drive the 1770 has selected; -1 with neither (or both).
+    int fdcDrive() const { return (fdcCtrl & 3) == 1 ? 0 : (fdcCtrl & 3) == 2 ? 1 : -1; }
+    bool rawDisc(Drive& d, const uint8_t* data, size_t len, const std::string& ext, std::string& err);
     uint8_t fdcCtrl = 0, fdcStatus = 0, fdcTrack = 0, fdcSector = 0, fdcData = 0, fdcCmd = 0;
-    uint8_t headTrack = 0;
     int stepDir = 1;
     int fdcPhase = 0;                   // 0 idle, 1 seeking, 2 reading, 3 writing, 4 read address
     int32_t fdcTimer = 0;
@@ -383,7 +398,7 @@ private:
     void fdcCommand(uint8_t v);
     void fdcTick();
     void fdcDone(uint8_t status);
-    int sectorOffset(int track, int side, int sector) const;
+    int sectorOffset(int drive, int track, int side, int sector) const;
     uint8_t type1Status() const;
 
     // autostart: keys typed through the keyboard matrix

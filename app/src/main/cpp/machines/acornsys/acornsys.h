@@ -108,7 +108,6 @@ private:
 
     std::vector<uint8_t> disc[2];
     bool modified[2] = {false, false};
-    int busyDrive = 0;
 
     std::string typeQueue;
     int typeStage = 0, typeWait = 0;

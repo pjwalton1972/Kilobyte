@@ -326,19 +326,28 @@ object AltairProfile : MachineProfile() {
      * loader's own code: passed over.)
      */
     fun isMitsTape(d: ByteArray): Boolean {
-        var p = 0
-        var records = 0
-        while (p < d.size) {
-            val b = d[p].toInt() and 0xFF
-            if (b == 0x3C && p + 4 < d.size) {
-                val n = (d[p + 1].toInt() and 0xFF).let { if (it == 0) 256 else it }
-                if (p + 4 + n < d.size) {
-                    var sum = (d[p + 2].toInt() and 0xFF) + (d[p + 3].toInt() and 0xFF)
-                    for (k in 0 until n) sum += d[p + 4 + k].toInt() and 0xFF
-                    if ((sum and 0xFF) == (d[p + 4 + n].toInt() and 0xFF)) { p += 5 + n; records++; continue }
-                }
-            } else if (b == 0x78 && records > 0 && p + 2 < d.size) return true
-            p++
+        // Records that follow one another, nothing but nulls between, to the 78 that starts the program. (One alone
+        // proves nothing: a 3C with the right sum after it turns up by chance in any long file.)
+        fun at(p: Int) = d[p].toInt() and 0xFF
+        fun record(p: Int): Int {
+            if (p + 4 >= d.size || at(p) != 0x3C) return 0
+            val n = at(p + 1).let { if (it == 0) 256 else it }
+            if (p + 4 + n >= d.size) return 0
+            var sum = at(p + 2) + at(p + 3)
+            for (k in 0 until n) sum += at(p + 4 + k)
+            return if ((sum and 0xFF) == at(p + 4 + n)) 5 + n else 0
+        }
+        for (start in d.indices) {
+            var records = 0
+            var p = start
+            while (true) {
+                val n = record(p)
+                if (n == 0) break
+                p += n
+                while (p < d.size && d[p] == 0.toByte()) p++
+                if (records >= 2 && p + 2 < d.size && at(p) == 0x78) return true
+                records++
+            }
         }
         return false
     }
@@ -2926,6 +2935,17 @@ object Machines {
     fun forFile(ext: String, data: ByteArray, hint: MachineProfile? = null): MachineProfile? =
         forFileAny(ext, data, hint)?.takeIf(::isAvailable)
 
+    /** A Spectrum .TAP: a header block (19 bytes, flag 0) or, for headerless loaders, any first block whose
+     *  length fits the file and whose bytes XOR to nothing. */
+    private fun isSpectrumTap(d: ByteArray, header: Boolean): Boolean {
+        if (d.size < 4) return false
+        val n = (d[0].toInt() and 0xFF) or ((d[1].toInt() and 0xFF) shl 8)
+        if (n < 2 || n + 2 > d.size || (header && (n != 19 || d[2] != 0.toByte()))) return false
+        var x = 0
+        for (i in 0 until n) x = x xor d[2 + i].toInt()
+        return (x and 0xFF) == 0
+    }
+
     private fun forFileAny(ext: String, data: ByteArray, hint: MachineProfile?): MachineProfile? {
         val cbm = if (hint === Vic20Profile || hint === Plus4Profile || hint === C128Profile || hint === PetProfile) hint else C64Profile
         // Of RetroBeeb's computers, only the Atom has .DSK and .TAP; ADFS discs are the BBC's or the Electron's.
@@ -2939,9 +2959,9 @@ object Machines {
             "rpk" -> Ti99Profile
             "vdk" -> DragonProfile
             "jv1", "jv3" -> Trs80Profile
-            "dsk" -> if (hint === SorcererProfile || SorcererProfile.isDisc(data.size)) SorcererProfile
+            "dsk" -> if (hint === SorcererProfile || (SorcererProfile.isDisc(data.size) && !isCpcDsk(data))) SorcererProfile
                 else if (hint === NewBrainProfile) NewBrainProfile
-                else if (hint === AltairProfile || AltairProfile.isAltairDisk(data.size)) AltairProfile
+                else if (hint === AltairProfile || (AltairProfile.isAltairDisk(data.size) && !isCpcDsk(data))) AltairProfile
                 else if (hint === PcwProfile || isPcwBootDisk(data)) PcwProfile
                 else if (hint === MsxProfile || hint === AtomProfile || hint === ApricotProfile || hint === Ti99Profile || hint === DragonProfile || hint === CocoProfile || hint === Trs80Profile || hint === OricProfile) hint
                 else if (isOricDisk(data)) OricProfile
@@ -2976,17 +2996,22 @@ object Machines {
             "raw" -> if (Sol20Profile.isHeliosRaw(data)) Sol20Profile else null
             "bas", "dat" -> if (hint === NewBrainProfile || NewBrainProfile.isTapeFile(data)) NewBrainProfile else null
             "tap" -> when {
-                hint === AtomProfile -> AtomProfile
-                hint === LynxProfile || LynxProfile.isLynxTap(data) -> LynxProfile
-                hint === AltairProfile || AltairProfile.isMitsTape(data) -> AltairProfile
-                // Oric tapes start with sync bytes (0x16); Spectrum ones with a block length.
-                data.isNotEmpty() && data[0] == 0x16.toByte() &&
-                    !(data.size >= 12 && String(data, 0, 12, Charsets.ISO_8859_1) == "C64-TAPE-RAW") -> OricProfile
-                data.size < 12 || String(data, 0, 12, Charsets.ISO_8859_1) != "C64-TAPE-RAW" -> SpectrumProfile
-                hint === PetProfile -> PetProfile
-                data[13].toInt() == 1 -> Vic20Profile              // TAP platform byte
-                data[13].toInt() == 3 -> PetProfile
-                else -> cbm
+                // A tape that says what it is first, then the computer that's selected.
+                data.size >= 14 && String(data, 0, 12, Charsets.ISO_8859_1) == "C64-TAPE-RAW" -> when {
+                    hint === PetProfile -> PetProfile
+                    data[13].toInt() == 1 -> Vic20Profile              // TAP platform byte
+                    data[13].toInt() == 3 -> PetProfile
+                    else -> cbm
+                }
+                isSpectrumTap(data, true) -> SpectrumProfile
+                hint === LynxProfile || hint === AltairProfile || hint === AtomProfile -> hint
+                hint === SpectrumProfile && isSpectrumTap(data, false) -> SpectrumProfile
+                data.size > 1 && data[0] == 0x16.toByte() && data[1] == 0x16.toByte() -> OricProfile
+                LynxProfile.isLynxTap(data) -> LynxProfile
+                AltairProfile.isMitsTape(data) -> AltairProfile
+                hint === SpectrumProfile || hint === OricProfile -> hint
+                data.isNotEmpty() && data[0] == 0x16.toByte() && !isSpectrumTap(data, false) -> OricProfile
+                else -> SpectrumProfile
             }
             "p00", "t64" -> cbm
             "prg" -> if (hint === Plus4Profile || hint === C128Profile || hint === PetProfile) hint else when (loadAddress(data)) {
