@@ -77,7 +77,11 @@ struct MdfsSio {
     std::vector<SdlcByte> sdlcRx;
     std::vector<uint8_t> txFrame;
     bool spIP[2]{}, txFull[2]{}, txIdle[2]{};
-    static constexpr int UNDERRUN_GRACE = 1500;
+    // How long a frame waits for its next byte. The program drops RTS after the
+    // last one, so while RTS is up there's more to come, however long its timer
+    // or the hard disc holds it up; ended there, half a message would go out.
+    static constexpr int UNDERRUN_GRACE = 1500, HELD_UP = 120000;
+    int heldUp[2]{};
     uint8_t txHold[2]{}, rr1[2] = {0x01, 0x01};
     int sdlcByteCycles = 192;           // 32us a byte, as the ADLC model's wire
     std::function<void(const std::vector<uint8_t>&)> sendFrame = [](const std::vector<uint8_t>&) {};
@@ -98,6 +102,7 @@ struct MdfsSio {
         if (p == 0) {
             ptr[c] = v & 7;
             switch ((v >> 3) & 7) {
+                case 1: if (c == 0) { txFrame.clear(); txIdle[0] = false; } break;       // abort the frame
                 case 2: latched[c] = false; extIP[c] = false; break;           // reset ext/status interrupts
                 case 3: for (auto& r : wr[c]) r = 0; extIP[c] = rxIP[c] = txIP[c] = spIP[c] = false; latched[c] = false;
                         txFull[c] = txIdle[c] = false; txBusy[c] = 0; if (c == 0) { sdlcRx.clear(); txFrame.clear(); } break;
@@ -109,6 +114,16 @@ struct MdfsSio {
             return;
         }
         wr[c][p] = v;
+        // A character that came while receive interrupts were off interrupts
+        // as they're turned on. (Forgotten, it was never read, and the server
+        // heard nothing more.)
+        if (p == 1 && (v & 0x18) && (rr0[c] & 1)) { if (sdlc(c) && (rr1[c] & 0x80)) spIP[c] = true; else rxIP[c] = true; }
+        // Receiver off: a frame part way in is lost. Hunting for a flag: what's
+        // left of the frame being read is skipped. (Kept, it would hold the
+        // line busy for ever, with the server waiting for it to clear.)
+        if (p == 3 && c == 0 && sdlc(0) && (!(v & 1) || ((v & 0x10) && !sdlcRx.empty() && !sdlcRx.front().first))) {
+            sdlcRx.clear(); rr0[0] &= ~1; rxIP[0] = spIP[0] = false;
+        }
     }
     void data(int c, uint8_t v) {
         txIP[c] = false;
@@ -137,7 +152,9 @@ struct MdfsSio {
                     // nothing to send: a frame ends here. (The chip would
                     // underrun at once; a short grace stands in for the
                     // real machine's tighter interrupt timing.)
-                    txIdle[c] = true; txBusy[c] = UNDERRUN_GRACE;
+                    txIdle[c] = true; txBusy[c] = UNDERRUN_GRACE; heldUp[c] = 0;
+                } else if (!txFrame.empty() && (wr[c][5] & 0x02) && heldUp[c] < HELD_UP) {
+                    txBusy[c] = 100; heldUp[c] += 100;
                 } else if (!txFrame.empty()) {                                  // underrun: CRC, flag, end of message
                     txIdle[c] = false;
                     std::vector<uint8_t> f; f.swap(txFrame);
@@ -307,7 +324,8 @@ public:
         return scsiData;
     }
     long long cycles = 0;
-    std::vector<int> ius;               // devices in service: CTC channels 0-3, SIO = 4
+    static constexpr int SIO_DEV = -1;
+    std::vector<int> ius;               // devices in service: the SIO, CTC channels 0-3
     bool lastRtc = false, lastDrq = false, lastIntrq = false;
     std::function<void(uint8_t)> parallel = [](uint8_t) {};
     // Econet: frames waiting to be heard, and what the wire is doing (IN 34
@@ -351,7 +369,7 @@ public:
         if (running) return;
         long long start = cycles;
         stopOnTx = true; sent = false;
-        run(RUN_AHEAD);
+        run(RUN_AHEAD + long(f.size()) * sio.sdlcByteCycles * 3);   // (a long frame takes as long again to read in, and longer when the hard disc's busy)
         stopOnTx = false;
         ahead += cycles - start;
     }
@@ -362,6 +380,7 @@ public:
         if (n - pay > 0) run(long(n - pay));
     }
     void netTick() {
+        if ((sio.wr[0][5] & 0x0A) == 0x0A || !sio.txFrame.empty()) return;      // sending: it can't hear
         if (netIn.empty() || !sio.sdlcRx.empty() || (sio.rr0[0] & 1) || netIn.front().at > cycles) return;
         Pending p = std::move(netIn.front());
         netIn.pop_front();
@@ -389,6 +408,9 @@ public:
         sio.sendFrame = [this](const std::vector<uint8_t>& f) {
             wireSeen(f);
             sent = true;
+            // One wire: what came while the box was sending wasn't heard. (A
+            // scout sent twice would otherwise be taken for the data after it.)
+            netIn.clear();
             if (onNet && f.size() >= 4) Econet::net().transmit(&net, f);
         };
     }
@@ -560,21 +582,22 @@ public:
             if (fdc.drq && !lastDrq) { cycles += cpu.nmi(); inNmi = true; }
             lastDrq = fdc.drq;
             if (fdc.intrq != lastIntrq) { sio.setInput(1, 0x10, !fdc.intrq); lastIntrq = fdc.intrq; }
-            // maskable interrupts down the daisy chain (CTC, then SIO); a
-            // device in service holds off itself and those after it until
-            // its handler's RETI
+            // maskable interrupts down the daisy chain: SIO, then CTC (whose
+            // handlers turn interrupts back on for the network's sake); a
+            // device in service holds off itself and those after it until its
+            // handler's RETI
             if (cpu.iff1) {
-                int c = -1;
-                for (int i = 0; i < 4 && c < 0; i++) if (ctc.ip[i]) c = i;
-                if (c >= 0) {
-                    if (!blocked(c)) {
+                if (sio.irq() && !blocked(SIO_DEV)) {
+                    uint8_t v = sio.vectorOut();
+                    int u = cpu.interrupt(v);
+                    if (u) { sio.acknowledge(); ius.push_back(SIO_DEV); cycles += u; }
+                } else {
+                    int c = -1;
+                    for (int i = 0; i < 4 && c < 0; i++) if (ctc.ip[i]) c = i;
+                    if (c >= 0 && !blocked(c)) {
                         int u = cpu.interrupt(uint8_t(ctc.vector | (c << 1)));
                         if (u) { ctc.ip[c] = false; ius.push_back(c); cycles += u; }
                     }
-                } else if (sio.irq() && !blocked(4)) {
-                    uint8_t v = sio.vectorOut();
-                    int u = cpu.interrupt(v);
-                    if (u) { sio.acknowledge(); ius.push_back(4); cycles += u; }
                 }
             }
         }

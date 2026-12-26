@@ -14,6 +14,7 @@ static constexpr uint8_t AUN_RAW = 0x80;      // a whole frame (Amcom E-Net): Re
 static constexpr int ACK_TIMEOUT = 40000, TRIES = 20, POLL = 200;
 // How long (in 2 MHz cycles) an answer takes: a real station's turnaround.
 static constexpr int ANSWER = 2000;
+static constexpr int QUIET = 3000;                            // between one exchange and the next
 static constexpr long long DYNAMIC_LIFE = 3600;      // a dynamic station is freed after an hour's silence
 
 static long long unixNow() { return (long long)time(nullptr); }
@@ -243,13 +244,16 @@ void NetHub::econetReceiveFrom(EconetStation* from, const std::vector<uint8_t>& 
 void NetHub::econetReceive(const std::vector<uint8_t>& f) {
     std::lock_guard<std::recursive_mutex> g(m);
     if (f.size() < 4) return;
+    quiet = QUIET;
     uint8_t dst = f[0], src = f[2];
     // Acknowledgements for a delivery to a station here.
     if (f.size() == 4 && inState != IN_IDLE && !inq.empty() && src == inq.front().to && dst == inq.front().from) {
         if (inState == IN_SCOUT) {
             std::vector<uint8_t> d = {inq.front().to, 0, inq.front().from, 0};
             d.insert(d.end(), inq.front().data.begin(), inq.front().data.end());
-            inState = IN_DATA; inTimer = ACK_TIMEOUT + int(d.size()) * 100;
+            // Patiently: the MDFS reads slowly while it's writing to its hard
+            // disc, and calling again before it answers confuses it.
+            inState = IN_DATA; inTimer = ACK_TIMEOUT * 2 + int(d.size()) * 300;
             sendLater(d, ANSWER);
         } else finishIn(true);
         return;
@@ -267,6 +271,15 @@ void NetHub::econetReceive(const std::vector<uint8_t>& f) {
     bool toRemote = remote.count(dst) != 0, onWire = isWire(dst);
     if (!toRemote && !onWire) return;                         // nobody there
     Out& o = out[src];
+    // The scout again, not its data: the sender didn't hear our answer in time.
+    // (Data that's exactly its own scout's two bytes would look the same, but
+    // that's next to never, and passing on a scout as data spoils files.)
+    if (o.waiting && o.dst == dst && f.size() == 6 && f[4] == o.ctrl && f[5] == o.port) {
+        for (auto& l : later) if (l.f.size() == 4 && l.f[0] == src && l.f[2] == dst) return;      // still to come
+        o.timer = ACK_TIMEOUT * 5;
+        sendLater({src, f[3], dst, 0}, ANSWER);
+        return;
+    }
     if (o.waiting && o.dst == dst) {                       // the data frame: send it on
         o.waiting = false;
         if (toRemote) sendData(src, remote[dst], o.port, o.ctrl, f.data() + 4, f.size() - 4);
@@ -303,7 +316,7 @@ void NetHub::toWire(uint8_t src, uint8_t dst, uint8_t type, uint8_t port, uint8_
 void NetHub::econetTick(int cycles) {
     std::lock_guard<std::recursive_mutex> g(m);
     for (auto it = later.begin(); it != later.end();) {
-        if ((it->timer -= cycles) <= 0) { auto f = std::move(it->f); it = later.erase(it); Econet::net().transmit(this, f); }
+        if ((it->timer -= cycles) <= 0) { quiet = QUIET; auto f = std::move(it->f); it = later.erase(it); Econet::net().transmit(this, f); }
         else ++it;
     }
     for (auto& kv : out) if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
@@ -312,7 +325,13 @@ void NetHub::econetTick(int cycles) {
         if (++inTries >= TRIES) finishIn(false);
         else inState = IN_IDLE;                               // try again
     }
-    if (inState == IN_IDLE) startIn();
+    // Only while the line is free: a delivery begun in the middle of a
+    // station's own exchange is heard in place of its acknowledgement, and
+    // the station sends the whole thing again.
+    if (quiet > 0) quiet -= cycles;
+    bool busy = quiet > 0 || !later.empty();
+    for (auto& kv : out) busy = busy || kv.second.waiting;
+    if (inState == IN_IDLE && !busy) startIn();
 }
 
 void NetHub::poll() {

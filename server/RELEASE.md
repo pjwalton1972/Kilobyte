@@ -1,3 +1,9 @@
+RetroBeeb Server 0.4.3
+
+- MDFS: copying many files (with Multicopy, say) could hang, and the MDFS then answered nobody until the server was restarted. Its network chip was waiting behind its timer and disc interrupts, so messages were cut short or missed while the disc was busy. The network now comes first, as on SJ's own hardware.
+- A station's call sent twice was sometimes passed on as if it were data, which could stop a file being read or put two stray bytes in it. The same is fixed in RetroBeeb 0.4.53's own Econet link.
+- If the server is restarted, stations need to *I AM again once the MDFS has started, which takes about half a minute.
+
 RetroBeeb Server 0.4.2
 
 - MDFS: "Remove the hard disc" on the MDFS page takes the SCSI hard disc out and restarts the MDFS without it. The disc's image is kept in the server's data folder as mdfs/hd.img.old.

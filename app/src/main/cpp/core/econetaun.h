@@ -65,6 +65,7 @@ private:
     void sendLater(const std::vector<uint8_t>& f, int cycles) { later.push_back({f, cycles}); }
     enum { IN_IDLE, IN_SCOUT, IN_DATA } inState = IN_IDLE;
     int inTimer = 0, inTries = 0;
+    int quiet = 0;                      // until the line has been silent for a moment
 
     void poll();
     void sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl, uint32_t s, const uint8_t* data, size_t n);

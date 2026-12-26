@@ -10,6 +10,7 @@ static constexpr uint8_t AUN_RAW = 0x80;     // a whole frame (Amcom E-Net): Ret
 static constexpr int ACK_TIMEOUT = 40000, TRIES = 50, POLL = 200;
 // How long (in 2 MHz cycles) an answer takes: a real station's turnaround.
 static constexpr int ANSWER = 2000;
+static constexpr int QUIET = 3000;                            // between one exchange and the next
 
 bool EconetAun::start(uint16_t port, uint8_t loc, uint8_t fileServer, const std::vector<Host>& hosts) {
     std::lock_guard<std::recursive_mutex> g(Econet::net().lock());
@@ -59,6 +60,7 @@ void EconetAun::sendData(const AunOutbox::Packet& p) { sendUdp({p.ip, p.udpPort}
 
 void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
     if (sock < 0 || f.empty()) return;
+    quiet = QUIET;
     if (raw) {                                                // E-Net: the frame as it is
         for (auto& kv : remote) sendUdp(kv.second, AUN_RAW, 0, 0, seq += 4, f.data(), f.size());
         return;
@@ -82,6 +84,15 @@ void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
     auto r = remote.find(dst);
     if (r == remote.end()) return;                            // not one of ours
     Out& o = out[src];
+    // The scout again, not its data: the sender didn't hear our answer in time.
+    // (Data that's exactly its own scout's two bytes would look the same, but
+    // that's next to never, and passing on a scout as data spoils files.)
+    if (o.waiting && o.dst == dst && f.size() == 6 && f[4] == o.ctrl && f[5] == o.port) {
+        for (auto& l : later) if (l.f.size() == 4 && l.f[0] == src && l.f[2] == dst) return;      // still to come
+        o.timer = ACK_TIMEOUT * 5;
+        sendLater({src, f[3], dst, 0}, ANSWER);
+        return;
+    }
     if (o.waiting && o.dst == dst) {                          // the data frame: send it on
         o.waiting = false;
         outbox.add({src, o.port, o.ctrl, r->second.ip, r->second.port, seq += 4, std::vector<uint8_t>(f.begin() + 4, f.end())}, AunOutbox::clock(),
@@ -104,7 +115,7 @@ void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
 void EconetAun::econetTick(int cycles) {
     if (sock < 0) return;
     for (auto it = later.begin(); it != later.end();) {
-        if ((it->timer -= cycles) <= 0) { auto f = std::move(it->f); it = later.erase(it); Econet::net().transmit(this, f); }
+        if ((it->timer -= cycles) <= 0) { quiet = QUIET; auto f = std::move(it->f); it = later.erase(it); Econet::net().transmit(this, f); }
         else ++it;
     }
     for (auto& kv : out) if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
@@ -113,11 +124,17 @@ void EconetAun::econetTick(int cycles) {
         if (++inTries >= TRIES) finishIn(false);
         else { inState = IN_IDLE; }
     }
-    if (inState == IN_IDLE) startIn();
+    // Only while the line is free: a delivery begun in the middle of a
+    // station's own exchange is heard in place of its acknowledgement, and
+    // the station sends the whole thing again.
+    if (quiet > 0) quiet -= cycles;
+    bool busy = quiet > 0 || !later.empty();
+    for (auto& kv : out) busy = busy || kv.second.waiting;
+    if (inState == IN_IDLE && !busy) startIn();
 }
 
 void EconetAun::poll() {
-    uint8_t buf[2048];
+    static uint8_t buf[32768];
     for (int k = 0; k < 16; k++) {
         sockaddr_in from{};
         socklen_t fl = sizeof from;

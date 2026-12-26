@@ -3250,12 +3250,14 @@ bool App::sheetGesture(const SDL_Event& e) {
     float keysTop = io.DisplaySize.y - kbHeight - switchRowH;
     switch (e.type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        edgeTouch = e.button.x > W - insetR - edge && e.button.y < keysTop;
+        // (with the library or another window up, that edge is for its scroll bar)
+        edgeTouch = e.button.x > W - insetR - edge && e.button.y < keysTop &&
+                    !(showGames || showCatalog || showRoms || showButtons || showType || showAbout || showLicences || showModemHelp || showAddEntry);
         rowTouch = switchRowH > 0 && e.button.y >= switchRowTop && e.button.y < switchRowTop + switchRowH;
         edgeX = e.button.x; edgeY = e.button.y;
         return edgeTouch;
     case SDL_EVENT_MOUSE_MOTION:
-        if (edgeTouch && edgeX - e.motion.x > 50) { edgeTouch = false; openSheet(true); }
+        if (edgeTouch && edgeX - e.motion.x > 50 && edgeX - e.motion.x > 1.5f * std::fabs(e.motion.y - edgeY)) { edgeTouch = false; openSheet(true); }
         if (rowTouch && e.motion.y - edgeY > 30) { rowTouch = false; openSheet(true); return true; }
         return edgeTouch;
     case SDL_EVENT_MOUSE_BUTTON_UP: {
