@@ -127,7 +127,7 @@ g++ -O2 -o irqtest irqtest.cpp $D && ./irqtest                                  
 
 Econet over a poor network: `tests/aunlossy.py` sits between a server and `auncl` and loses a share of the server's data packets without a word, as BeebEm does when it's busy; files must still save and load whole.
 
-iMac G3: `tests/ppc/fuzz.c` runs random instructions and prints what each did; run it with `qemu-ppc -cpu 750` and with `ppctest` (which can also interpret, with SLOW=1) and compare. `tests/ppc/imactest.cpp` runs the whole machine without a screen, and can start a Linux kernel whose first program is `linuxinit.c`. How to build each is at its top.
+iMac G3: `tests/ppc/fuzz.c` runs random instructions and prints what each did; run it with `qemu-ppc -cpu 750` and with `ppctest` (which can also interpret, with SLOW=1) and compare. `tests/ppc/imactest.cpp` runs the whole machine without a screen, and can start a Linux kernel whose first program is `linuxinit.c` (with `echo.py` running, that tries the network too). How to build each is at its top.
 
 486 and Pentium PCs: the CPU core is checked against hardware-recorded test suites and the machine is booted with SeaBIOS.
 

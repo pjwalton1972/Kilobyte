@@ -528,13 +528,14 @@ It starts from OpenBIOS, a free Open Firmware, so it needs no Apple ROM. It does
 | Feature | Status |
 |---|---|
 | Processor: integer, floating point, memory management, exceptions | Yes, checked against QEMU on 1.7 million random instructions |
-| Interrupts, timers, disk DMA, hard disk, CD-ROM, serial port | Yes: Linux 6.8 starts and passes its tests |
+| Interrupts, timers, disk DMA, hard disk, CD-ROM, serial port, Ethernet | Yes: Linux 6.8 starts and passes its tests |
 | Screen (up to 1920x1200), keyboard, mouse, clock | Yes |
 | Saved states | Yes |
 | Mac OS 9.2.1 | Installs from its CD, and starts from its hard disk to the desktop |
 | USB | The controller, with nothing plugged in |
 | Sound | Screamer chip: Mac OS's alert sounds, and QuickTime films with their sound. Volume control. CD audio. It has a sound input for recording, but nothing on it |
-| Network, USB devices, 3D graphics card | Not yet |
+| Network | Built-in Ethernet, on the same private network with a router to the internet as the 486 PC's: Mac OS 9 sets itself up by DHCP (10.0.2.15) and Internet Explorer opens plain http pages. Today's https sites are beyond its browsers; AppleTalk has nobody to talk to |
+| USB devices, 3D graphics card | Not yet |
 
 An instruction becomes a ready-compiled step, one after another, and no machine code is made (core/ppcsteps.cpp), so it works the same on iPhones and iPads. OpenBIOS knows nothing of the sound chip, so the emulator adds it to the firmware's list of devices in memory as it starts (machines/imac/sound.cpp); the file is unmodified. ROMs: `openbios-ppc.elf` (OpenBIOS, GPL v2) and `imac-video.ndrv` (the screen's Mac OS driver, GPL v2).
 

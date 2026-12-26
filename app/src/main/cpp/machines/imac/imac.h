@@ -7,15 +7,18 @@
 // looks for are here too (its settings port and a plain frame buffer).
 #pragma once
 #include "../../core/machine.h"
+#include "../../core/netstack.h"
 #include "../../core/ppc750.h"
 #include "../pc486/ide.h"
 #include <deque>
+#include <functional>
 #include <memory>
 
 // The interrupt controller in KeyLargo (OpenPIC), for one processor.
 struct OpenPic {
     static constexpr int SOURCES = 64, TIMERS = 4, IPIS = 4, ALL = SOURCES + TIMERS + IPIS;
     uint32_t vpr[ALL], dest[ALL];
+    bool inUse() const { for (int i = 0; i < SOURCES; i++) if (!(vpr[i] & 0x80000000u)) return true; return false; }      // is any device's interrupt switched on?
     bool level[ALL], pending[ALL], active[ALL];
     uint32_t ctpr, spurious, gcr, tfrr, tbase[TIMERS];
     std::vector<uint8_t> stack;          // sources being serviced
@@ -54,6 +57,31 @@ private:
     uint32_t phase = 0; int32_t last = 0; bool going = false;
     std::vector<int16_t> out;
     int gain(int side) const;
+};
+
+// The Ethernet controller (gem.cpp), and the private network it's on.
+class Gem {
+public:
+    std::function<uint8_t*(uint32_t, uint32_t)> memory;      // a piece of the Mac's memory, or null
+    std::function<void(uint32_t, uint32_t)> written;
+    uint64_t at = ~0ull;                 // when to look for frames next, in processor cycles
+    void reset(bool power);
+    bool listening() const { return r[0x4000 / 4] & r[0x6034 / 4] & 1; }
+    bool irq() const;
+    uint32_t read(uint32_t o);
+    void write(uint32_t o, uint32_t v);
+    void poll();
+    void serialize(StateIO& s);
+private:
+    NetStack net;
+    uint32_t r[0x9060 / 4] = {};
+    uint16_t phy[32] = {};
+    std::vector<uint8_t> frame; uint32_t sum = 0;            // the one being put together to send
+    void resetPhy();
+    uint32_t status() const;
+    void send();
+    bool wanted(const uint8_t* f) const;
+    bool receive(const uint8_t* f, size_t n);
 };
 
 // The USB controller (usb.cpp).
@@ -147,9 +175,11 @@ private:
 
     // PCI
     struct PciDev { int slot; uint8_t cfg[256]; uint32_t barSize[6]; uint32_t bar(int n) const; };
-    PciDev bridge, agp, internal, macio, vga, usbDev;
+    PciDev bridge, agp, internal, macio, vga, usbDev, netDev;
     Ohci usb;
-    Screamer snd; bool stateHasSound = true;
+    Screamer snd;
+    Gem gem;
+    static constexpr int STATE_NOW = 2; int stateVersion = STATE_NOW;    // 0: up to 0.99.100, 1: with sound, 2: with a network
     void addSound();
     void soundStep(int recording);
     uint32_t cfgAddr[3];

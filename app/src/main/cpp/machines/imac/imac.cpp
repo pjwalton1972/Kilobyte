@@ -7,7 +7,7 @@
 
 // Physical addresses
 enum : uint32_t { PCI_MEM = 0x80000000u, PCI_IO = 0xF2000000u, FW_PORT = 0xF0000510u, NVRAM_AT = 0xFFF04000u, ROM_AT = 0xFFF00000u, PRD_AT = 0xFFF00000u };
-enum { VRAM = 16 << 20, IRQ_VIA = 0x19, IRQ_SCC_B = 0x24, IRQ_SCC_A = 0x25, IRQ_IDE = 0x0D, IRQ_IDE_DMA = 2, IRQ_USB = 0x1C, IRQ_SOUND_OUT = 9, DMA_SOUND_OUT = 0x10, DMA_SOUND_IN = 0x12 };
+enum { VRAM = 16 << 20, IRQ_VIA = 0x19, IRQ_SCC_B = 0x24, IRQ_SCC_A = 0x25, IRQ_IDE = 0x0D, IRQ_IDE_DMA = 2, IRQ_USB = 0x1C, IRQ_SOUND_OUT = 9, IRQ_NET = 0x1E, DMA_SOUND_OUT = 0x10, DMA_SOUND_IN = 0x12 };
 enum { DMA_RUN = 0x8000, DMA_PAUSE = 0x4000, DMA_FLUSH = 0x2000, DMA_WAKE = 0x1000, DMA_DEAD = 0x800, DMA_ACTIVE = 0x400, DMA_BT = 0x100 };
 enum { TREQ = 8, TACK = 16, TIP = 32 };          // the VIA's port B, all active low
 
@@ -29,6 +29,7 @@ IMac::IMac(const uint8_t* firmware, size_t len, const uint8_t* driver, size_t dr
             if (a >= PRD_AT) { if (a - PRD_AT + n <= prds.size()) memcpy(p, &prds[a - PRD_AT], n); }
             else if (const uint8_t* q = phys(a, n)) memcpy(p, q, n);
         };
+        gem.memory = [this](uint32_t a, uint32_t n) { return phys(a, n); }; gem.written = [this](uint32_t a, uint32_t n) { cpu.ramWritten(a, n); };
         ide[i].memWrite = [this](uint32_t a, const uint8_t* p, uint32_t n) { if (uint8_t* q = phys(a, n)) { memcpy(q, p, n); cpu.ramWritten(a, n); } };
         ide[i].anyByte = true;
         ide[i].dmaReady = [this, i](int t) { ideAt[i] = now() + us(t); soon(); };
@@ -97,6 +98,7 @@ void IMac::reset() {
     for (PciDev* b : { &bridge, &agp, &internal }) { b->cfg[0x0C] = 8; b->cfg[0x0D] = 0x10; }
     bridge.cfg[0x4B] = 1;                // the piece of memory space it answers for: 80000000
     dev(usbDev, 13, 0x106B003F, 0x0C0310); usbDev.barSize[0] = 0x1000; usbDev.cfg[0x3D] = 1; usbDev.cfg[0x3C] = IRQ_USB; usb.reset(); usb.frameAt = ~0ull; snd.reset();
+    dev(netDev, 15, 0x106B0021, 0x020000); netDev.barSize[0] = 0x200000; netDev.cfg[0x3D] = 1; netDev.cfg[0x3C] = IRQ_NET; gem.reset(true);
     macio.barSize[0] = 0x80000;
     vga.barSize[0] = VRAM; vga.cfg[0x10] = 8; vga.barSize[2] = 0x1000; vga.cfg[8] = 2;
     memset(cfgAddr, 0, sizeof cfgAddr); fwData.clear(); fwPos = 0;
@@ -165,7 +167,7 @@ IMac::PciDev* IMac::pciAt(int bus, uint32_t addr, uint32_t& reg) {
     if (func) return nullptr;
     if (bus == 0) return slot == 11 ? &agp : nullptr;
     if (bus == 2) return slot == 14 ? &internal : nullptr;
-    return slot == 11 ? &bridge : slot == 12 ? &macio : slot == 13 ? &usbDev : slot == 14 ? &vga : nullptr;
+    return slot == 11 ? &bridge : slot == 12 ? &macio : slot == 13 ? &usbDev : slot == 14 ? &vga : slot == 15 ? &netDev : nullptr;
 }
 
 uint32_t IMac::cfgRead(int bus, uint32_t off, int size) {
@@ -208,6 +210,7 @@ uint32_t IMac::busRead(uint32_t pa, int size) {
         const uint32_t m = macio.bar(0), g = vga.bar(2), u = usbDev.bar(0);
         if (m && pa - m < 0x80000) v = ioRead(pa - m, size);
         else if (g && pa - g < 0x1000) v = swap(vgaRead(pa - g, size), size);
+        else if (const uint32_t e = netDev.bar(0); e && pa - e < 0x200000) { v = swap(gem.read(pa - e), size); lines(); }
         else if (u && pa - u < 0x1000) v = swap(usb.read(pa - u, now(), us(1000)), size);
         else v = 0xFFFFFFFFu;
     } else if (pa >= FW_PORT + 2 && pa < FW_PORT + 6) { for (int i = 0; i < size; i++) { v = v << 8 | (fwPos < fwData.size() ? fwData[fwPos] : 0); fwPos++; } return v; }
@@ -235,6 +238,7 @@ void IMac::busWrite(uint32_t pa, uint32_t v, int size) {
         const uint32_t m = macio.bar(0), g = vga.bar(2), u = usbDev.bar(0);
         if (m && pa - m < 0x80000) ioWrite(pa - m, v, size);
         else if (g && pa - g < 0x1000) vgaWrite(pa - g, swap(v, size), size);
+        else if (const uint32_t e = netDev.bar(0); e && pa - e < 0x200000) { gem.write(pa - e, swap(v, size)); if (gem.listening() && gem.at == ~0ull) { gem.at = now(); soon(); } lines(); }
         else if (u && pa - u < 0x1000) { usb.write(pa - u, swap(v, size), now(), us(1000)); lines(); soon(); }
     } else if (pa == FW_PORT) { fwData = setting(uint16_t(v & 0x3FFF ? v & 0xBFFF : v)); fwPos = 0; }
     else if (pa >= 0xF0800000u && pa < 0xF5000000u && (pa & 0x01800000u)) {
@@ -301,6 +305,7 @@ void IMac::lines() {
         ideIrq[i] = (ideIrq[i] & 0x80000000u) | (ide[i].irqLine ? 0x40000000u : 0);
     }
     pic.set(IRQ_USB, usb.irq());
+    pic.set(IRQ_NET, gem.irq());
     pic.set(IRQ_VIA, via.ifr & via.ier & 0x7F);
     for (int c = 0; c < 2; c++) {
         const Scc& s = scc[c]; bool on = false;
@@ -675,11 +680,12 @@ void IMac::events() {
     if (srAt <= t) { srAt = ~0ull; via.ifr |= 4; }
     if (pollAt <= t) cudaPoll();
     for (int i = 0; i < 2; i++) if (ideAt[i] <= t) { ideAt[i] = ~0ull; ideDma(i); }
+    if (gem.at <= t) { gem.at = gem.listening() ? t + us(1000) : ~0ull; gem.poll(); lines(); }
     while (usb.frameAt <= t) usb.frame(ram.data(), uint32_t(ram.size()), us(1000));
     for (int i = 0; i < 2; i++) while (snd.dma[i].at <= t) soundStep(i);
     viaTimers(); pic.tick(picTicks()); lines();
     uint64_t n = std::min(std::min(srAt, pollAt), std::min(ideAt[0], ideAt[1]));
-    n = std::min(n, usb.frameAt); n = std::min({ n, snd.dma[0].at, snd.dma[1].at });
+    n = std::min(n, usb.frameAt); n = std::min({ n, snd.dma[0].at, snd.dma[1].at, gem.at });
     const double perVia = cpuKhz * 1000.0 / 783333.33;
     if (via.run1 && (via.ier & 0x40)) n = std::min(n, uint64_t(double(via.t1 + via.l1 + 2) * perVia) + 1);
     if (via.run2 && (via.ier & 0x20)) n = std::min(n, uint64_t(double(via.t2 + via.l2 + 2) * perVia) + 1);
@@ -718,9 +724,10 @@ int IMac::attachCdFile(const std::string& path, std::string& err) {
     std::string l = path; for (auto& c : l) c = char(tolower(c));
     bool ok = l.size() > 4 && l.compare(l.size() - 4, 4, ".cue") == 0 ? cd.openCue(path, err) : cd.openIso(path);
     if (!ok && err.empty()) err = "Can't open the CD image";
-    ide[1].dev[0].mediaChanged = true; return ok ? 0 : 1;
+    ide[1].dev[0].mediaChanged = pic.inUse();                // an operating system's news; OpenBIOS, which has no use for interrupts, gives up when told
+    return ok ? 0 : 1;
 }
-void IMac::ejectCd() { cd.clear(); ide[1].dev[0].mediaChanged = true; }
+void IMac::ejectCd() { cd.clear(); ide[1].dev[0].mediaChanged = pic.inUse(); }
 
 void IMac::setOption(int id, int v) {
     if (id == OPT_BOOT_CD) bootCd = v != 0;
@@ -734,7 +741,7 @@ int IMac::getOption(int id) const {
 void IMac::serialize(StateIO& s) {
     cpu.serialize(s); s.sparse(ram.data(), ram.size()); s.sparse(vram.data(), vram.size()); s.arr(nvram);
     for (PciDev* d : { &bridge, &agp, &internal, &macio, &vga, &usbDev }) s.arr(d->cfg);
-    usb.serialize(s); if (stateHasSound) snd.serialize(s);
+    usb.serialize(s); if (stateVersion > 0) snd.serialize(s); if (stateVersion > 1) { s.arr(netDev.cfg); gem.serialize(s); }
     s.arr(cfgAddr); s.bytes(fwData); uint32_t p = uint32_t(fwPos); s.v(p); fwPos = p;
     pic.serialize(s); s.arr(dma); for (auto& c : ide) c.serialize(s);
     s.arr(ideAt); s.arr(ideTiming); s.arr(ideIrq); s.arr(scc); s.arr(sccTxPending); s.v(via); s.arr(cudaIn); s.arr(cudaOut); s.v(cudaInLen); s.v(cudaInPos); s.v(cudaOutLen); s.v(cudaLastB);
@@ -751,15 +758,15 @@ void IMac::serialize(StateIO& s) {
 }
 
 std::vector<uint8_t> IMac::saveState() {
-    std::vector<uint8_t> v; StateIO s(v); uint32_t magic = 0x4D693033, mb = uint32_t(ramMb), khz = uint32_t(cpuKhz);
+    std::vector<uint8_t> v; StateIO s(v); uint32_t magic = 0x4D693032 + STATE_NOW, mb = uint32_t(ramMb), khz = uint32_t(cpuKhz);
     s.v(magic); s.v(mb); s.v(khz); serialize(s); return v;
 }
 bool IMac::loadState(const uint8_t* data, size_t len) {
     StateIO s(data, len); uint32_t magic = 0, mb = 0, khz = 0; s.v(magic); s.v(mb); s.v(khz);
-    stateHasSound = magic != 0x4D693032;        // 0.99.100 and before had none
-    if ((magic != 0x4D693032 && magic != 0x4D693033) || mb < 32 || mb > 512 || khz < 233000 || khz > 700000) return false;
-    ramMb = int(mb); cpuKhz = int(khz); reset(); serialize(s);
-    stateHasSound = true;
+    if (magic < 0x4D693032 || magic > 0x4D693032 + STATE_NOW || mb < 32 || mb > 512 || khz < 233000 || khz > 700000) return false;
+    ramMb = int(mb); cpuKhz = int(khz); reset();
+    stateVersion = int(magic - 0x4D693032); serialize(s);
+    stateVersion = STATE_NOW;
     if (!s.ok) reset();
     return s.ok;
 }
