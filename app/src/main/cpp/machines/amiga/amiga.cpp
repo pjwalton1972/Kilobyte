@@ -186,11 +186,12 @@ uint16_t Amiga::customRead(uint32_t reg) {
         case 0x012: case 0x014: return 0;
         case 0x016: {
             uint16_t v = 0xFF00;
-            if ((mouseButtons & 2) && !(potgo & 0x0800)) v &= uint16_t(~0x0400);   // right button, port 0
             for (int b = 0; b < 4; b++) {
                 int out = 9 + 2 * b, dat = 8 + 2 * b;
                 if (potgo & (1 << out)) v = uint16_t((v & ~(1 << dat)) | (potgo & (1 << dat)));
             }
+            // The right button joins the line to ground, even when it's an output held high, as Intuition has it.
+            if (mouseButtons & 2) v &= uint16_t(~0x0400);
             return v;
         }
         case 0x018:                                           // SERDATR

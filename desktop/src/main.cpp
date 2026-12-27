@@ -306,6 +306,16 @@ private:
     bool mouseCaptured = false;
     float mouseDx = 0, mouseDy = 0;
     int mouseButtons = 0;
+    // A trackpad's tap is down and up again at once, too quick for the computer to see: each change of the
+    // buttons waits its turn, so that every one lasts a few frames.
+    std::vector<int> buttonChanges;
+    int buttonAge = 0;
+    void buttonChange(int bit, bool down);
+    // The Amiga's menus are only there while the right button's held, so a tap of it holds it until the next.
+    bool menuHeld = false, menuTold = false;
+    int swallowUp = 0;                  // a button whose release says nothing: its press let the menu go
+    uint64_t rightDownAt = 0;
+    void mouseButton(int bit, bool down, uint64_t when);
     // controller buttons (A B X Y L1 R1 L2 R2 L3 R3 Start Select), each with an action
     int padMouseButtons = 0;            // mouse buttons held on the controller
     bool padHeld[12] = {};
@@ -1428,6 +1438,11 @@ void App::runOne(bool withAudio) {
     typeStep();
     int w = m->width(), h = m->height();
     if (size_t(w) * size_t(h) != pixels.size()) pixels.assign(size_t(w) * size_t(h), 0xFF000000u);
+    if (++buttonAge >= 3 && !buttonChanges.empty()) {
+        mouseButtons = buttonChanges.front();
+        buttonChanges.erase(buttonChanges.begin());
+        buttonAge = 0;
+    }
 #ifdef KB_IOS
     if (touching && !(mouseButtons & 1) && touchMoved < 10 && SDL_GetTicks() - touchStart > 450) mouseButtons |= 1;
     if (clickFrames > 0 && --clickFrames == 0) mouseButtons &= ~1;
@@ -1836,6 +1851,28 @@ void App::updateJoystick() {
     } else m->setJoystick(bits);
 }
 
+void App::buttonChange(int bit, bool down) {
+    const int was = buttonChanges.empty() ? mouseButtons : buttonChanges.back();
+    const int now = down ? was | bit : was & ~bit;
+    if (now != was) buttonChanges.push_back(now);
+}
+
+void App::mouseButton(int bit, bool down, uint64_t when) {
+    if (!bit) return;
+    if (!down && (swallowUp & bit)) { swallowUp &= ~bit; return; }
+    if (down && menuHeld) { menuHeld = false; swallowUp |= bit; buttonChange(2, false); return; }     // chooses what's under the pointer
+    if (bit == 2 && std::string(prof->family) == "amiga" && settings.geti("amigaMenuTap", 1)) {
+        if (down) rightDownAt = when;
+        else if (when - rightDownAt < 60000000ull) {                 // a tap: a button on a real mouse takes longer
+            menuHeld = true;
+            if (!menuTold) toast("Right button held for the menus: tap again to choose");
+            menuTold = true;
+            return;
+        }
+    }
+    buttonChange(bit, down);
+}
+
 void App::setMouseCapture(bool on) {
     if (on && (!prof || !machineMouse())) return;
     mouseCaptured = on;
@@ -1847,6 +1884,8 @@ void App::setMouseCapture(bool on) {
     if (on) toast("Mouse captured: press Ctrl+Alt to release it");
 #endif
     mouseButtons = 0;
+    buttonChanges.clear();
+    menuHeld = false; swallowUp = 0;
 }
 
 void App::handleEvent(const SDL_Event& e) {
@@ -1929,7 +1968,7 @@ void App::handleEvent(const SDL_Event& e) {
 #endif
             if (mouseCaptured) {
                 int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0;
-                mouseButtons = down ? mouseButtons | bit : mouseButtons & ~bit;
+                mouseButton(bit, down, e.button.timestamp);
             } else if (down && !io.WantCaptureMouse && prof && machineMouse() && e.button.button == SDL_BUTTON_LEFT &&
                        e.button.y < io.DisplaySize.y - kbHeight) setMouseCapture(true);
             break;
@@ -2618,6 +2657,10 @@ std::vector<MenuNode> App::buildMenus() {
 #endif
                 [this] { setMouseCapture(false); }, 0, false, mouseCaptured);
             comp.push_back(rel);
+            if (std::string(prof->family) == "amiga") {
+                const bool tap = settings.geti("amigaMenuTap", 1);
+                comp.push_back(N::item("Right Tap Holds Menus Open", [this, tap] { settings.seti("amigaMenuTap", !tap); }, 0, tap));
+            }
         }
     }
     std::vector<N> mo;
@@ -4605,6 +4648,23 @@ void App::run() {
                     e.button.button = SDL_BUTTON_LEFT; e.button.down = test.frame == cf; e.button.x = cx; e.button.y = cy;
                     e.button.windowID = SDL_GetWindowID(win);
                     SDL_PushEvent(&e);
+                }
+            }
+            if (const char* mouse = SDL_getenv("KILOBYTE_MOUSE")) {     // "frame:dx,dy/frame:L/frame:R/...": moves and taps of a captured mouse
+                for (const char* q = mouse; q; q = strchr(q, '/') ? strchr(q, '/') + 1 : nullptr) {
+                    const char* c = strchr(q, ':');
+                    if (!c || atoi(q) != test.frame) continue;
+                    SDL_Event e{};
+                    e.common.timestamp = SDL_GetTicksNS();
+                    if (c[1] == 'L' || c[1] == 'R') {
+                        e.button.windowID = SDL_GetWindowID(win);
+                        e.button.button = c[1] == 'L' ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
+                        for (bool down : {true, false}) { e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP; e.button.down = down; SDL_PushEvent(&e); }
+                    } else {
+                        e.type = SDL_EVENT_MOUSE_MOTION; e.motion.windowID = SDL_GetWindowID(win);
+                        e.motion.xrel = float(atof(c + 1)); e.motion.yrel = strchr(c, ',') ? float(atof(strchr(c, ',') + 1)) : 0;
+                        SDL_PushEvent(&e);
+                    }
                 }
             }
             if (const char* drag = SDL_getenv("KILOBYTE_DRAG")) {       // "x,y,x2,y2,frame,frames[/...]": a finger drags from there to there

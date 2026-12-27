@@ -256,7 +256,7 @@ Not yet: SCSI hard disks, the Mac 128K/512K with their 64K ROM, serial ports.
 | Denise | Lores and hires, 1-6 planes, EHB, HAM, dual playfield, smooth scrolling, interlace, 8 sprites with attach mode, priorities and collisions |
 | Paula | Interrupts, 4-channel DMA audio with the A500 filter, disk DMA with word sync reading real MFM tracks built from the ADF (writes are decoded back); an external DF1: on SEL1 that Kickstart finds as a 3.5" drive (OPT_SECOND_DRIVE: plugged in unless you unplug it under Tapes, disks and drives → External drive DF1:; Drive DF1: takes a disk or a new blank one, written back as it changes) |
 | CIAs | Timers, TOD, keyboard serial with handshake, disk control, joystick fire buttons |
-| Input | Joystick in port 2, mouse in port 1 (trackpad, stick or real mouse), the A500 keyboard |
+| Input | Joystick in port 2, mouse in port 1 (trackpad, stick or real mouse), the A500 keyboard. On a computer, a two-finger tap on a trackpad holds the right button until the next tap, so Workbench's menus stay open (Machine, Right Tap Holds Menus Open) |
 | Files | `.ADF`, `.ADZ` and `.DMS` (all DiskMasher packing modes, via xDMS); "Swap disk" changes disks for multi-disk games. Changes to DMS disks last for the session (and in saved states) |
 
 Checked against Dirk Hoffmann's vAmigaTS hardware tests (blitter fill and line modes, copper, sprites, CIA).
