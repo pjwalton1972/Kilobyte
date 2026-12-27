@@ -11,8 +11,10 @@
 // (8 bitplanes, 256 colours from 24 bits, HAM8, FMODE wide fetches, wide
 // sprites), with Gayle's IDE port for a hard disk.
 #pragma once
+#include "../../core/livetracks.h"
 #include "../../core/machine.h"
 #include "../../core/m68000.h"
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -58,6 +60,14 @@ public:
     bool driveLoaded(int d) const override { return (d == 0 || d == 1) && drv[d].inserted; }
     bool driveModified(int d) const override { return (d == 0 || d == 1) && (drv[d].dirty || drv[d].trackDirty); }
     void driveEject(int d) override;
+    // A real disk through a Greaseweazle, as DF0: or DF1:
+    bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err, int drive) override;
+    void liveDiscDisconnect() override;
+    std::string liveDiscStatus() const override { return drv[0].live ? drv[0].live->status() : drv[1].live ? drv[1].live->status() : std::string(); }
+    bool liveDiscConnected() const override { return drv[0].live || drv[1].live; }
+    void liveDiscReread() override { for (auto& d : drv) if (d.live) d.live->discChanged(); }
+    bool liveDiscCopy(bool start) override;
+    int liveDiscCopied(std::vector<uint8_t>& image, int& bad) override;
     // A1200 IDE hard disk (an HDF image, with or without a Rigid Disk Block).
     int attachHardDiskFile(const std::string& path) override;
     int flushHardDiskFile(const std::string& path) override;
@@ -127,6 +137,7 @@ private:
     // stream from disk with music going (9 Fingers) must run at real speed.
     int soundFrames = 0;                             // frames since audio was last heard
     bool turbo() const {
+        if ((drv[0].live && drv[0].motor) || (drv[1].live && drv[1].motor)) return false;      // a real drive has its own speed
         return fastDisk && keysDown == 0 && soundFrames > 50 && ((drv[0].motor && drv[0].inserted) || (drv[1].motor && drv[1].inserted));
     }
 
@@ -252,6 +263,12 @@ private:
         uint32_t id = 0xFFFFFFFF;
         int idBit = 0;
         bool newWord = false;                        // diskTick: a word has just come under the head
+        // a real disk through a Greaseweazle: its track as cells, read and written bit by bit
+        std::unique_ptr<LiveTracks> live;
+        LiveTracks::Ptr liveTrack;                   // the track as it came, and as it is if the Amiga has written to it
+        LiveTracks::Cells written;
+        size_t bitPos = 0, writeStart = 0;
+        int liveChanges = 0, liveOut = 0;            // liveOut: frames the Amiga still sees an empty drive after a change
     } drv[2];                                        // DF0: and the external DF1:
     Disk& dsk = drv[0];
     bool df1Connected = false;                       // an external drive on SEL1 (OPT_SECOND_DRIVE)
@@ -261,6 +278,13 @@ private:
     int dskDmaLeft = 0;
     bool dskDmaWrite = false, dskWaitSync = false;
     void diskTick();
+    bool liveTurn(Disk& d, int unit);
+    void livePaula(Disk& d);
+    void liveWritten(Disk& d);
+    void liveFrame(Disk& d);
+    void diskWord(uint16_t w, bool sync);
+    uint16_t liveShift = 0;
+    int liveBits = 0;
     void buildTrack(Disk& dsk);
     void flushTrack(Disk& dsk);
     void flushTracks() { flushTrack(drv[0]); flushTrack(drv[1]); }

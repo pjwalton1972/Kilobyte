@@ -142,9 +142,19 @@ The **Archimedes** uses RISC OS 3.11's own Econet and NetFS modules (the ADLC at
 
 ## Real BBC discs through a Greaseweazle (RetroBeeb desktop)
 
-RetroBeeb on a Mac (or Linux) can use a real 5.25" drive through a Greaseweazle in place of drive 0's disc image: Media, Greaseweazle. Choose the drive (A or B on a PC cable, or a Shugart drive number) and whether it's an 80- or a 40-track drive, then Connect. RetroBeeb reads the first track to see what the disc is: Acorn DFS (FM, 10 sectors a track) or ADFS (MFM, 16 sectors a track), on one side or both. In an 80-track drive a 40-track disc is double-stepped by itself.
+RetroBeeb on a Mac, Linux, Haiku or Windows can use a real 5.25" or 3.5" drive through a Greaseweazle in place of drive 0's disc image: Media, Greaseweazle. Choose the drive (A or B on a PC cable, or a Shugart drive number) and whether it's an 80- or a 40-track drive, then Connect. RetroBeeb reads the first track to see what the disc is: Acorn DFS (FM, 10 sectors a track) or ADFS (MFM, 16 sectors a track), on one side or both. In an 80-track drive a 40-track disc is double-stepped by itself.
 
 Each track is read from the disc the first time the BBC wants it, and the disc controller waits while it's read (an 8271 or a 1770). When the BBC writes, the whole track is written back to the disc a moment later and read back to check it. A write-protected disc stays read-only, and so do tracks that aren't a standard Acorn layout, such as copy-protected ones. As on a real drive, the disc is read again whenever the BBC comes back to it after the drive has stopped, so you can change discs as you would on a BBC (wait for the drive to stop first); "Disc Changed (Read It Again)" makes sure at once. Each time, RetroBeeb looks again at what kind of disc it is (DFS or ADFS, 40 or 80 tracks), and both sides are always there, so any BBC disc can follow any other. Disconnect writes anything waiting first. Discs can be formatted from the BBC as on a real drive: *FORM 40 or *FORM 80 with the 1770 DFS, FORM40 and FORM80 from the Welcome disc with the 8271, and the ADFS formatting programs. A blank disc can be connected to for that ("Not a BBC disc yet"). Formatting works on disc images too.
+
+If the index pulse goes missing (the disc not quite home on the drive's hub, say), the drive is started again from the beginning, and formatting stops with an error if that doesn't bring it back. A ribbon cable the wrong way round at one end (the drive's light on all the time, whatever drive is chosen) is spotted and said so.
+
+## Real Amiga disks through a Greaseweazle (Kilobyte desktop)
+
+Kilobyte on a Mac, Linux, Haiku or Windows can use a real 3.5" drive through a Greaseweazle as the Amiga's DF0: or DF1: (File, Greaseweazle). An ordinary PC drive will do. Choose the drive as for the BBC (A or B on a PC cable, or a Shugart drive number), then Connect; an empty drive can be connected to.
+
+The Amiga reads a disk's raw cells, so games that load themselves work too, and tracks in a game's own format are given to it as they are on the disk. AmigaDOS tracks are put together from up to five reads. What the Amiga writes goes on to the disk a moment later and is read back to check it. The other side and the next cylinder are read ahead. Changing the disk is noticed: at once with drives that signal it on pin 34, as PC ones do, and otherwise when the Amiga next reads from the drive (or choose Disc Changed). After the drive has stopped, a track is checked before anything read earlier is trusted or anything is written, so a write doesn't go to the wrong disk.
+
+Copy the Disk to an .ADF File reads all of it into the Amiga folder in Documents, and says how many sectors couldn't be read. An .ADF can't hold copy-protected tracks. High density (1.76M) Amiga disks aren't read. Fast disk loading doesn't apply to a real drive.
 
 ## BBC Domesday (Master AIV) - first part: the LaserVision player's data (RetroBeeb desktop)
 

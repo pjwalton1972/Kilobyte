@@ -105,7 +105,7 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
             (void)size;
             secs.push_back(std::move(x));
         }
-        return live->formatTrack(t, h, secs, false) ? 0 : 1;
+        return live->formatTrack(t, h, secs, false) ? 0 : live->noIndex() ? 2 : 1;
     };
     fdc8271.settled = [this](int drive, int t, int h) { return !live || drive || live->settled(t, h); };
     scsi.disc = &hd;
@@ -119,7 +119,7 @@ Bbc::Bbc(const uint8_t* roms, size_t len) : cpu(this) {
 
 // A real disc through a Greaseweazle: drive 0 shows it as a DSD/SSD or an
 // ADFS image, read and written a track at a time (see livedisc.h).
-bool Bbc::liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err) {
+bool Bbc::liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err, int) {
     liveDiscDisconnect();
     auto l = std::make_unique<LiveDisc>();
     LiveDisc::Config c;
@@ -1711,7 +1711,7 @@ void Bbc::fdcFormatted(int side, bool fm) {
     const int sel = fdcDrive() == 1;
     Drive& d = drives[sel];
     if (live && !sel) {
-        if (!live->formatTrack(d.head, side, secs, !fm)) { fdcDone(0x40); return; }
+        if (!live->formatTrack(d.head, side, secs, !fm)) { fdcDone(live->noIndex() ? 0x10 : 0x40); return; }
         // as on a real drive, the command ends once the track is really on the disc
         fdcPhase = 7; fdcTimer = 2000;
         return;

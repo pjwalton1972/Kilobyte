@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Pete Walton
 // The Greaseweazle protocol (see greaseweazle.h).
 #include "greaseweazle.h"
+#include <chrono>
 #include <cstring>
+#include <utility>
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -19,6 +21,9 @@
 #ifdef __APPLE__
 #include <IOKit/serial/ioss.h>
 #endif
+#elif defined(_WIN32)
+#define GW_WINDOWS 1
+#include <windows.h>
 #endif
 
 namespace {
@@ -127,6 +132,18 @@ bool Greaseweazle::readAll(uint8_t* d, size_t n, int timeoutMs) {
     return true;
 }
 
+long Greaseweazle::readSome(uint8_t* d, size_t n, int timeoutMs) {
+    for (;;) {
+        pollfd pf{fd, POLLIN, 0};
+        int r = poll(&pf, 1, timeoutMs);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) return r;
+        ssize_t g = ::read(fd, d, n);
+        if (g < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+        return g > 0 ? long(g) : -1;
+    }
+}
+
 // Clear out a half-finished exchange: the host tools set 10000 baud, then 9600.
 bool Greaseweazle::resetComms() {
     tcflush(fd, TCIOFLUSH);
@@ -137,7 +154,97 @@ bool Greaseweazle::resetComms() {
     return true;
 }
 
+#elif defined(GW_WINDOWS)
+
+// The COM ports there are, the USB ones first (Windows' own serial driver for USB devices, usbser).
+std::vector<std::string> Greaseweazle::candidatePorts() {
+    std::vector<std::string> usb, rest;
+    HKEY k;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "HARDWARE\\DEVICEMAP\\SERIALCOMM", 0, KEY_READ, &k) != ERROR_SUCCESS) return usb;
+    for (DWORD i = 0;; i++) {
+        char name[256], value[256];
+        DWORD nl = sizeof name, vl = sizeof value - 1, type = 0;
+        if (RegEnumValueA(k, i, name, &nl, nullptr, &type, reinterpret_cast<BYTE*>(value), &vl) != ERROR_SUCCESS) break;
+        if (type != REG_SZ) continue;
+        value[vl] = 0;
+        (strstr(name, "USBSER") || strstr(name, "usbser") ? usb : rest).push_back(value);
+    }
+    RegCloseKey(k);
+    usb.insert(usb.end(), rest.begin(), rest.end());
+    return usb;
+}
+
+bool Greaseweazle::setBaud(int baud) {
+    DCB d{};
+    d.DCBlength = sizeof d;
+    if (!GetCommState(handle, &d)) return false;
+    d.BaudRate = DWORD(baud);
+    d.fBinary = TRUE; d.ByteSize = 8; d.Parity = NOPARITY; d.StopBits = ONESTOPBIT;
+    d.fParity = d.fOutxCtsFlow = d.fOutxDsrFlow = d.fDsrSensitivity = d.fOutX = d.fInX = d.fNull = d.fAbortOnError = FALSE;
+    d.fDtrControl = DTR_CONTROL_ENABLE; d.fRtsControl = RTS_CONTROL_ENABLE;
+    return SetCommState(handle, &d) != 0;
+}
+
+bool Greaseweazle::openPort(const std::string& p, std::string& err) {
+    HANDLE h = CreateFileA(("\\\\.\\" + p).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        const DWORD e = GetLastError();
+        err = p + (e == ERROR_ACCESS_DENIED ? " is in use by another program" : e == ERROR_FILE_NOT_FOUND ? " isn't there" : " couldn't be opened (error " + std::to_string(e) + ")");
+        return false;
+    }
+    handle = h; fd = 0; port = p;
+    SetupComm(h, 1 << 16, 1 << 16);
+    if (!setBaud(9600)) { err = p + " isn't a serial port that can be set up"; close(); return false; }
+    return true;
+}
+
+void Greaseweazle::close() {
+    if (handle) { CloseHandle(handle); handle = nullptr; }
+    fd = -1;
+}
+
+bool Greaseweazle::writeAll(const uint8_t* d, size_t n) {
+    COMMTIMEOUTS t{};
+    t.WriteTotalTimeoutConstant = 10000;
+    if (!SetCommTimeouts(handle, &t)) return false;
+    while (n) {
+        DWORD w = 0;
+        if (!WriteFile(handle, d, DWORD(n), &w, nullptr) || !w) return false;
+        d += w; n -= w;
+    }
+    return true;
+}
+
+long Greaseweazle::readSome(uint8_t* d, size_t n, int timeoutMs) {
+    // back at once with whatever is there, or with the first byte to come within the time
+    COMMTIMEOUTS t{};
+    t.ReadIntervalTimeout = MAXDWORD; t.ReadTotalTimeoutMultiplier = MAXDWORD; t.ReadTotalTimeoutConstant = DWORD(timeoutMs);
+    DWORD g = 0;
+    if (!SetCommTimeouts(handle, &t) || !ReadFile(handle, d, DWORD(n), &g, nullptr)) return -1;
+    return long(g);
+}
+
+bool Greaseweazle::readAll(uint8_t* d, size_t n, int timeoutMs) {
+    while (n) {
+        long g = readSome(d, n, timeoutMs);
+        if (g <= 0) return false;
+        d += g; n -= size_t(g);
+    }
+    return true;
+}
+
+bool Greaseweazle::resetComms() {
+    PurgeComm(handle, PURGE_RXCLEAR | PURGE_TXCLEAR | PURGE_RXABORT | PURGE_TXABORT);
+    setBaud(10000);
+    setBaud(9600);
+    Sleep(20);
+    PurgeComm(handle, PURGE_RXCLEAR);
+    return true;
+}
+
 #else   // no serial ports here
+
+long Greaseweazle::readSome(uint8_t*, size_t, int) { return -1; }
 
 std::vector<std::string> Greaseweazle::candidatePorts() { return {}; }
 bool Greaseweazle::setBaud(int) { return false; }
@@ -242,13 +349,52 @@ bool Greaseweazle::head(int h, std::string& err) {
     return cmd({Head, 3, uint8_t(h)}, err);
 }
 
-bool Greaseweazle::writeProtected() {
+int Greaseweazle::pin(int n) {
     std::string e;
-    if (!cmd({GetPin, 3, 28}, e)) return false;
+    if (!cmd({GetPin, 3, uint8_t(n)}, e)) return -1;
     uint8_t v = 1;
-    if (!readAll(&v, 1)) return false;
-    return v == 0;                                                   // /WRPROT is active low
+    if (!readAll(&v, 1)) return -1;
+    return v ? 1 : 0;
 }
+
+bool Greaseweazle::restart(std::string& err) {
+    const std::string p = port;
+    close();
+    return open(p, err);
+}
+
+std::string Greaseweazle::signals() {
+    std::string s;
+    for (auto [n, what] : {std::pair<int, const char*>{8, "index"}, {26, "track 0"}, {28, "write protect"}, {34, "pin 34"}}) {
+        const int v = pin(n);
+        s += std::string(s.empty() ? "" : ", ") + what + (v < 0 ? " ?" : v ? " high" : " low");
+    }
+    // two turns' worth of looking at the index line itself: a pulse lasts a few thousandths of a second
+    const auto t0 = std::chrono::steady_clock::now();
+    int looks = 0, low = 0, pulses = 0, last = 1;
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(450)) {
+        const int v = pin(8);
+        if (v < 0) break;
+        looks++; low += !v; pulses += last && !v; last = v;
+    }
+    return s + "; index line: " + std::to_string(pulses) + " pulses in 0.45s (" + std::to_string(low) + " of " + std::to_string(looks) + " looks low)";
+}
+
+// With the ribbon the wrong way round at one end, the drive's outputs meet ground: "track 0" stays on
+// wherever the head is sent.
+bool Greaseweazle::cableReversed() {
+    std::string e;
+    if (!seek(10, e)) return false;
+    const bool stuck = pin(26) == 0;
+    seek(0, e);
+    return stuck;
+}
+
+const char* Greaseweazle::reversedText() {
+    return "The drive's cable looks to be the wrong way round at one end (unplug it before turning it). Is its light on all the time?";
+}
+
+bool Greaseweazle::writeProtected() { return pin(28) == 0; }         // /WRPROT is active low
 
 bool Greaseweazle::readFlux(int revs, std::vector<uint32_t>& flux, std::vector<uint32_t>& index, std::string& err) {
     flux.clear(); index.clear();
@@ -258,15 +404,9 @@ bool Greaseweazle::readFlux(int revs, std::vector<uint32_t>& flux, std::vector<u
         std::vector<uint8_t> dat;
         uint8_t buf[4096];
         for (;;) {
-#ifdef GW_POSIX
-            pollfd pf{fd, POLLIN, 0};
-            if (poll(&pf, 1, 3000) <= 0) { err = "The flux stopped coming"; return false; }
-            ssize_t g = ::read(fd, buf, sizeof buf);
-            if (g < 0) { if (errno == EAGAIN || errno == EINTR) continue; err = "Read error"; return false; }
+            long g = readSome(buf, sizeof buf, 3000);
+            if (g <= 0) { err = g ? "Read error" : "The flux stopped coming"; return false; }
             dat.insert(dat.end(), buf, buf + g);
-#else
-            (void)buf; err = "No serial ports"; return false;
-#endif
             if (!dat.empty() && dat.back() == 0) break;
         }
         std::string e2;

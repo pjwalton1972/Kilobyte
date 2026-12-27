@@ -66,7 +66,7 @@ with their original business software and suit a computer better; the desktop ve
 
 - **Games library:** each computer's games shown as their box art, fetched for a whole collection at once (or a drawn tape, disk or cartridge for anything without a cover), in folders, sorted by name or by when you last played them.
 - **Files:** tapes, disks, cartridges, snapshots and hard disk images in the usual formats, also inside ZIPs. Open a file and the right computer starts with it; a ZIP with several disks asks which to start with.
-- **Saving:** what a program saves goes back into its disk or tape file. New blank disks and tapes for every computer that uses them; second drives (the Amiga's DF1:, the MAX-80's drive B); hard disks for the 486 and Pentium PCs, PC/XT, Mac, Atari ST, Apple II, BBC and more.
+- **Saving:** what a program saves goes back into its disk or tape file. New blank disks and tapes for every computer that uses them; second drives (the Amiga's DF1:, the MAX-80's drive B); a real floppy drive for the Amiga through a Greaseweazle (computers only); hard disks for the 486 and Pentium PCs, PC/XT, Mac, Atari ST, Apple II, BBC and more.
 - **Keyboards:** on-screen keyboards laid out like each real machine (several drawn from photos), a real keyboard mapped key by key, and text pasted in and typed for you.
 - **Controllers and mice:** any game controller, with each computer's buttons set up for it and remappable; a mouse for the mouse-driven computers.
 - **Save states:** save and load at any moment, and Resume puts you back where you left off.

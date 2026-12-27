@@ -251,6 +251,7 @@ private:
                 if (formatTrack) {
                     int r = formatTrack(drive(), physical(track), side(), ids, count, size);
                     if (r == 1) { finish(0x12); break; }                 // write protected
+                    if (r == 2) { finish(0x10); break; }                 // the drive isn't ready
                     if (r == 0) { settling = true; phase = FINISH; timer = 2000; break; }
                 }
                 std::vector<uint8_t>* image = images[drive()];

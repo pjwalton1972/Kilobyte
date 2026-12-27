@@ -110,15 +110,19 @@ public:
     virtual std::vector<uint8_t> tapeImage() { return {}; }
     virtual std::string tapeImageExt() const { return ""; }
     virtual void diskEject() {}
-    // A real floppy through a Greaseweazle in place of drive 0's image (BBC):
+    // A real floppy through a Greaseweazle in place of an image (the BBC's drive 0; the Amiga's DF0: or DF1:):
     // port "" finds one; bus 1 IBM/PC (unit 0 A, 1 B) or 2 Shugart (units 0-3).
-    virtual bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err) {
-        (void)port; (void)bus; (void)unit; (void)drive80; err = "Not on this computer"; return false;
+    virtual bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err, int drive = 0) {
+        (void)port; (void)bus; (void)unit; (void)drive80; (void)drive; err = "Not on this computer"; return false;
     }
     virtual void liveDiscDisconnect() {}
     virtual std::string liveDiscStatus() const { return ""; }
     virtual bool liveDiscConnected() const { return false; }
     virtual void liveDiscReread() {}
+    // Reading the whole of it for an image file: how many of its 160 tracks are done, all of them
+    // when image is filled in; bad = sectors that couldn't be read. -1: it isn't being copied.
+    virtual bool liveDiscCopy(bool start) { (void)start; return false; }
+    virtual int liveDiscCopied(std::vector<uint8_t>& image, int& bad) { (void)image; (void)bad; return -1; }
     // A LaserVision disc side in a Philips VP415 (BBC Domesday): a BeebSCSI LUN image.
     virtual bool laserDiscInsert(const std::string& path, std::string& err) { (void)path; err = "Not on this computer"; return false; }
     virtual void laserDiscEject() {}

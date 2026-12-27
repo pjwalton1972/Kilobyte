@@ -27,6 +27,16 @@ std::vector<Sector> decode(const std::vector<uint32_t>& flux, uint32_t freq, boo
 // filled out with gap to cover a little over one revolution at rpm.
 std::vector<uint32_t> encode(const std::vector<Sector>& secs, uint32_t freq, bool mfm, double rpm = 300.0);
 
+// The cells themselves (1 = a flux change), h ticks each to begin with, through the same
+// phase-locked loop: steady is slower to follow the disc, quick faster. starts, if given,
+// is filled with the cell reached at each of the times in marks (index pulses, in ticks).
+enum class Pll { Normal, Steady, Quick };
+std::vector<uint8_t> cells(const std::vector<uint32_t>& flux, double h, Pll pll = Pll::Normal,
+                           const std::vector<uint32_t>* marks = nullptr, std::vector<size_t>* starts = nullptr);
+// and back: MFM cells to flux durations, each change moved by up to precomp ticks away from
+// the one it's crowded by, as inner tracks want.
+std::vector<uint32_t> fromCells(const std::vector<uint8_t>& cells, double h, double precomp = 0);
+
 uint16_t crc16(const uint8_t* d, size_t n, uint16_t crc = 0xFFFF);
 
 }   // namespace flux

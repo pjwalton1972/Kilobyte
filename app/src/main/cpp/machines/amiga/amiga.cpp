@@ -939,6 +939,7 @@ void Amiga::buildTrack(Disk& dsk) {
 }
 
 void Amiga::flushTrack(Disk& dsk) {
+    if (dsk.live) { liveWritten(dsk); return; }
     if (!dsk.trackDirty || dsk.trackCyl < 0 || dsk.trackCyl > 79) { dsk.trackDirty = false; return; }
     dsk.trackDirty = false;
     const auto& t = dsk.track;
@@ -976,6 +977,7 @@ void Amiga::diskTick() {
         if (!d.motor) continue;
         if ((d.wordTimer -= 2) > 0) { d.newWord = false; continue; }
         d.wordTimer += DISK_WORD_CCK2;
+        if (d.live) { d.newWord = liveTurn(d, i); continue; }
         if (d.trackCyl != d.cyl || d.trackSide != d.side) { flushTrack(d); buildTrack(d); }
         d.pos++;
         d.newWord = true;                            // a new word under the head this tick
@@ -988,6 +990,7 @@ void Amiga::diskTick() {
     Disk& dsk = drv[1].selected && !drv[0].selected ? drv[1] : drv[0];
     if (!dsk.motor || !dsk.newWord) return;
     dsk.newWord = false;
+    if (dsk.live) { livePaula(dsk); return; }
     uint16_t w = dsk.inserted ? dsk.track[dsk.pos] : 0;
     bool sync = w == dsksync;
     dskbytr = uint16_t(0x8000 | (dskDmaLeft > 0 && dmaOn(4) ? 0x4000 : 0) | (dskDmaWrite ? 0x2000 : 0) | (sync ? 0x1000 : 0) | (w & 0xFF));
@@ -1005,6 +1008,127 @@ void Amiga::diskTick() {
         intreq |= 0x0002; updateIpl();
         if (dskDmaWrite) flushTrack(dsk);
     }
+}
+
+// ---- a real disk, through a Greaseweazle (core/livetracks.h)
+
+bool Amiga::liveDiscConnect(const std::string& port, int bus, int unit, bool, std::string& err, int drive) {
+    if (drive < 0 || drive >= floppyDrives()) { err = "There's no drive DF" + std::to_string(drive) + ":"; return false; }
+    liveDiscDisconnect();
+    auto l = std::make_unique<LiveTracks>();
+    if (!l->connect(port, bus, unit, err)) return false;
+    driveEject(drive);
+    Disk& d = drv[drive];
+    d.live = std::move(l);
+    d.liveChanges = d.live->changes() - 1;
+    liveFrame(d);
+    return true;
+}
+
+void Amiga::liveDiscDisconnect() {
+    for (int i = 0; i < 2; i++) if (drv[i].live) driveEject(i);
+}
+
+bool Amiga::liveDiscCopy(bool start) {
+    for (auto& d : drv) if (d.live) {
+        if (!start) d.live->copyStop();
+        else if (!d.live->discIn()) return false;
+        else { liveWritten(d); d.live->copyStart(); }
+        return true;
+    }
+    return false;
+}
+
+int Amiga::liveDiscCopied(std::vector<uint8_t>& image, int& bad) {
+    for (auto& d : drv) if (d.live) return d.live->copyProgress(&image, bad);
+    return -1;
+}
+
+// Once a frame: has a disk gone in or out?
+void Amiga::liveFrame(Disk& d) {
+    if (!d.live) return;
+    if (d.motor) d.live->busy();
+    d.writeProtected = d.live->writeProtected();
+    const int n = d.live->changes();
+    if (d.live->unsure() && d.written.empty()) d.liveTrack.reset();
+    if (n != d.liveChanges) {
+        d.liveChanges = n;
+        d.liveTrack.reset(); d.written.clear();
+        d.changed = true;
+        // one disk straight after another: the Amiga sees the first come out
+        d.liveOut = d.inserted ? 75 : 0;
+        d.inserted = false;
+    }
+    if (d.liveOut > 0) { d.liveOut--; return; }
+    d.inserted = d.live->discIn();
+}
+
+// The next sixteen cells come under the head. False while the track is still on its way.
+bool Amiga::liveTurn(Disk& d, int unit) {
+    if (!d.inserted) return true;
+    if (d.trackCyl != d.cyl || d.trackSide != d.side) {
+        liveWritten(d);
+        d.liveTrack.reset();
+        d.trackCyl = d.cyl; d.trackSide = d.side;
+    }
+    if (!d.liveTrack && !(d.liveTrack = d.live->get(d.cyl, d.side))) return false;
+    d.bitPos += 16;
+    if (d.bitPos >= d.liveTrack->size()) {
+        d.bitPos %= d.liveTrack->size();
+        if (unit == 0 || d.selected) { cia[1].icr |= 0x10; ciaIrqCheck(); }
+    }
+    return true;
+}
+
+// What the Amiga has written to a track goes off to be put on the disk.
+void Amiga::liveWritten(Disk& d) {
+    if (d.written.empty()) return;
+    auto now = std::make_shared<const LiveTracks::Cells>(std::move(d.written));
+    d.written.clear();
+    d.liveTrack = now;
+    d.live->wrote(d.trackCyl, d.trackSide, now, d.writeStart);
+}
+
+void Amiga::livePaula(Disk& d) {
+    if (!d.inserted || !d.liveTrack) {               // nothing in: nothing read, and what's written goes nowhere
+        if (dskDmaLeft > 0 && dmaOn(4) && !(dskWaitSync && !dskDmaWrite)) {
+            if (!dskDmaWrite) chipWrite16(dskpt, 0);
+            dskpt = (dskpt + 2) & 0x1FFFFE;
+            if (--dskDmaLeft == 0) { intreq |= 0x0002; updateIpl(); }
+        }
+        return;
+    }
+    if (dskDmaLeft > 0 && dskDmaWrite && dmaOn(4)) {
+        if (d.written.empty()) { d.written = *d.liveTrack; d.writeStart = d.bitPos; }
+        const uint16_t w = chipRead16(dskpt);
+        if (!d.writeProtected) for (size_t i = 0; i < 16; i++) d.written[(d.bitPos + i) % d.written.size()] = (w >> (15 - i)) & 1;
+        dskpt = (dskpt + 2) & 0x1FFFFE;
+        if (--dskDmaLeft == 0) {
+            intreq |= 0x0002; updateIpl();
+            if (d.writeProtected) d.written.clear(); else liveWritten(d);
+        }
+        return;
+    }
+    const LiveTracks::Cells& c = d.written.empty() ? *d.liveTrack : d.written;
+    for (size_t i = 0; i < 16; i++) {
+        liveShift = uint16_t(liveShift << 1 | c[(d.bitPos + i) % c.size()]);
+        const bool sync = liveShift == dsksync, whole = ++liveBits >= 16;
+        if (whole || (sync && (adkcon & 0x0400))) {
+            if (whole || dskWaitSync) diskWord(liveShift, sync);
+            liveBits = 0;                            // (the sync word lines the rest up with it)
+        } else if (sync) { intreq |= 0x1000; updateIpl(); }
+    }
+}
+
+// A word off a real disk, into Paula
+void Amiga::diskWord(uint16_t w, bool sync) {
+    dskbytr = uint16_t(0x8000 | (dskDmaLeft > 0 && dmaOn(4) ? 0x4000 : 0) | (sync ? 0x1000 : 0) | (w & 0xFF));
+    if (sync) { intreq |= 0x1000; updateIpl(); }
+    if (dskDmaLeft <= 0 || !dmaOn(4) || dskDmaWrite) return;
+    if (dskWaitSync) { if (sync) dskWaitSync = false; return; }
+    chipWrite16(dskpt, w);
+    dskpt = (dskpt + 2) & 0x1FFFFE;
+    if (--dskDmaLeft == 0) { intreq |= 0x0002; updateIpl(); }
 }
 
 // ------------------------------------------------------------------ CIAs
@@ -1131,6 +1255,7 @@ void Amiga::diskStep(Disk& dsk) {
     if (dsk.dirIn) { if (dsk.cyl < 83) dsk.cyl++; }
     else if (dsk.cyl > 0) dsk.cyl--;
     if (dsk.inserted) dsk.changed = false;
+    else if (dsk.live) dsk.live->looked();
 }
 
 void Amiga::ciaTick(int n) {
@@ -1644,6 +1769,7 @@ void Amiga::runOneFrame() {
 }
 
 int Amiga::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
+    for (auto& d : drv) liveFrame(d);
     for (int k = 0; k < 8 && turbo(); k++) { audioOut = nullptr; runOneFrame(); }
     audioOut = audio; audioN = 0; audioMax = maxSamples;
     runOneFrame();
@@ -1685,6 +1811,7 @@ bool Amiga::load(const uint8_t* data, size_t len, const std::string& ext, bool a
     }
     if (len != ADF_SIZE) { err = len > ADF_SIZE ? "Only standard 880K ADF disks work (no DMS or extended ADFs)" : "Not an Amiga ADF disk (880K)"; return false; }
     Disk& dsk = drv[loadDrive];
+    if (dsk.live) driveEject(loadDrive);              // the real drive goes back to being a pretend one
     flushTrack(dsk);
     dsk.image.assign(data, data + len);
     dsk.inserted = true; dsk.dirty = false; dsk.changed = true; dsk.writeProtected = false;
@@ -1703,7 +1830,7 @@ bool Amiga::driveLoad(int d, const uint8_t* data, size_t len, const std::string&
 }
 
 std::vector<uint8_t> Amiga::driveImage(int d) {
-    if (d < 0 || d > 1 || !drv[d].inserted) return {};
+    if (d < 0 || d > 1 || !drv[d].inserted || drv[d].live) return {};
     flushTrack(drv[d]);
     return drv[d].image;
 }
@@ -1711,11 +1838,13 @@ std::vector<uint8_t> Amiga::driveImage(int d) {
 void Amiga::driveEject(int d) {
     if (d < 0 || d > 1) return;
     Disk& dsk = drv[d];
+    if (dsk.live) { liveWritten(dsk); dsk.live->disconnect(); dsk.live.reset(); dsk.liveTrack.reset(); }
     flushTrack(dsk);
     dsk.image.clear(); dsk.inserted = false; dsk.changed = true; dsk.motor = false; dsk.trackCyl = -1;
 }
 
 std::vector<uint8_t> Amiga::diskImage() {
+    if (drv[0].live) return {};                       // (it's on the real disk)
     flushTrack(dsk);
     return dsk.image;
 }
@@ -1827,6 +1956,7 @@ bool Amiga::loadState(const uint8_t* data, size_t len) {
     r.bytes(ideReg, sizeof ideReg); ideStatus = r.u8(); ideError = r.u8(); ideDevCtl = r.u8();
     gayleCs = r.u8(); gayleIrq = r.u8(); gayleInten = r.u8(); gayleCfg = r.u8();
     ideBufLen = 0; ideSectorsLeft = 0;
+    for (auto& d : drv) if (d.live) { d.liveTrack.reset(); d.written.clear(); d.changed = true; }      // (it may not be the disk it was)
     dsk.trackCyl = -1;
     dsk.motor = dsk.motor && dsk.inserted;
     drv[1].trackCyl = -1; drv[1].motor = false; drv[1].selected = false;

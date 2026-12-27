@@ -5,8 +5,8 @@
 // the port, selects a drive on the IBM/PC or Shugart bus, seeks, and reads
 // and writes a track's flux: times between flux changes in sample ticks.
 //
-// Blocking calls, meant for a thread of their own. Mac and Linux (POSIX serial
-// ports); elsewhere open() says it can't.
+// Blocking calls, meant for a thread of their own. Mac, Linux and Haiku (POSIX
+// serial ports) and Windows; elsewhere open() says it can't.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -38,12 +38,20 @@ public:
     // One revolution's flux written from the index to the index.
     bool writeFlux(const std::vector<uint32_t>& flux, std::string& err);
     bool writeProtected();
+    // An input from the drive: 26 track 0, 28 write protect, 34 disc change (or, on Amiga and
+    // Shugart drives, ready); all low when true. -1 = couldn't be read.
+    bool restart(std::string& err);          // the port closed and opened again
+    std::string signals();                   // the drive's signals, for the log
+    bool cableReversed();                    // no index, and every signal seems to be on: is it?
+    static const char* reversedText();
+    int pin(int n);
 
     // Ports that might be Greaseweazles (USB modems).
     static std::vector<std::string> candidatePorts();
 
 private:
-    int fd = -1;
+    int fd = -1;                             // on Windows, 0 while handle is open
+    void* handle = nullptr;
     std::string port;
     uint32_t freq = 72000000;
     int major = 0, minor = 0, hwModel = 0, hwSub = 0;
@@ -53,6 +61,7 @@ private:
     bool setBaud(int baud);
     bool writeAll(const uint8_t* d, size_t n);
     bool readAll(uint8_t* d, size_t n, int timeoutMs = 3000);
+    long readSome(uint8_t* d, size_t n, int timeoutMs);       // what has come, up to n; 0 = nothing in time, -1 = an error
     bool cmd(const std::vector<uint8_t>& c, std::string& err, int timeoutMs = 3000);
     bool getInfo(std::string& err);
     bool resetComms();

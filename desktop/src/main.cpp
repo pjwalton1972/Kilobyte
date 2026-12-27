@@ -14,6 +14,8 @@
 #include "imgui_impl_sdlrenderer3.h"
 
 #include "core/factory.h"
+#include "core/greaseweazle.h"
+#include "core/livedisc.h"
 #include "core/machine.h"
 #include "core/media.h"
 #include "core/netservices.h"
@@ -23,8 +25,6 @@
 #include "detect.h"
 #ifdef KB_RETROBEEB
 #include "../products/retrobeeb/icon_gen.h"
-#include "core/greaseweazle.h"
-#include "core/livedisc.h"
 #else
 #include "gen/icon_gen.h"
 #endif
@@ -391,8 +391,10 @@ private:
     void restart() { if (prof) { const GenProfile* p = prof; prof = nullptr; switchTo(p, model); } }
     void applyOptions();
     void installIncludedDiscs();
-#ifdef KB_RETROBEEB
     MenuNode greaseweazleMenu();
+    int gwCopied = -1;                  // tracks of a real disk copied to an .ADF so far (-1: not copying)
+    void copyRealDisk();
+#ifdef KB_RETROBEEB
     MenuNode laserDiscMenu();
 #endif
     void openData(const std::string& name, const Bytes& data, const std::string& sourcePath);
@@ -2016,29 +2018,38 @@ static std::vector<MenuNode> retrobeebMenus(std::vector<MenuNode> in) {
 }
 #endif
 
-#ifdef KB_RETROBEEB
-// A real disc drive through a Greaseweazle, in place of drive 0's image.
+// A real disc drive through a Greaseweazle, in place of drive 0's image (or the Amiga's DF1:'s).
 MenuNode App::greaseweazleMenu() {
     using N = MenuNode;
     std::vector<N> g;
     bool on = m->liveDiscConnected();
+    const bool amiga = std::string(prof->family) == "amiga";
+    const int at = amiga && m->floppyDrives() > 1 && settings.geti("gwAmigaDrive", 0) ? 1 : 0;
     std::string bus = settings.get("gwDrive"), port = settings.get("gwPort");
     if (bus.empty()) bus = "A";
     bool forty = settings.get("gwTracks") == "40";
     std::string st = m->liveDiscStatus();
     if (!st.empty()) g.push_back(N::item(st, nullptr, 0, false, false));
     if (!on) {
-        g.push_back(N::item("Connect", [this, bus, port, forty] {
+        g.push_back(N::item(at ? "Connect as DF1:" : amiga ? "Connect as DF0:" : "Connect", [this, bus, port, forty, amiga, at] {
             int b = (bus == "A" || bus == "B") ? 1 : 2;
             int u = bus == "A" ? 0 : bus == "B" ? 1 : atoi(bus.c_str());
             std::string err;
-            if (m->liveDiscConnect(port, b, u, !forty, err)) {
-                drivePath[0].clear();
+            if (amiga) writeBackDisk(true);
+            if (m->liveDiscConnect(port, b, u, amiga || !forty, err, at)) {
+                drivePath[at].clear();
+                driveLast[at].clear();
+                if (amiga && !at) { diskPath.clear(); loadedDisk.clear(); }
                 toast("Greaseweazle: " + m->liveDiscStatus());
             } else toast("Greaseweazle: " + err);
         }));
     } else {
         g.push_back(N::item("Disc Changed (Read It Again)", [this] { m->liveDiscReread(); toast("The disc will be read again"); }));
+        if (amiga && gwCopied < 0) g.push_back(N::item("Copy the Disk to an .ADF File", [this] {
+            if (m->liveDiscCopy(true)) { gwCopied = 0; toast("Copying the disk: carry on, or wait"); }
+            else toast("There's no disk in the drive");
+        }));
+        if (gwCopied >= 0) g.push_back(N::item("Stop Copying (" + std::to_string(gwCopied) + " of 160 tracks done)", [this] { m->liveDiscCopy(false); gwCopied = -1; toast("Copying stopped"); }));
         g.push_back(N::item("Disconnect", [this] { m->liveDiscDisconnect(); toast("Greaseweazle disconnected"); }));
     }
     g.push_back(N::sep());
@@ -2049,7 +2060,11 @@ MenuNode App::greaseweazleMenu() {
         d.push_back(N::item(lab, [this, x] { settings.set("gwDrive", x); }, 0, bus == x, !on));
     }
     g.push_back(N::sub("Drive", d));
-    g.push_back(N::sub("Drive Type", {
+    if (amiga && m->floppyDrives() > 1) g.push_back(N::sub("Use It As", {
+        N::item("DF0:", [this] { settings.set("gwAmigaDrive", "0"); }, 0, !at, !on),
+        N::item("DF1:", [this] { settings.set("gwAmigaDrive", "1"); }, 0, at == 1, !on),
+    }));
+    if (!amiga) g.push_back(N::sub("Drive Type", {
         N::item("80 Track (40-track discs double-stepped)", [this] { settings.set("gwTracks", "80"); }, 0, !forty, !on),
         N::item("40 Track", [this] { settings.set("gwTracks", "40"); }, 0, forty, !on),
     }));
@@ -2071,7 +2086,27 @@ MenuNode App::greaseweazleMenu() {
     }));
     return N::sub("Greaseweazle", g);
 }
-#endif
+
+// The disk in the real drive has been read, or some more of it.
+void App::copyRealDisk() {
+    if (gwCopied < 0) return;
+    Bytes adf;
+    int bad = 0;
+    const int n = m->liveDiscConnected() ? m->liveDiscCopied(adf, bad) : -1;
+    if (n < 0) { gwCopied = -1; toast("The disk wasn't copied: the drive stopped, or the disk came out"); return; }
+    if (n < 160) {
+        if (n / 40 > gwCopied / 40) toast("Copying the disk: " + std::to_string(n / 2) + " of 80 cylinders");
+        gwCopied = n;
+        return;
+    }
+    m->liveDiscCopy(false);
+    gwCopied = -1;
+    const std::string dir = documentsDir(prof->familyName);
+    std::string path;
+    for (int i = 1;; i++) { path = dir + "Disk" + std::to_string(i) + ".adf"; if (!SDL_GetPathInfo(path.c_str(), nullptr)) break; }
+    if (!writeFileAtomic(path, adf)) { toast("Couldn't make " + baseName(path)); return; }
+    toast("Copied to " + path + (bad ? ". " + std::to_string(bad) + " of its 1760 sectors couldn't be read" : ""));
+}
 
 #ifdef KB_RETROBEEB
 // The Domesday system's LaserVision player (a Master with the VFS ROM): a disc
@@ -2184,13 +2219,11 @@ std::vector<MenuNode> App::buildMenus() {
                 insertNewDisk("img", [](int) { return Bytes(409600, 0xE5); }, "in drive A: format it with FORMAT A:");
             }));
         if (!nd.empty()) file.push_back(N::sub("New Blank Disk", nd));
-#ifdef KB_RETROBEEB
-        if (fam == "bbc") {
-#if !defined(KB_IOS) && !defined(KB_CONSOLE)
-            file.push_back(greaseweazleMenu());   // no USB serial for it on an iPhone, iPad or console
+#if !defined(KB_IOS) && !defined(KB_CONSOLE)      // no USB serial for it on an iPhone, iPad or console
+        if (fam == "amiga" || (fam == "bbc" && std::string(APP_NAME) == "RetroBeeb")) file.push_back(greaseweazleMenu());
 #endif
-            file.push_back(laserDiscMenu());
-        }
+#ifdef KB_RETROBEEB
+        if (fam == "bbc") file.push_back(laserDiscMenu());
 #endif
         for (int d = 1; d < std::min(4, m->floppyDrives()); d++) {
             std::vector<N> dm;
@@ -4376,9 +4409,7 @@ bool App::init() {
     library.ren = ren;
     library.win = win;
     library.prefDir = prefDir;
-#ifdef KB_RETROBEEB
     LiveDisc::setLogFile(prefDir + "greaseweazle.log");       // what the real disc drive did, for finding faults
-#endif
     library.openGame = [this](const std::string& p) { openPath(p); };
     library.openOther = [this] { showGames = false; showOpenDialog(); };
     library.toast = [this](const std::string& t) { toast(t); };
@@ -4717,6 +4748,7 @@ void App::run() {
         if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(10); lastTick = 0; continue; }
         if (!parallel) { framesRun = 0; runFrames(); }
         writeBackDisk(false);
+        copyRealDisk();
         writeBackTape(false);
         if (SDL_GetTicks() - lastHdFlush > 5000) { lastHdFlush = SDL_GetTicks(); flushHardDisk(); }
 

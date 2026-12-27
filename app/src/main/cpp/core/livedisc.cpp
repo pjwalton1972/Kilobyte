@@ -17,19 +17,23 @@ std::string logPath;
 void LiveDisc::setLogFile(const std::string& path) { std::lock_guard<std::mutex> l(logLock); logPath = path; }
 std::string LiveDisc::logFile() { std::lock_guard<std::mutex> l(logLock); return logPath; }
 
-void LiveDisc::log(const char* fmt, ...) {
+void LiveDisc::logLine(const char* text) {
     std::lock_guard<std::mutex> l(logLock);
     if (logPath.empty()) return;
     FILE* f = fopen(logPath.c_str(), "a");
     if (!f) return;
     static long long t0 = nowMs();
-    fprintf(f, "%8.3f ", (nowMs() - t0) / 1000.0);
+    fprintf(f, "%8.3f %s\n", (nowMs() - t0) / 1000.0, text);
+    fclose(f);
+}
+
+void LiveDisc::log(const char* fmt, ...) {
+    char text[1024];
     va_list a;
     va_start(a, fmt);
-    vfprintf(f, fmt, a);
+    vsnprintf(text, sizeof text, fmt, a);
     va_end(a);
-    fputc('\n', f);
-    fclose(f);
+    logLine(text);
 }
 
 // "10 sectors, 10 good, C 5 R 0-9" in a few words
@@ -78,10 +82,22 @@ bool LiveDisc::spinUp(std::string& err) {
         if (!gw.setStepRate(cfg.drive80 ? 6000 : 12000, 25, err)) return false;
         curCyl = -1;                                   // and find track 0 again
         if (!gw.motor(true)) { err = "The drive's motor didn't start"; return false; }
+        log("motor on");
         motorOn = true;
         wprot = gw.writeProtected();                   // another disc may be in now
     }
     lastAccess = nowMs();
+    return true;
+}
+
+// The index pulse has gone missing: everything from the beginning, as when connecting.
+bool LiveDisc::startAgain(std::string& err) {
+    log("  no index pulse; the drive's signals: %s. Starting it again", gw.signals().c_str());
+    gw.motor(false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    motorOn = false; curCyl = -1;
+    if (!gw.restart(err) || !gw.selectDrive(cfg.bus, cfg.unit, err) || !spinUp(err)) { log("  %s", err.c_str()); return false; }
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
     return true;
 }
 
@@ -108,14 +124,17 @@ bool LiveDisc::readTrack(int t, int side, int tries, std::vector<flux::Sector>& 
         std::vector<uint32_t> fl, idx;
         if (!gw.readFlux(revs, fl, idx, err)) {
             log("read t%d s%d failed: %s (trying again)", t, side, err.c_str());
+            if (err.rfind("No index", 0) == 0) { std::string e3; startAgain(e3); }
             // a disc just put in may still be getting up to speed, or the head lost its place:
             // wait, find track 0 again, and have another go
             std::this_thread::sleep_for(std::chrono::milliseconds(1200));
             curCyl = -1;
             std::string e2;
-            if (!gw.seek(0, e2) || !seekTo(t, side, err) || !gw.readFlux(revs, fl, idx, err)) return false;
+            if (!gw.seek(0, e2) || !seekTo(t, side, err) || !gw.readFlux(revs, fl, idx, err)) { log("  still nothing: %s", err.c_str()); return false; }
+            log("  it worked the second time");
             err.clear();
         }
+        lostIndex = false;
         if (idx.size() >= 2) {
             double ticks = double(idx.back() - idx.front()) / double(idx.size() - 1);
             if (ticks > 0) rpm = 60.0 * gw.sampleFreq() / ticks;
@@ -147,7 +166,7 @@ bool LiveDisc::connect(const Config& c, std::vector<uint8_t>* img, std::string& 
     if (!gw.selectDrive(c.bus, c.unit, err)) return fail(err);
     // 40-track drives step slowly (6ms a track at best); 80-track ones can go faster
     if (!gw.setStepRate(c.drive80 ? 6000 : 12000, 25, err)) return fail(err);
-    motorOn = false; curCyl = -1; doubleStep = false;
+    motorOn = false; curCyl = -1; doubleStep = false; lostIndex = false;
     if (!detect(err)) {
         if (!unrecognised) return fail(err);
         // a blank (or foreign) disc: connect anyway, so that it can be formatted
@@ -181,7 +200,11 @@ bool LiveDisc::detect(std::string& err) {
         if (!gw.readFlux(2, fl, idx, err)) {
             // no index yet: the drive may still be getting up to speed
             std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-            if (!gw.readFlux(2, fl, idx, err)) { doubleStep = wasDouble; return false; }
+            if (!gw.readFlux(2, fl, idx, err)) {
+                doubleStep = wasDouble;
+                if (gw.cableReversed()) err = Greaseweazle::reversedText();
+                return false;
+            }
         }
         flux0 = fl.size();
         fm = flux::decode(fl, gw.sampleFreq(), false);
@@ -235,6 +258,7 @@ void LiveDisc::disconnect() {
 void LiveDisc::reread() {
     std::lock_guard<std::mutex> l(m);
     redetect = true;
+    lostIndex = false;
     for (auto& t : trk) if (t.gen == t.savedGen) { t.state = UNREAD; t.present = 0; }
 }
 
@@ -280,7 +304,8 @@ void LiveDisc::wrote(int t, int side) {
 }
 
 bool LiveDisc::formatTrack(int t, int side, const std::vector<flux::Sector>& secs, bool mfmEnc) {
-    if (wprot) return false;
+    if (t == 0) lostIndex = false;                     // a fresh start
+    if (wprot || lostIndex) return false;
     int maxT = cfg.drive80 && !doubleStep ? 80 : 40;
     if (t < 0 || t >= maxT || side < 0 || side > 1) return true;     // off the disc: nothing to do
     Track& k = trk[t * 2 + side];
@@ -379,7 +404,19 @@ bool LiveDisc::writeTrack(int t, int side, std::string& err) {
         unsigned long long ticks = 0;
         for (uint32_t v : fl) ticks += v;
         log("write t%d s%d (cyl %d) try %d: %s, %s, %zu flux, %.1f ms at %.1f rpm", t, side, curCyl, attempt + 1, enc ? "MFM" : "FM", describe(secs).c_str(), fl.size(), ticks * 1000.0 / gw.sampleFreq(), rpm);
-        if (!gw.writeFlux(fl, err)) { log("  write failed: %s", err.c_str()); return false; }
+        if (!gw.writeFlux(fl, err)) {
+            log("  write failed: %s", err.c_str());
+            if (err.rfind("No index", 0) != 0) return false;
+            std::string e2;
+            if (!startAgain(e2) || !seekTo(t, side, e2) || !gw.writeFlux(fl, e2)) {
+                log("  and again: %s", e2.empty() ? err.c_str() : e2.c_str());
+                lostIndex = true;                          // no use going on with the other tracks
+                return false;
+            }
+            log("  written at the second go");
+            err.clear();
+        }
+        lostIndex = false;
         // read it back to be sure
         std::vector<flux::Sector> back;
         if (!readTrack(t, side, 2, back, enc, err, 1)) { log("  read back failed: %s", err.c_str()); return false; }
@@ -442,7 +479,7 @@ void LiveDisc::run() {
             did = true;
         }
         if (!did && stop) break;
-        if (!did && motorOn && nowMs() - lastAccess > 2500) { gw.motor(false); motorOn = false; cached = true; }
+        if (!did && motorOn && nowMs() - lastAccess > 2500) { gw.motor(false); motorOn = false; cached = true; log("motor off"); }
         // Once the drive has stopped and the BBC has left the disc alone a moment, what was
         // read can't be trusted (the disc may have been changed, as on a real drive): the
         // tracks are read again when next wanted. Tracks still to be written are kept.

@@ -22,12 +22,17 @@ namespace {
 // pulls the cell window most of the way into line (phase), and nudges the clock
 // a little (frequency) while it's in step. That rides out the peak shift of the
 // inner tracks, where flux changes crowd and push each other about.
-std::vector<uint8_t> toCells(const std::vector<uint32_t>& flux, double h, double periodAdj = 0.05, double phaseAdj = 0.60) {
+std::vector<uint8_t> toCells(const std::vector<uint32_t>& flux, double h, double periodAdj = 0.05, double phaseAdj = 0.60,
+                             const std::vector<uint32_t>* marks = nullptr, std::vector<size_t>* starts = nullptr) {
     std::vector<uint8_t> bits;
+    uint64_t now = 0;
+    size_t mark = 0;
     bits.reserve(flux.size() * 3);
     const double cmin = h * 0.90, cmax = h * 1.10;
     double clock = h, ticks = 0;
     for (uint32_t x : flux) {
+        now += x;
+        if (marks) while (mark < marks->size() && (*marks)[mark] <= now) { starts->push_back(bits.size()); mark++; }
         ticks += x;
         if (ticks < clock / 2) continue;
         int zeros = 0;
@@ -127,6 +132,29 @@ void decodeCells(const std::vector<uint8_t>& b, bool mfm, std::vector<Sector>& o
     }
 }
 }   // namespace
+
+std::vector<uint8_t> cells(const std::vector<uint32_t>& fl, double h, Pll pll, const std::vector<uint32_t>* marks, std::vector<size_t>* starts) {
+    if (pll == Pll::Steady) return toCells(fl, h, 0.02, 0.30, marks, starts);
+    if (pll == Pll::Quick) return toCells(fl, h, 0.10, 0.80, marks, starts);
+    return toCells(fl, h, 0.05, 0.60, marks, starts);
+}
+
+std::vector<uint32_t> fromCells(const std::vector<uint8_t>& c, double h, double precomp) {
+    std::vector<size_t> at;
+    for (size_t i = 0; i < c.size(); i++) if (c[i]) at.push_back(i + 1);
+    std::vector<uint32_t> fl;
+    long long last = 0;
+    for (size_t k = 0; k < at.size(); k++) {
+        const size_t before = k ? at[k] - at[k - 1] : 4, after = k + 1 < at.size() ? at[k + 1] - at[k] : 4;
+        double t = double(at[k]) * h;
+        if (before == 2 && after > 2) t -= precomp;         // it will read late: write it early
+        else if (before > 2 && after == 2) t += precomp;
+        const long long v = std::llround(t);
+        fl.push_back(uint32_t(v - last));
+        last = v;
+    }
+    return fl;
+}
 
 std::vector<uint32_t> encode(const std::vector<Sector>& secs, uint32_t freq, bool mfm, double rpm) {
     std::vector<uint8_t> raw;

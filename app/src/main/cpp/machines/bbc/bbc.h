@@ -67,7 +67,7 @@ public:
     bool driveModified(int d) const override { return d >= 0 && d < 2 && drives[d].modified && !(d == 0 && live); }
     void driveEject(int d) override { if (d == 1) drives[1] = Drive(); else if (d == 0) diskEject(); }
     // a real disc through a Greaseweazle in drive 0
-    bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err) override;
+    bool liveDiscConnect(const std::string& port, int bus, int unit, bool drive80, std::string& err, int drive = 0) override;
     void liveDiscDisconnect() override;
     std::string liveDiscStatus() const override { return live ? live->status() : std::string(); }
     bool liveDiscConnected() const override { return live != nullptr; }

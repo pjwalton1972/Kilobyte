@@ -3,6 +3,8 @@
 // A pretend Greaseweazle on a pseudo-terminal, for testing: serves a disc
 // image (.ssd/.dsd FM, .adf/.adl MFM) as flux, and writes what it's sent back
 // into the image file. fakegw IMAGE [40] [wp] prints the port's name.
+// An .adf of 901120 bytes is an Amiga's; without the file, there's no disc in.
+#include "../app/src/main/cpp/core/amigamfm.h"
 #include "../app/src/main/cpp/core/fluxcodec.h"
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +28,21 @@ static int fmt[200];          // per track: 0 as the image says, 1 formatted FM,
 static std::vector<uint8_t> trkData[200];
 static bool blankDisc = false, noWrite = false, slowRead = false;
 static const uint32_t FREQ = 72000000;
+static bool amigaDrive = false, reversed = false;
+static amigamfm::Cells acells[168];
+static const double CELLT = FREQ * 2e-6;
+
+static amigamfm::Cells& amigaTrack(int k) {
+    auto& c = acells[k];
+    if (c.empty()) {
+        amigamfm::Track t;
+        if (k < 160 && img.size() == 901120) {
+            for (int s = 0; s < 11; s++) { t.found[s] = t.ok[s] = true; memcpy(t.data[s], img.data() + (k * 11 + s) * 512, 512); }
+            c = amigamfm::encode(t, k, 100000);
+        } else { c.assign(100000, 0); for (size_t i = 0; i < c.size(); i += 2 + size_t(rand() % 5)) c[i] = 1; }   // noise
+    }
+    return c;
+}
 
 static uint8_t rd() {
     uint8_t b;
@@ -71,12 +88,13 @@ static std::vector<flux::Sector> track(int cyl, int head) {
 
 int main(int argc, char** argv) {
     path = argv[1];
-    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "40")) forty = true; if (!strcmp(argv[i], "wp")) wp = true; if (!strcmp(argv[i], "nowrite")) noWrite = true; if (!strcmp(argv[i], "slow")) slowRead = true; }
+    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "40")) forty = true; if (!strcmp(argv[i], "wp")) wp = true; if (!strcmp(argv[i], "nowrite")) noWrite = true; if (!strcmp(argv[i], "slow")) slowRead = true; if (!strcmp(argv[i], "amiga")) amigaDrive = true; if (!strcmp(argv[i], "reversed")) reversed = true; }
     std::string ext = path.substr(path.rfind('.') + 1);
     FILE* f = fopen(path.c_str(), "rb");
     if (f) { int c; while ((c = fgetc(f)) != EOF) img.push_back(uint8_t(c)); fclose(f); }
     mfm = ext == "adf" || ext == "adl";
     two = ext == "dsd" || ext == "adl";
+    if (ext == "adf" && img.size() == 901120) amigaDrive = true;
     spt = mfm ? 16 : 10;
     tracks = forty ? 40 : 80;
     if (img.empty()) { blankDisc = true; for (auto& f : fmt) f = -1; }
@@ -87,6 +105,12 @@ int main(int argc, char** argv) {
     printf("%s\n", ptsname(fd));
     fflush(stdout);
     int cyl = 0, head = 0;
+    bool dead = false;                                         // dead: once the motor's been off, never again
+    for (int i = 2; i < argc; i++) if (!strcmp(argv[i], "dead")) dead = true;
+    bool sulk = false, sulking = false, sulkAlways = false;                        // sulk: no index once the motor's been off, till the port is opened again
+    for (int i = 2; i < argc; i++) if (!strcmp(argv[i], "sulk")) sulk = true;
+    bool noIndex = false, out = false, rdy = false;            // rdy: pin 34 says ready, as an Amiga's or a Shugart drive
+    for (int i = 2; i < argc; i++) if (!strcmp(argv[i], "rdy")) rdy = true;
     for (;;) {
         uint8_t c = rd(), len = rd();
         // the real one's watchdog: left alone 3 seconds, it lets go of the drive
@@ -103,6 +127,7 @@ int main(int argc, char** argv) {
         for (int i = 2; i < len; i++) p.push_back(rd());
         switch (c) {
             case 0: {
+                sulking = sulkAlways;
                 std::vector<uint8_t> r = {0, 0, 1, 5, 1, 22};
                 for (int i = 0; i < 4; i++) r.push_back(uint8_t(FREQ >> (8 * i)));
                 r.push_back(4); r.push_back(1);
@@ -110,11 +135,21 @@ int main(int argc, char** argv) {
                 wr(r);
                 break;
             }
-            case 2: if (slowRead) usleep(30000 * (abs(int8_t(p[0]) - cyl) + 1)); cyl = int8_t(p[0]); wr({2, 0}); break;
+            case 2: if (slowRead) usleep(30000 * (abs(int8_t(p[0]) - cyl) + 1)); if (cyl != int8_t(p[0]) && access(path.c_str(), F_OK) == 0) out = false; cyl = int8_t(p[0]); wr({2, 0}); break;
             case 3: head = p[0]; wr({3, 0}); break;
-            case 20: wr({20, 0, uint8_t(wp ? 0 : 1)}); break;
+            case 20: if (p[0] == 34 && amigaDrive) {              // disc change: low once it's been out, till the head moves
+                    struct stat st{};
+                    if (stat(path.c_str(), &st) != 0) out = true;
+                    wr({20, 0, uint8_t(rdy ? 0 : !out)});
+                    break;
+                }
+                wr({20, 0, uint8_t(reversed ? 0 : p[0] == 26 ? cyl != 0 : wp ? 0 : 1)}); break;
             case 5: { std::vector<uint8_t> r = {5, 0}; for (int k = 0; k < p[1]; k++) r.push_back(0); wr(r); break; }
             case 7: {
+                if (sulking || reversed || (amigaDrive && access(path.c_str(), F_OK) != 0)) {      // nothing going round
+                    noIndex = true; usleep(slowRead ? 1000000 : 100000); wr({7, 0, 0});
+                    break;
+                }
                 int revs = p[4] - 1;
                 if (slowRead) usleep(200000 * (revs + 1));         // as long as a real drive takes
                 {   // another disc put in (the file changed)?
@@ -127,12 +162,13 @@ int main(int argc, char** argv) {
                             std::string e = real.substr(real.rfind('.') + 1);
                             mfm = e == "adf" || e == "adl"; two = e == "dsd" || e == "adl"; spt = mfm ? 16 : 10;
                             for (auto& f : fmt) f = img.empty() ? -1 : 0;
+                            for (auto& a : acells) a.clear();
                             fprintf(stderr, "fakegw: disc changed to %s\n", real.c_str());
                         }
                         seen = st.st_mtime; lastReal = real;
                     }
                 }
-                auto fl = flux::encode(track(cyl, head), FREQ, trackMfm(cyl, head));
+                auto fl = amigaDrive ? flux::fromCells(amigaTrack(cyl * 2 + head), CELLT, 0) : flux::encode(track(cyl, head), FREQ, trackMfm(cyl, head));
                 // one revolution exactly: 200ms
                 std::vector<uint32_t> rev;
                 uint64_t tot = 0;
@@ -155,6 +191,7 @@ int main(int argc, char** argv) {
             case 8: {
                 wr({8, uint8_t(wp ? 6 : 0)});
                 if (wp) break;
+                noIndex = sulking;
                 std::vector<uint32_t> fl;
                 uint32_t acc = 0;
                 for (;;) {
@@ -169,7 +206,23 @@ int main(int argc, char** argv) {
                     else { uint8_t n = rd(); fl.push_back(acc + 250 + (b - 250) * 255 + n - 1); acc = 0; }
                 }
                 wr({0});
+                if (sulking) { usleep(500000); break; }
                 if (noWrite) { fprintf(stderr, "fakegw: write to cyl %d ignored\n", cyl); break; }   // a drive whose writes don't take
+                if (amigaDrive) {
+                    int k = cyl * 2 + head;
+                    amigamfm::Track t;
+                    auto c = flux::cells(fl, CELLT, flux::Pll::Normal);
+                    c.resize(100000, 0);
+                    amigaTrack(k) = c;
+                    c.insert(c.end(), acells[k].begin(), acells[k].end());
+                    amigamfm::decode(c, k, t);
+                    img.resize(901120, 0);
+                    for (int s = 0; s < 11 && k < 160; s++) if (t.ok[s]) memcpy(img.data() + (k * 11 + s) * 512, t.data[s], 512);
+                    fprintf(stderr, "fakegw: Amiga track %d written: %d good sectors\n", k, t.good());
+                    FILE* o = fopen(path.c_str(), "wb"); fwrite(img.data(), 1, img.size(), o); fclose(o);
+                    struct stat st{}; if (stat(path.c_str(), &st) == 0) seen = st.st_mtime;
+                    break;
+                }
                 int t2 = logical(cyl);
                 int n = 0;
                 {   // keep the track as written, in whichever density it came
@@ -194,6 +247,8 @@ int main(int argc, char** argv) {
                 { struct stat st{}; if (stat(path.c_str(), &st) == 0) seen = st.st_mtime; }
                 break;
             }
+            case 6: if (sulk && !p[1]) { sulking = true; sulkAlways = dead; } wr({6, 0}); break;
+            case 9: wr({9, uint8_t(noIndex ? 2 : 0)}); noIndex = false; break;      // how the flux went
             default: wr({c, 0}); break;          // reset, bus, select, motor, status...
         }
     }

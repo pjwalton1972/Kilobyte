@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <chrono>
+#include <thread>
+#include <unistd.h>
 static std::vector<uint8_t> rd(const std::string& p) { std::vector<uint8_t> v; FILE* f = fopen(p.c_str(), "rb"); if (!f) { printf("can't open %s\n", p.c_str()); exit(1);} fseek(f,0,SEEK_END); v.resize(ftell(f)); fseek(f,0,SEEK_SET); if (fread(v.data(),1,v.size(),f)) {} fclose(f); return v; }
 static uint32_t px[Amiga::W * Amiga::H]; static int16_t au[8192];
 int main(int argc, char** argv) {
@@ -55,6 +58,12 @@ int main(int argc, char** argv) {
         else if (cmd == "save") { auto v = m.saveState(); FILE* o = fopen(argv[++i], "wb"); fwrite(v.data(), 1, v.size(), o); fclose(o); printf("state %zu bytes\n", v.size()); }
         else if (cmd == "load") { auto d = rd(argv[++i]); printf("load %s\n", m.loadState(d.data(), d.size()) ? "ok" : "FAILED"); }
         else if (cmd == "regs2") m.dumpRegs();
+        else if (cmd == "gw") { std::string e, port = argv[++i]; bool ok = m.liveDiscConnect(port, 1, 0, true, e, 0); printf("gw %s\n", ok ? m.liveDiscStatus().c_str() : e.c_str()); }
+        else if (cmd == "gwoff") { m.liveDiscDisconnect(); printf("gw off\n"); }
+        else if (cmd == "gwstat") printf("gw: %s\n", m.liveDiscStatus().c_str());
+        else if (cmd == "gwcopy") { m.liveDiscCopy(true); std::vector<uint8_t> v; int bad = 0, n; while ((n = m.liveDiscCopied(v, bad)) >= 0 && n < 160) { usleep(20000); runN(1); } FILE* o = fopen(argv[++i], "wb"); fwrite(v.data(), 1, v.size(), o); fclose(o); m.liveDiscCopy(false); printf("copied %d, %d bad\n", n, bad); }
+        else if (cmd == "real") { int n = atoi(argv[++i]); for (int k = 0; k < n; k++) { auto t0 = std::chrono::steady_clock::now(); m.runFrame(px, au, 4096); std::this_thread::sleep_until(t0 + std::chrono::milliseconds(20)); } }     // at the Amiga's own speed
+        else if (cmd == "sh") { if (system(argv[++i])) {} }
         else if (cmd == "down") m.setKey(strtol(argv[++i], 0, 0), true);
         else if (cmd == "up") m.setKey(strtol(argv[++i], 0, 0), false);
         else if (cmd == "newhd") { auto d = Amiga::makeHardDisk(atoi(argv[++i]), "Work"); FILE* o = fopen("/tmp/ami_hd.hdf", "wb"); fwrite(d.data(), 1, d.size(), o); fclose(o); printf("attach %d\n", m.attachHardDiskFile("/tmp/ami_hd.hdf")); }

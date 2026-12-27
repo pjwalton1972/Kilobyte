@@ -44,6 +44,7 @@ public:
     // A file to log what's read and written (for finding out what went wrong); "" for none.
     static void setLogFile(const std::string& path);
     static std::string logFile();
+    static void logLine(const char* text);
     std::string status() const;
 
     // The emulator's side, on its own thread.
@@ -53,6 +54,7 @@ public:
     void wrote(int track, int side);
     // The BBC formatted a track: its sectors (IDs and data, in order) to go on the disc.
     // False if the disc is write protected.
+    bool noIndex() const { return lostIndex.load(); }     // the disc isn't turning, or isn't there
     bool formatTrack(int track, int side, const std::vector<flux::Sector>& secs, bool mfm);
     // Whether what the BBC wrote to that track is on the disc now (or couldn't be put there):
     // the controller waits for this after formatting a track, as a real one would.
@@ -98,6 +100,8 @@ private:
     bool motorOn = false;
     int curCyl = -1;
 
+    std::atomic<bool> lostIndex{false};
+    bool startAgain(std::string& err);
     void run();
     bool detect(std::string& err);      // what kind of disc is in (from track 0)
     bool readCylinder(int t, std::string& err);

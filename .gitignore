@@ -70,3 +70,4 @@ tests/script
 tests/trace
 tests/vic20test
 __pycache__/
+tests/fakegw

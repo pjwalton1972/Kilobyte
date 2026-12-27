@@ -11,6 +11,8 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/core/greaseweazle.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/fluxcodec.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/livedisc.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/livetracks.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/core/amigamfm.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/tape.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/ay8912.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core/fdc765.cpp
