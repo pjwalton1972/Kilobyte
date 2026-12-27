@@ -184,7 +184,16 @@ class MainActivity : Activity() {
             "kaypro", "kaypro2", "kayproii", "kpro" -> KayproProfile
             else -> Machines.all.firstOrNull { it.family == machine }
         }?.takeIf { Machines.isAvailable(it) }
-        val model = i.getStringExtra("model")?.toIntOrNull() ?: i.getIntExtra("model", -1)
+        // the model's number, or its name or part of it (the shortest: "Master" is the Master 128, not the Compact)
+        val asked = i.getStringExtra("model")?.trim() ?: ""
+        val number = asked.toIntOrNull() ?: i.getIntExtra("model", -1)
+        val model = when {
+            p == null || asked.isEmpty() || p.models.any { it.id == number } -> number
+            else -> p.models.filter { it.name.contains(asked, ignoreCase = true) }.minByOrNull { it.name.length }?.id
+                ?: -1.also { toast("${p.familyName} has no model $asked") }
+        }
+        val padQuit = i.getStringExtra("padquit") ?: i.getBooleanExtra("padquit", true).toString()
+        padQuits = padQuit != "0" && !padQuit.equals("false", ignoreCase = true)
         val go = {
             if (p != null) {
                 val m = if (model >= 0 && p.models.any { it.id == model }) model else prefs.model(p)
@@ -269,6 +278,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         emu.pause()
+        holdToQuit.reset()
         input.releaseAll()
         panel.keyboard.releaseAll()
     }
@@ -530,7 +540,21 @@ class MainActivity : Activity() {
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
         handleMotion(ev) || super.dispatchGenericMotionEvent(ev)
 
-    private fun handleKey(e: KeyEvent): Boolean = openDialogs == 0 && input.handleKey(e)
+    private fun handleKey(e: KeyEvent): Boolean = quitKeys(e) || openDialogs == 0 && input.handleKey(e)
+
+    // Started by a front-end: Select and Start held together go back to it.
+    private var padQuits = false
+    private val holdToQuit = HoldToQuit<KeyEvent>(
+        later = { ms, what -> val r = Runnable { what() }; ui.postDelayed(r, ms); { ui.removeCallbacks(r) } },
+        pass = { e -> if (openDialogs == 0) input.handleKey(e) },
+        quit = { finish() })
+
+    private fun quitKeys(e: KeyEvent): Boolean {
+        val start = e.keyCode == KeyEvent.KEYCODE_BUTTON_START
+        if (!padQuits || (!start && e.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT)) return false
+        if (e.action != KeyEvent.ACTION_DOWN && e.action != KeyEvent.ACTION_UP) return false
+        return holdToQuit.key(start, e.action == KeyEvent.ACTION_DOWN, e.repeatCount > 0, e, KeyEvent(e))
+    }
     private fun handleMotion(e: MotionEvent): Boolean {
         if (openDialogs != 0) return false
         // A real mouse: take it over for the emulated one (Android gives it back when a dialog opens).

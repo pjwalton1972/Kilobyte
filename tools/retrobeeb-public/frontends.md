@@ -76,9 +76,10 @@ RetroBeeb takes the file from Android's `VIEW` action.
 * **File:** the intent's data, as a `content://` URI, or a `file://` path (the GitHub APK only: the Google Play
   edition can't read files by their path).
 * **Computer** (optional): string extra `machine`, by its name in the table below.
-* **Model** (optional): extra `model`, its number in the table.
+* **Model** (optional): extra `model`, its number in the table, or its name or part of it.
 
-Quitting from RetroBeeb's menu goes back to the front-end.
+Holding Select and Start together on a controller for a second quits and goes back to the front-end, as does Quit in
+RetroBeeb's menu. A string extra `padquit` of `false` turns that off, for a game that needs both buttons held.
 
 ### ES-DE
 
