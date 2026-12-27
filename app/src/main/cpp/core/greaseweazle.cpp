@@ -3,6 +3,7 @@
 // The Greaseweazle protocol (see greaseweazle.h).
 #include "greaseweazle.h"
 #include <chrono>
+#include <algorithm>
 #include <cstring>
 #include <utility>
 

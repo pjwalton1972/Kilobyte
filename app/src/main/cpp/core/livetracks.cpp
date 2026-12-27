@@ -6,6 +6,7 @@
 #include "livedisc.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 
 using amigamfm::Track;

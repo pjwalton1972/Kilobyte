@@ -3,6 +3,7 @@
 // AmigaDOS floppy tracks (880K: eleven 512-byte sectors, odd and even bits
 // apart) to and from MFM cells, one cell to a byte (1 = a flux change).
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
