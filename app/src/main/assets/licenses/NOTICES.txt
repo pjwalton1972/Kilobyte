@@ -584,7 +584,9 @@ KilobyteDuo/Sources folder.
 - CP/M 2.2 (the CP/M system discs, cpm22-*): (C) 1979 Digital
   Research, free to use, distribute and modify by permission of its owner,
   DRDOS, Inc. Our BIOS and
-  boot sectors on them: GNU GPL v3 or later, (C) 2026 Pete Walton.
+  boot sectors on them: GNU GPL v3 or later, (C) 2026 Pete Walton. The PCW's characters: the
+  public domain PC font, from the Bochs and Plex86 VGA BIOS; the +3's: the
+  public domain misc-fixed font of the X Window System.
   Source: tools/cpm in this app's own repository. Licence: cpm.txt below.
 
 If any of these addresses stops working, ask the developer (see the app's

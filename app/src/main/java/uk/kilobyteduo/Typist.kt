@@ -90,6 +90,11 @@ class Typist private constructor(private val steps: ArrayDeque<Step>) {
                 }
                 val s = c.toString()
                 keys.firstOrNull { it.label == s }?.let { return@getOrPut press(it) }
+                // the +3's CP/M: SYMBOL SHIFT with the letters these are printed under (+3 BASIC ignores them)
+                if (profile.family == "spectrum" && model == 3) "[Y]U{F}G\\D|S~A".chunked(2).firstOrNull { it[0] == c }?.let { p ->
+                    val k = keys.firstOrNull { it.label == p.substring(1) }
+                    if (k != null && symShift != null) return@getOrPut press(k, symShift)
+                }
                 if (c == '0') keys.firstOrNull { it.label == "Ø" }?.let { return@getOrPut press(it) }
                 keys.firstOrNull { it.symbol == s }?.let { k -> return@getOrPut symShift?.let { press(k, it) } }
                 // the British M20's £ is every other M20's #

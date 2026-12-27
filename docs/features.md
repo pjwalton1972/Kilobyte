@@ -44,6 +44,12 @@ Disks are written back to their files as they're used. On the C64, C128, VIC-20 
 
 **CP/M on the CPC**: New Blank Disk → CP/M 2.2 system disc makes a system disc and starts it (on a 6128). The BIOS is the one in Amstrad's own disc ROM; the boot sector is ours, and the CCP, BDOS and tools are Digital Research's. 171K a disc, in Amstrad's system format. The CPC has a drive B now too (File → Drive B): SYSTEM and DATA format discs, for CP/M and for AMSDOS's |B.
 
+**CP/M on the PCW**: New Blank Disk → CP/M 2.2 system disc, for the 8256 and 8512. Everything on it but Digital Research's CCP, BDOS and tools is ours: the boot sector, disc driver, keyboard and a 90 x 32 screen with a VT52's codes and the PCW's additions (TPA: 62K system). It reads and writes the PCW's 180K and 720K discs and the CPC's SYSTEM and DATA discs in either drive, and spare memory is drive M: (128K, or 384K on the 8512). LST: is the parallel port. SHIFT LOCK is capitals; EXTRA or ALT with a letter is CTRL; STOP is CTRL-C; EXIT is ESC.
+
+**CP/M on the Spectrum +3**: New Blank Disk → CP/M 2.2 system disk, which switches to a +3. The BIOS shares its disk code with the PCW's; the screen is 51 x 24 with the same codes, so lines longer than 51 wrap, and DIR lists two files a line. Same disks (180K, 720K, the CPC's) in drives A and B; drive M: is 48K; LST: is the +3's printer port. CAPS LOCK is capitals; CAPS SHIFT and SYMBOL SHIFT with a letter are CTRL (or press both, let go, then the letter); EDIT is ESC, BREAK is CTRL-C, GRAPH is TAB. SYMBOL SHIFT with Y, U, F, G, D, S and A gives [ ] { } \ | ~.
+
+**The +3's second drive**: File → Drive B, for +3 BASIC's "b:" too.
+
 **The BBC's second drive**: File → Drive 1 takes another disc (.SSD, .DSD, .ADF, .ADL, .IMD), read and written back like the first: drives 1 and 3 in the DFS, drive 1 in ADFS, B in CP/M, with the 1770 or the 8271. A real disc through a Greaseweazle is always drive 0.
 
 ## Saving to tape

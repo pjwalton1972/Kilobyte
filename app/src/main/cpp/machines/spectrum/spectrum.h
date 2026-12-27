@@ -51,6 +51,13 @@ public:
     std::string tapeImageExt() const override { return tapeRawExt; }
     std::vector<uint8_t> diskImage() override;
     void diskEject() override { fdc.eject(0); beta.eject(); if1.eject(0); }
+    // Drive B, on the +3 (diskKind only bears on drive A)
+    int floppyDrives() const override { return model == MODEL_PLUS3 ? 2 : 1; }
+    bool driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) override;
+    std::vector<uint8_t> driveImage(int d) override { if (d == 0) return diskImage(); Disk* k = d == 1 ? fdc.drive(1) : nullptr; return k ? k->save() : std::vector<uint8_t>(); }
+    bool driveLoaded(int d) const override { return d == 0 ? getOption(OPT_DISK_LOADED) > 0 : d == 1 && const_cast<Fdc765&>(fdc).drive(1); }
+    bool driveModified(int d) const override { if (d == 0) return getOption(OPT_DISK_MODIFIED) > 0; Disk* k = d == 1 ? const_cast<Fdc765&>(fdc).drive(1) : nullptr; return k && k->modified; }
+    void driveEject(int d) override { if (d == 0) diskEject(); else if (d == 1) fdc.eject(1); }
     std::vector<uint8_t> saveState() override;
     bool loadState(const uint8_t* data, size_t len) override;
     void setOption(int id, int value) override;

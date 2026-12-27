@@ -852,6 +852,8 @@ void App::newBlankTape() {
 // folder, put in the drive and written back as it's used.
 static const char* const CPM_BBC = "disks/cpm22-bbcz80.dsd";
 static const char* const CPM_CPC = "disks/cpm22-cpc.dsk";
+static const char* const CPM_PCW = "disks/cpm22-pcw.dsk";
+static const char* const CPM_PLUS3 = "disks/cpm22-plus3.dsk";
 static bool isCpm(const media::BlankKind& k) { return k.asset.compare(0, 9, "disks/cpm") == 0; }    // our CP/M system discs
 void App::insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject, const char* stem) {
     std::string dir = documentsDir(prof->familyName), path;
@@ -2150,13 +2152,15 @@ std::vector<MenuNode> App::buildMenus() {
             if (!k.asset.empty()) { Bytes b; if (!readFile(bundleDir + k.asset, b)) continue; }
             nd.push_back(N::item(k.label, [this, k] {
                 if (k.asset == CPM_CPC && model != 6128) switchTo(prof, 6128);        // (the 464 has no disc drive)
+                if (k.asset == CPM_PCW && model == 9512) switchTo(prof, 8256);        // (the 9512 can't start an 8256's discs)
+                if (k.asset == CPM_PLUS3 && model != 3) switchTo(prof, 3);            // (the one with a disk drive)
                 insertNewDisk(k.ext, [this, k](int n) {
                     if (k.asset.empty()) return media::makeBlank(k.id, "BLANK" + std::to_string(n));
                     Bytes b;
                     readFile(bundleDir + k.asset, b);
                     return b;
                 }, k.hint, true, isCpm(k) ? "CPM" : "Blank");
-                if (k.asset == CPM_CPC && m && !diskPath.empty()) {       // (as opening it does: a reset, and |CPM)
+                if ((k.asset == CPM_CPC || k.asset == CPM_PCW || k.asset == CPM_PLUS3) && m && !diskPath.empty()) {       // (as opening it does: a reset, and |CPM on the CPC)
                     std::string err;
                     m->load(lastDisk.data(), lastDisk.size(), "dsk", true, err);
                 }

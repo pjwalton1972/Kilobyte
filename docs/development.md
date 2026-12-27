@@ -112,6 +112,9 @@ C=../app/src/main/cpp
 g++ -O2 -o cpctest cpctest.cpp $C/machines/cpc/cpc.cpp $C/core/z80.cpp $C/core/tape.cpp $C/core/ay8912.cpp $C/core/fdc765.cpp
 ./cpctest ../app/src/main/assets/roms 6128 hello.dsk 400 out.ppm
 python3 ../tools/cpm/mkdisc.py cpc cpm.dsk && ./cpctest ../app/src/main/assets/roms 6128 cpm.dsk 700 a.ppm b blank.dsk type "PIP B:=A:*.*[V]~" run 9000 shot out.ppm   # our CP/M disc
+python3 ../tools/cpm/mkdisc.py pcw cpm.dsk && ./pcwtest disk cpm.dsk run 250 type "pip m:=a:*.*[v]|" run 4000 shot out.ppm   # our CP/M disc for the PCW
+g++ -O2 -std=c++20 -o plus3test plus3test.cpp ...                             # the Spectrum +3 (run it where roms/ is)
+python3 ../tools/cpm/mkdisc.py plus3 cpm.dsk && ./plus3test disk cpm.dsk run 600 type "dir|" run 150 shot out.ppm   # our CP/M disk for the +3
 g++ -O2 -o klaus klaus.cpp $C/core/m6502.cpp && ./klaus 6502_functional_test.bin   # Klaus Dormann's test binary
 python3 c64basic.py hello.prg '10 POKE 53280,2:PRINT "HELLO"'                      # tiny BASIC tokenizer
 python3 maked64.py hello.prg && python3 maketap64.py hello.prg hello.tap HELLO     # test.d64 / hello.tap

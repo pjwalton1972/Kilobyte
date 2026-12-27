@@ -12,13 +12,18 @@ object BlankDisks {
 
     const val CPM_BBC = "disks/cpm22-bbcz80.dsd"
     const val CPM_CPC = "disks/cpm22-cpc.dsk"
+    const val CPM_PCW = "disks/cpm22-pcw.dsk"
+    const val CPM_PLUS3 = "disks/cpm22-plus3.dsk"
     /** Our CP/M system discs, one for each computer: named CPM1 and so on. */
     fun isCpm(k: Kind) = k.asset?.startsWith("disks/cpm") == true
 
     fun kindsFor(p: MachineProfile): List<Kind> = when (p) {
         C64Profile, C128Profile, Vic20Profile, Plus4Profile ->
             listOf(Kind("1541 disk (.D64, 170K)", "d64", "SAVE \"NAME\",8 writes to it") { d64(it) })
-        SpectrumProfile -> listOf(Kind("+3 disk (.DSK, 180K)", "dsk", "Use it on the +3: SAVE \"NAME\"") { cpcDsk(0x01) })
+        SpectrumProfile -> listOf(
+            Kind("+3 disk (.DSK, 180K)", "dsk", "Use it on the +3: SAVE \"NAME\"") { cpcDsk(0x01) },
+            Kind("CP/M 2.2 system disk (.DSK)", "dsk", "Starts by itself, with a drive M: in memory. CAPS LOCK is capitals, both shifts with a letter are CTRL", CPM_PLUS3) { ByteArray(0) },
+        )
         CpcProfile -> listOf(
             Kind("Data format disk (.DSK, 180K)", "dsk", "SAVE \"NAME\" writes to it") { cpcDsk(0xC1) },
             Kind("CP/M 2.2 system disc (.DSK)", "dsk", "Starts by itself: DIR lists it, and |CPM starts it again", CPM_CPC) { ByteArray(0) },
@@ -28,6 +33,7 @@ object BlankDisks {
             Kind("720K disc (.DSK, CF2DD)", "dsk", "Formatted: drive B on the 8512") {
                 edsk(80, 2, 9, (1..9).toList(), byteArrayOf(3, 0x81.toByte(), 80, 9, 2, 1, 4, 4, 0x2A, 0x52, 0, 0, 0, 0, 0, 0))
             },
+            Kind("CP/M 2.2 system disc (.DSK)", "dsk", "Starts by itself, with a drive M: in memory. PIP copies files, SHIFT LOCK is capitals", CPM_PCW) { ByteArray(0) },
         )
         LynxProfile -> listOf(
             Kind("Lynx DOS disc (.LDF, 800K)", "ldf", "Formatted by Lynx DOS: XROM, then EXT SAVE writes to it", "disks/lynxdos.ldf") { ByteArray(0) },

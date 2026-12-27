@@ -237,11 +237,13 @@ Bytes adfsMap(int secs) {
 std::vector<BlankKind> blankKinds(const std::string& f) {
     using K = BlankKind;
     if (f == "c64" || f == "c128" || f == "vic20" || f == "plus4") return {K{"1541 disk (.D64, 170K)", "d64", "SAVE \"NAME\",8 writes to it", "", D64}};
-    if (f == "spectrum") return {K{"+3 disk (.DSK, 180K)", "dsk", "Use it on the +3: SAVE \"NAME\"", "", PLUS3}};
+    if (f == "spectrum") return {K{"+3 disk (.DSK, 180K)", "dsk", "Use it on the +3: SAVE \"NAME\"", "", PLUS3},
+                                 K{"CP/M 2.2 system disk (.DSK)", "dsk", "Starts by itself, with a drive M: in memory. CAPS LOCK is capitals, both shifts with a letter are CTRL", "disks/cpm22-plus3.dsk", 0}};
     if (f == "cpc") return {K{"Data format disk (.DSK, 180K)", "dsk", "SAVE \"NAME\" writes to it", "", CPC},
                             K{"CP/M 2.2 system disc (.DSK)", "dsk", "Starts by itself: DIR lists it, and |CPM starts it again", "disks/cpm22-cpc.dsk", 0}};
     if (f == "pcw") return {K{"180K disc (.DSK, CF2)", "dsk", "Formatted: drive A, or B on the 8256", "", PCW180},
-                            K{"720K disc (.DSK, CF2DD)", "dsk", "Formatted: drive B on the 8512", "", PCW720}};
+                            K{"720K disc (.DSK, CF2DD)", "dsk", "Formatted: drive B on the 8512", "", PCW720},
+                            K{"CP/M 2.2 system disc (.DSK)", "dsk", "Starts by itself, with a drive M: in memory. PIP copies files, SHIFT LOCK is capitals", "disks/cpm22-pcw.dsk", 0}};
     if (f == "lynx") return {K{"Lynx DOS disc (.LDF, 800K)", "ldf", "Formatted by Lynx DOS: XROM, then EXT SAVE writes to it", "disks/lynxdos.ldf", 0},
                              K{"CP/M disc (.LDF, 200K)", "ldf", "Formatted for CP/M on the Lynx 128K", "", LYNXCPM}};
     if (f == "osborne1") return {K{"Single density (.IMD, 100K)", "imd", "Formatted for CP/M: drive B", "", OSBSD},

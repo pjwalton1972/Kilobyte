@@ -4012,7 +4012,9 @@ class MainActivity : Activity() {
                         saveModifiedDisk()
                         emu.diskEject()
                         val bytes = f.readBytes()
-                        val err = emu.load(bytes, k.ext, k.asset == BlankDisks.CPM_CPC)
+                        if (k.asset == BlankDisks.CPM_PCW && emu.model == 9512) switchTo(PcwProfile, 8256)      // (it can't start an 8256's discs)
+                        if (k.asset == BlankDisks.CPM_PLUS3 && emu.model != 3) switchTo(SpectrumProfile, 3)     // (the one with a disk drive)
+                        val err = emu.load(bytes, k.ext, k.asset in listOf(BlankDisks.CPM_CPC, BlankDisks.CPM_PCW, BlankDisks.CPM_PLUS3))
                         if (err != null) throw IllegalStateException(err)
                         saveCurrentFile(bytes, k.ext)
                         prefs.diskSourcePath = f.absolutePath

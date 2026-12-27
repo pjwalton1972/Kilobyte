@@ -6,6 +6,8 @@ COPYING.txt) with a BIOS of our own for each computer.
 
   mkdisc.py bbcz80 OUT.dsd        the BBC Micro's Z80 Second Processor
   mkdisc.py cpc OUT.dsk           the Amstrad CPC (464 with a disc drive, 664, 6128)
+  mkdisc.py pcw OUT.dsk           the Amstrad PCW8256 and PCW8512
+  mkdisc.py plus3 OUT.dsk         the Sinclair Spectrum +3
 
 Needs z80asm (apt install z80asm)."""
 import os, subprocess, sys, tempfile
@@ -36,7 +38,7 @@ def system(base):
 def assemble(name):
     with tempfile.TemporaryDirectory() as t:
         o = os.path.join(t, 'o')
-        subprocess.run(['z80asm', '-o', o, os.path.join(here, name)], check=True)
+        subprocess.run(['z80asm', '-o', o, name], check=True, cwd=here)
         return open(o, 'rb').read()
 
 
@@ -129,7 +131,37 @@ def cpc():
     return dsk(40, 1, range(0x41, 0x4A), 512, body)
 
 
+def amstrad(source, checksum, ccp):
+    # Three system tracks: the boot sector, 18 sectors of the console's bank
+    # (its program, then the CCP and BDOS's copy), and 6 of BIOS; as pcw.asm
+    # and plus3.asm have them.
+    image = assemble(source)
+    boot, bank, bios = bytearray(image[:512]), image[512:512 + 0xE00], image[512 + 0xE00:]
+    assert not any(bios[6 * 512:]), 'the BIOS is too long for its sectors'
+    assert len(bank) == 0xE00
+    boot[15] = (checksum - sum(boot)) & 255          # each computer only starts a sector that adds up to its own number
+    body = bytearray(b'\xe5' * (40 * 9 * 512))
+    head = bytes(boot) + bank + ccp + bios[:6 * 512].ljust(6 * 512, b'\x00')
+    assert len(head) == 25 * 512
+    body[0:len(head)] = head
+    d = directory([(f, dri(f)) for f in FILES], 1024, 64, 1, False)
+    body[27 * 512:27 * 512 + len(d)] = d
+    return dsk(40, 1, range(1, 10), 512, body)
+
+
+def pcw():
+    return amstrad('pcw.asm', 0xFF, system(0xDC00))
+
+
+def plus3():
+    # On 51 columns, the CCP's DIR has room for two names a line, not four
+    ccp = system(0xDC00)
+    at = ccp.index(b'\xe6\x03\xf5')
+    assert ccp.find(b'\xe6\x03\xf5', at + 1) < 0
+    return amstrad('plus3.asm', 3, ccp[:at + 1] + b'\x01' + ccp[at + 2:])
+
+
 if __name__ == '__main__':
-    if len(sys.argv) != 3 or sys.argv[1] not in ('bbcz80', 'cpc'):
+    if len(sys.argv) != 3 or sys.argv[1] not in ('bbcz80', 'cpc', 'pcw', 'plus3'):
         sys.exit(__doc__)
     open(sys.argv[2], 'wb').write(globals()[sys.argv[1]]())

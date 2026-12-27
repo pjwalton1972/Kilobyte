@@ -21,8 +21,8 @@ android {
         applicationId = "uk.kilobyteduo"
         minSdk = 30
         targetSdk = 36
-        versionCode = 273
-        versionName = "0.99.105"
+        versionCode = 274
+        versionName = "0.99.106"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
@@ -127,7 +127,7 @@ android {
     // (and not the Commodore 900's system disc; the first line is aapt's own default list)
     if (retrobeeb) androidResources {
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~" +
-            ":!c900*:!cpm22-cpc*:!opencoherent.txt"
+            ":!c900*:!cpm22-cpc*:!cpm22-pcw*:!cpm22-plus3*:!opencoherent.txt"
     }
 
     buildFeatures {

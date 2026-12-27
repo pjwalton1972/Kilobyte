@@ -670,6 +670,16 @@ void Spectrum::queueLoadCommand() {
 
 // ---------------------------------------------------------------- files
 
+bool Spectrum::driveLoad(int d, const uint8_t* data, size_t len, const std::string& ext, std::string& err) {
+    if (d == 0) return load(data, len, ext, false, err);
+    if (d != 1) { err = "The +3 has two drives"; return false; }
+    if (ext != "dsk") { err = "Not a +3 disk: ." + ext; return false; }
+    auto k = std::make_unique<Disk>();
+    if (!k->load(data, len, err)) return false;
+    fdc.insert(1, std::move(k));
+    return true;
+}
+
 bool Spectrum::load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) {
     if (ext == "tap" || ext == "tzx" || ext == "pzx" || ext == "csw") {
         bool ok = ext == "tap" ? tape.loadTAP(data, len, err) : ext == "tzx" ? tape.loadTZX(data, len, err) :

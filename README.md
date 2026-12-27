@@ -188,7 +188,7 @@ These are separate programs that run inside the emulated computers.
 | QemuMacDrivers | iMac G3 screen driver for Mac OS | GPL v2 | gitlab.com/qemu-project/QemuMacDrivers |
 | SeaBIOS and SeaVGABIOS 1.16.3 | 486 PC and Pentium PC firmware | LGPL v3 | Debian package seabios 1.16.3-2 |
 | FreeDOS kernel 2043, FreeCOM 0.86 | PC DOS floppy (pc-freedos.img) | GPL v2 or later | FDOS/kernel `ke2043`, FDOS/freecom `com086` |
-| CP/M 2.2 | CP/M system discs for the BBC and the CPC (cpm22-*) | Free to use, change and distribute, by its owner's permission; our own BIOS GPL v3 or later | tools/cpm |
+| CP/M 2.2 | CP/M system discs for the BBC, CPC, PCW and Spectrum +3 (cpm22-*) | Free to use, change and distribute, by its owner's permission; our own BIOS GPL v3 or later | tools/cpm |
 | CuteMouse 2.1 beta 4 | PC mouse driver | GPL v2 or later | davidebreso/ctmouse at commit `0dd8f324` |
 | EmuTOS 1.4 (hatariB's 192K UK build) | Atari ST | GPL v2 or later | bbbradsmith/emutos, branch hatarib-custom-140 |
 | Minerva 1.98a1 | Sinclair QL | GPL v2 | Inside the app (minerva-1.98a1-source.zip) |

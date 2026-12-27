@@ -30,7 +30,9 @@ int main(int argc, char** argv) {
         else if (cmd == "swapa") { auto d = rd(argv[++i]); std::string err; if (!m.driveLoad(0, d.data(), d.size(), "dsk", err)) printf("disk error: %s\n", err.c_str()); }
         else if (cmd == "run") runN(atoi(argv[++i]));
         else if (cmd == "type") { std::string s = argv[++i]; for (auto& c : s) if (c == '|') c = '\r'; m.typeForTest(s); runN(int(s.size()) * 6 + 20); }
+        else if (cmd == "hold") { int k = atoi(argv[++i]); m.setKey(k, true); runN(atoi(argv[++i])); m.setKey(k, false); runN(4); }
         else if (cmd == "key") { int k = atoi(argv[++i]); m.setKey(k, true); runN(4); m.setKey(k, false); runN(4); }
+        else if (cmd == "saveb") { auto d = m.driveImage(1); FILE* o = fopen(argv[++i], "wb"); fwrite(d.data(), 1, d.size(), o); fclose(o); }
         else if (cmd == "save") { auto d = m.driveImage(0); FILE* o = fopen(argv[++i], "wb"); fwrite(d.data(), 1, d.size(), o); fclose(o); }
         else if (cmd == "dump") { int a = strtol(argv[++i], 0, 16), n = strtol(argv[++i], 0, 16); FILE* o = fopen("/tmp/osbt/dump.bin", "wb"); for (int k = 0; k < n; k++) fputc(m.read(uint16_t(a + k)), o); fclose(o); }
         else if (cmd == "hist") { int n = atoi(argv[++i]); std::map<int,int> h; for (int f = 0; f < n; f++) { m.runFrame(px, au, 4096); h[m.pcForTest() & 0xFFF0]++; } for (auto& e : h) printf("%04X %d\n", e.first, e.second); }
