@@ -478,8 +478,8 @@ Java_uk_kilobyteduo_NativeMachine_nArcMakeHardDisc(JNIEnv* env, jclass, jstring 
 }
 
 JNIEXPORT jint JNICALL
-Java_uk_kilobyteduo_NativeMachine_nAmigaMakeHardDisk(JNIEnv* env, jclass, jstring path, jint megabytes, jstring name) {
-    std::vector<uint8_t> d = Amiga::makeHardDisk(megabytes, fromJavaString(env, name));
+Java_uk_kilobyteduo_NativeMachine_nAmigaMakeHardDisk(JNIEnv* env, jclass, jstring path, jint megabytes, jstring name, jboolean oldFs) {
+    std::vector<uint8_t> d = Amiga::makeHardDisk(megabytes, fromJavaString(env, name), oldFs);
     FILE* f = fopen(fromJavaString(env, path).c_str(), "wb");
     if (!f) return 1;
     bool ok = fwrite(d.data(), 1, d.size(), f) == d.size();

@@ -222,6 +222,13 @@ std::map<std::string, HardDiskKind> build() {
             return writeAll(p, Amiga::makeHardDisk(mb, name));
         }));
     k["amiga"] = amiga;
+    // the A500's: in the old file system, the only one Kickstart 1.3 has
+    HardDiskKind a500{"Hard disk (add-on)", {"hdf"}, {}, "it's DH0:, ready to copy Workbench on to"};
+    for (int mb : {20, 50, 100})
+        a500.news.push_back(sized(std::to_string(mb) + " MB", "hdf", [mb](const std::string& p, const std::string& name, Asset, std::string&) {
+            return writeAll(p, Amiga::makeHardDisk(mb, name, true));
+        }));
+    k["amiga500"] = a500;
 
     HardDiskKind a2{"Hard disk (slot 7)", {"hdv", "po", "2mg"}, {}, "an empty ProDOS volume"};
     for (int mb : {8, 16, 32})
@@ -281,7 +288,7 @@ std::map<std::string, HardDiskKind> build() {
 
 const HardDiskKind* hardDiskKind(const std::string& family, int model) {
     static const std::map<std::string, HardDiskKind> kinds = build();
-    if (family == "amiga" && model != 1200) return nullptr;     // only the A1200 has an IDE port
+    if (family == "amiga" && model != 1200) return &kinds.at("amiga500");      // a board, not the A1200's IDE port
     if (family == "mac" && model != 1) return nullptr;          // the Plus has the SCSI port
     if (family == "apple2" && model == 7) return nullptr;       // not the //c
     auto it = kinds.find(family);

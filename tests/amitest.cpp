@@ -67,6 +67,7 @@ int main(int argc, char** argv) {
         else if (cmd == "down") m.setKey(strtol(argv[++i], 0, 0), true);
         else if (cmd == "up") m.setKey(strtol(argv[++i], 0, 0), false);
         else if (cmd == "newhd") { auto d = Amiga::makeHardDisk(atoi(argv[++i]), "Work"); FILE* o = fopen("/tmp/ami_hd.hdf", "wb"); fwrite(d.data(), 1, d.size(), o); fclose(o); printf("attach %d\n", m.attachHardDiskFile("/tmp/ami_hd.hdf")); }
+        else if (cmd == "newoldhd") { auto d = Amiga::makeHardDisk(atoi(argv[++i]), "Work", true); FILE* o = fopen("/tmp/ami_hd.hdf", "wb"); fwrite(d.data(), 1, d.size(), o); fclose(o); printf("attach %d\n", m.attachHardDiskFile("/tmp/ami_hd.hdf")); }
         else if (cmd == "hd") printf("attach %d\n", m.attachHardDiskFile(argv[++i]));
         else if (cmd == "hdflush") printf("flush %d\n", m.flushHardDiskFile(argv[++i]));
         else if (cmd == "hist") { long n = atol(argv[++i]); auto& c = m.cpuForTest(); uint32_t h[64] = {}; int hp = 0; for (long k = 0; k < n; k++) { h[hp++ & 63] = c.pc; m.stepForTest(); } for (int q = 0; q < 64; q++) printf("%06X ", h[(hp + q) & 63]); printf("\n"); }

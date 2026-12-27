@@ -416,6 +416,13 @@ private:
     bool attachHardDisk(const std::string& path, bool reset);
     void attachRememberedMedia();
     void removeHardDisk();
+    // Each Amiga has its own disk: one's Workbench is no use to another.
+    std::string hdKey() const { std::string f = prof->family; return "hd_" + f + (f == "amiga" && model != 1200 ? std::to_string(model) : ""); }
+    std::string hdHint() {
+        if (m->getOption(OPT_HD_UNREADABLE) > 0) return "this Kickstart can't read some or all of it, as it needs a newer file system";
+        const HardDiskKind* k = hardDiskKind(prof->family, model);
+        return k ? k->hint : "";
+    }
     void newHardDisk(const HardDiskNew& n);
     bool insertCd(const std::string& path);
     Bytes asset(const std::string& name) { if (name.compare(0, 6, "disks/") == 0) { Bytes d; readFile(bundleDir + name, d); return d; } bool f; Bytes b = romFile(name, f); return f ? b : Bytes(); }
@@ -1166,7 +1173,7 @@ bool App::attachHardDisk(const std::string& path, bool reset) {
         reset = true;
     } else if (r != 0) { toast("Couldn't open " + baseName(path)); return false; }
     hardDiskPath = path;
-    settings.set("hd_" + std::string(prof->family), path);
+    settings.set(hdKey(), path);
     if (reset) m->reset();
     return true;
 }
@@ -1176,7 +1183,7 @@ void App::removeHardDisk() {
     m->removeHardDisk();
     hardDiskPath.clear();
     hdWhole = false;
-    settings.set("hd_" + std::string(prof->family), "-");
+    settings.set(hdKey(), "-");
     m->reset();
     toast("Hard disk removed");
 }
@@ -1216,7 +1223,7 @@ bool App::insertCd(const std::string& path) {
 void App::attachRememberedMedia() {
     std::string fam = prof->family;
     if (!hardDiskKind(fam, model)) return;
-    std::string hd = settings.get("hd_" + fam);
+    std::string hd = settings.get(hdKey());
     if (fam == "lisa" && hd.empty()) {
         Bytes office = asset("lisa-office.dc42");
         if (!office.empty()) {
@@ -1286,12 +1293,12 @@ void App::openPath(const std::string& path) {
             if (ext == "dat") fam = "bbc";
             const GenProfile* p = fam ? findProfile(fam) : nullptr;
             int mdl = p ? (p == prof ? model : settings.geti("model_" + std::string(fam), defaultModel(p))) : 0;
-            if (p && std::string(fam) == "amiga") mdl = 1200;
+            if (p && p != prof && std::string(fam) == "amiga") mdl = settings.geti("model_amiga", 1200);
             const HardDiskKind* k = p ? hardDiskKind(fam, mdl) : nullptr;
             if (k && std::find(k->exts.begin(), k->exts.end(), ext) != k->exts.end()) {
                 if (p != prof || mdl != model) switchTo(p, mdl);
                 if (attachHardDisk(path, std::string(fam) != "bbc" && std::string(fam) != "archimedes")) {
-                    toast(baseName(path) + " is the hard disk" + (k->hint.empty() ? "" : ": " + k->hint));
+                    toast(baseName(path) + " is the hard disk" + (hdHint().empty() ? "" : ": " + hdHint()));
                     addRecent(path);
                 }
                 return;
@@ -4783,7 +4790,7 @@ void App::run() {
             } else if (purpose > DLG_DRIVE && purpose < DLG_DRIVE + 4 && m) {
                 insertInDrive(purpose - DLG_DRIVE, path);
             } else if (purpose == DLG_HD && m) {
-                if (attachHardDisk(path, true)) toast(baseName(path) + " is the hard disk");
+                if (attachHardDisk(path, true)) toast(baseName(path) + " is the hard disk" + (m->getOption(OPT_HD_UNREADABLE) > 0 ? ": " + hdHint() : ""));
             } else if (purpose == DLG_MDFS_ROM) {
                 Bytes b;
                 if (readFile(path, b) && writeFileAtomic(userRomDir + "sj-mdfs103.rom", b)) { toast("MDFS boot ROM installed"); mdfsRunningKey = "-"; applyEconet(); }

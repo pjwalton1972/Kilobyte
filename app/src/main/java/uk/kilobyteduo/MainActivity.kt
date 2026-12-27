@@ -1104,9 +1104,9 @@ class MainActivity : Activity() {
             val hd = prefs.archimedesHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
             items += MenuItem("Hard disc (:4): $hd") { archimedesHardDiscMenu() }
         }
-        if (profile === AmigaProfile && emu.model == 1200) {
-            val hd = prefs.amigaHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
-            items += MenuItem("Hard disk (IDE): $hd") { amigaHardDiskMenu() }
+        if (profile === AmigaProfile) {
+            val hd = amigaHardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
+            items += MenuItem("Hard disk (${if (emu.model == 1200) "IDE" else "add-on"}): $hd") { amigaHardDiskMenu() }
         }
         if (profile === Apple2Profile && emu.model != 7) {
             val hd = prefs.apple2HardDisk.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it).name } ?: "none"
@@ -2330,12 +2330,12 @@ class MainActivity : Activity() {
             emu.tapeEject()
             emu.diskEject()
         }
-        // The Amiga 1200 is the only Amiga with a hard disk.
+        // Each Amiga has its own hard disk.
         val amigaHd = p === AmigaProfile && emu.model != model
-        if (amigaHd && emu.model == 1200) saveHardDisk(sync = true)
+        if (amigaHd) saveHardDisk(sync = true)
         emu.model = model
         if (p === PentiumProfile || p === IMacProfile) applyPentium()           // (choosing the model sets its own clock)
-        if (amigaHd && model == 1200) attachPcHardDisk()
+        if (amigaHd) attachPcHardDisk()
         panel.setKeyboardLayout(keyboardFor(p, model))
         panel.setLayoutChoice(p.classicLayoutFor(model) != null, prefs.classicKeyboard(p))
         screen.monitor = prefs.monitor(p)
@@ -2611,7 +2611,7 @@ class MainActivity : Activity() {
                     "Olivetti M20: IMG (discs), HDD (hard discs)\n" +
                     "Commodore 900: IMG, BIN (floppies and hard discs), HDD\n" +
                     "Archimedes: ADF, ADL (ADFS floppies), HDF (ST506 hard discs)\n" +
-                    "Amiga 1200: HDF (IDE hard files, with or without an RDB) as well as the Amiga's ADF, ADZ, DMS\n" +
+                    "Amiga: HDF (hard files, with or without an RDB) as well as ADF, ADZ, DMS\n" +
                     "Apple IIGS: 2MG, PO, HDV (ProDOS/GS/OS volumes of any size), DSK, DO, NIB, WOZ (5.25-inch)\n\n" +
                     "DEFAULT CONTROLS\n" +
                     "D-pad / left stick: joystick   A: fire\n" +
@@ -3338,7 +3338,7 @@ class MainActivity : Activity() {
             saveModifiedDisk()
             // Switch computer if needed. Tapes and disks start on the chosen model;
             // snapshots choose their own.
-            if (target === AmigaProfile && ext == "hdf" && (profile !== AmigaProfile || emu.model != 1200)) switchTo(AmigaProfile, 1200)
+            if (target === AmigaProfile && ext == "hdf" && profile !== AmigaProfile) switchTo(AmigaProfile, prefs.model(AmigaProfile))
             else if (target === PcwProfile && Machines.isPcw9512Disk(bytes) && (profile !== PcwProfile || emu.model != 9512)) switchTo(PcwProfile, 9512)
             else if (target !== profile) switchTo(target, prefs.model(target))
             else if (ext in MEDIA && emu.model != prefs.model(target)) emu.model = prefs.model(target)
@@ -3473,7 +3473,7 @@ class MainActivity : Activity() {
         get() = when (profile) {
             PcProfile -> prefs.pcHardDisk; Pc1512Profile -> prefs.pc1512HardDisk; Pc1640Profile -> prefs.pc1640HardDisk; Pc486Profile -> prefs.pc486HardDisk; PentiumProfile -> prefs.pentiumHardDisk; IMacProfile -> prefs.imacHardDisk; ApricotProfile -> prefs.apricotHardDisk; PlexusProfile -> prefs.plexusHardDisk; TriplexProfile -> prefs.triplexHardDisk; M20Profile -> prefs.m20HardDisk; C900Profile -> prefs.c900HardDisk
             ArchimedesProfile -> prefs.archimedesHardDisk; Apple2gsProfile -> prefs.apple2gsHardDisk; BbcProfile -> prefs.bbcHardDisk
-            AmigaProfile -> prefs.amigaHardDisk; LisaProfile -> prefs.lisaHardDisk; MacProfile -> prefs.macHardDisk; AtariStProfile -> prefs.stHardDisk; Apple2Profile -> prefs.apple2HardDisk; else -> ""
+            AmigaProfile -> amigaHardDisk; LisaProfile -> prefs.lisaHardDisk; MacProfile -> prefs.macHardDisk; AtariStProfile -> prefs.stHardDisk; Apple2Profile -> prefs.apple2HardDisk; else -> ""
         }
         set(v) {
             when (profile) {
@@ -3481,7 +3481,7 @@ class MainActivity : Activity() {
                 ArchimedesProfile -> prefs.archimedesHardDisk = v
                 BbcProfile -> prefs.bbcHardDisk = v
                 Apple2gsProfile -> prefs.apple2gsHardDisk = v
-                AmigaProfile -> prefs.amigaHardDisk = v
+                AmigaProfile -> amigaHardDisk = v
                 LisaProfile -> prefs.lisaHardDisk = v
                 MacProfile -> prefs.macHardDisk = v
                 AtariStProfile -> prefs.stHardDisk = v
@@ -3491,7 +3491,11 @@ class MainActivity : Activity() {
         }
 
     private fun hasHardDisks(p: MachineProfile) = p === PcProfile || p === Pc1512Profile || p === Pc1640Profile || isIdePc(p) || p === ApricotProfile || p === PlexusProfile || p === TriplexProfile || p === M20Profile || p === C900Profile || p === ArchimedesProfile || p === Apple2gsProfile || p === BbcProfile ||
-        p === LisaProfile || (p === AmigaProfile && emu.model == 1200) || (p === MacProfile && emu.model == 1) || p === AtariStProfile || (p === Apple2Profile && emu.model != 7)
+        p === LisaProfile || p === AmigaProfile || (p === MacProfile && emu.model == 1) || p === AtariStProfile || (p === Apple2Profile && emu.model != 7)
+
+    private var amigaHardDisk: String
+        get() = prefs.amigaHardDisk(emu.model)
+        set(v) = prefs.setAmigaHardDisk(emu.model, v)
 
     /** Where Amiga hard files live: KilobyteDuo/Amiga. */
     private fun amigaDir(): File {
@@ -3664,7 +3668,11 @@ class MainActivity : Activity() {
         try {
             if (!f.exists()) return
             // The Plexus reads its (large) disk file itself.
-            if (emu.attachHardDiskFile(path) >= 0) return
+            if (emu.attachHardDiskFile(path) >= 0) {
+                if (profile === AmigaProfile && emu.getOption(NativeMachine.OPT_HD_UNREADABLE) > 0)
+                    toast("This Kickstart can't read some or all of ${f.name}, as it needs a newer file system")
+                return
+            }
             emu.load(f.readBytes(), "hdd", false)
             emu.reset()
         } catch (_: Exception) {
@@ -3958,15 +3966,15 @@ class MainActivity : Activity() {
 
     private fun amigaHardDiskMenu() {
         val sizes = intArrayOf(50, 100, 250)
-        val items = ArrayList(sizes.map { "Make a new $it MB hard file (empty FFS)…" })
-        val has = prefs.amigaHardDisk.isNotEmpty() && File(prefs.amigaHardDisk).exists()
+        val items = ArrayList(sizes.map { "Make a new $it MB hard file (empty${if (emu.model == 1200) " FFS" else ""})…" })
+        val has = amigaHardDisk.isNotEmpty() && File(amigaHardDisk).exists()
         if (has) items += "Remove the hard disk"
-        val name = if (has) File(prefs.amigaHardDisk).name else "none (open an HDF file to use one)"
-        show(dialog().setTitle("Hard disk (IDE): $name")
+        val name = if (has) File(amigaHardDisk).name else "none (open an HDF file to use one)"
+        show(dialog().setTitle("Hard disk (${if (emu.model == 1200) "IDE" else "add-on"}): $name")
             .setItems(items.toTypedArray()) { _, which ->
                 if (which < sizes.size) { newAmigaHardDisk(sizes[which]); return@setItems }
                 saveHardDisk(sync = true)
-                prefs.amigaHardDisk = ""
+                amigaHardDisk = ""
                 emu.removeHardDisk()
                 emu.reset()
                 toast("Hard disk removed")
@@ -3974,7 +3982,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null))
     }
 
-    /** A blank hard file (one FFS partition) for the A1200's IDE port. */
+    /** A blank hard file, one partition: in the old file system for the A500, as Kickstart 1.3 has no other. */
     private fun newAmigaHardDisk(megabytes: Int) {
         withStorageAccess {
             try {
@@ -3982,8 +3990,8 @@ class MainActivity : Activity() {
                 var n = 1
                 while (File(amigaDir(), "Work$n.hdf").exists()) n++
                 val f = File(amigaDir(), "Work$n.hdf")
-                if (NativeMachine.nAmigaMakeHardDisk(f.absolutePath, megabytes, "Work$n") != 0) throw IllegalStateException("Couldn't write ${f.name}")
-                prefs.amigaHardDisk = f.absolutePath
+                if (NativeMachine.nAmigaMakeHardDisk(f.absolutePath, megabytes, "Work$n", emu.model != 1200) != 0) throw IllegalStateException("Couldn't write ${f.name}")
+                amigaHardDisk = f.absolutePath
                 if (emu.attachHardDiskFile(f.absolutePath) != 0) throw IllegalStateException("Couldn't open ${f.name}")
                 toast("Made ${f.name}: install Workbench onto it from floppy")
             } catch (e: Exception) {

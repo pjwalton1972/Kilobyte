@@ -68,13 +68,15 @@ public:
     void liveDiscReread() override { for (auto& d : drv) if (d.live) d.live->discChanged(); }
     bool liveDiscCopy(bool start) override;
     int liveDiscCopied(std::vector<uint8_t>& image, int& bad) override;
-    // A1200 IDE hard disk (an HDF image, with or without a Rigid Disk Block).
+    // A hard disk (an HDF image, with or without a Rigid Disk Block): the A1200's on its IDE port, the others' on a board (hdboard.cpp).
     int attachHardDiskFile(const std::string& path) override;
     int flushHardDiskFile(const std::string& path) override;
     std::vector<uint8_t> takeHardDisk() override;
     void removeHardDisk() override;
     // A new hard file: one empty FFS (DOS\1) partition, as WinUAE makes them.
-    static std::vector<uint8_t> makeHardDisk(int megabytes, const std::string& name);
+    // (Kickstart 1.3 has only the old file system: oldFs makes one it can use.)
+    static std::vector<uint8_t> makeHardDisk(int megabytes, const std::string& name, bool oldFs = false);
+    bool hdUnreadable() const;
     std::vector<uint8_t> saveState() override;
     bool loadState(const uint8_t* data, size_t len) override;
     void setOption(int id, int value) override;
@@ -343,6 +345,26 @@ private:
     void ideWriteSector();
     void ideIrq();
     void setHardDisk(const uint8_t* data, size_t len);
+    // ---- the A500's hard disk board (hdboard.cpp)
+    bool hdBoard = false, hdHold = false;            // hdBoard: there since it was switched on or reset
+    uint32_t hdBoardBase = 0;                        // where Kickstart has put it, 0 if it hasn't
+    uint8_t hdBoardLow = 0, hdSense = 0, hdAsc = 0;
+    uint16_t hdBoardHigh = 0;
+    bool onBoard(uint32_t a) const { return hdBoard && (hdBoardBase ? (a & 0xFF0000) == hdBoardBase : a >= 0xE80000 && a < 0xE90000); }
+    uint8_t boardRead(uint32_t a);
+    void boardWrite(uint32_t a, uint8_t v);
+    void boardWrite16(uint32_t a, uint16_t v);
+    uint32_t busLong(uint32_t a);
+    void busLong(uint32_t a, uint32_t v);
+    const uint8_t* hdBlock(uint32_t n, const char* id) const;
+    const uint8_t* hdRdb() const;
+    const uint8_t* hdFileSystem(uint32_t type, bool& missing) const;
+    uint32_t hdLoadSeg(const uint8_t* fshd, uint32_t at);
+    void hdPartition(uint32_t rec);
+    void hdFsLoad(uint32_t rec);
+    void hdRequest(uint32_t io);
+    void hdScsi(uint32_t io);
+    bool hdMove(uint64_t at, uint32_t mem, uint32_t len, bool write);
 
     // ---- input
     uint8_t joy = 0;

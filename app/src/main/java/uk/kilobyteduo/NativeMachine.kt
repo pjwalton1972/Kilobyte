@@ -74,6 +74,7 @@ object NativeMachine {
     const val OPT_VIDEO = 9
     const val OPT_LEDS = 10
     const val OPT_HD_MODIFIED = 11
+    const val OPT_HD_UNREADABLE = 211
     const val OPT_TAPE_MODIFIED = 12
     const val OPT_CPU_KHZ = 13
     const val OPT_BOOT_CD = 14
@@ -174,6 +175,6 @@ object NativeMachine {
     @JvmStatic external fun nLisaMakeHardDisk(path: String, blocks: Int): Int
     @JvmStatic external fun nPetMakeDisk(kind: Int, name: String): ByteArray
     /** A new Amiga hard file (one empty FFS partition) written to path; 0 = done. */
-    @JvmStatic external fun nAmigaMakeHardDisk(path: String, megabytes: Int, name: String): Int
+    @JvmStatic external fun nAmigaMakeHardDisk(path: String, megabytes: Int, name: String, oldFs: Boolean): Int
     @JvmStatic external fun nPcMakeHardDisk(sizeMB: Int, freedos: ByteArray?, names: Array<String>, datas: Array<ByteArray>, autoexec: String?): ByteArray?
 }

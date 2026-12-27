@@ -51,6 +51,7 @@ void Amiga::powerOn() {
     bplcon3 = dBplcon3 = 0x0C00; bplcon4 = dBplcon4 = 0x0011; fmode = dFmode = 0; diwhigh = 0; diwhighValid = false;
     gayleCs = gayleIrq = gayleInten = gayleCfg = gayleIdCount = 0;
     ideStatus = hdImage.empty() ? 0x00 : 0x50; ideError = 0; ideDevCtl = 0; ideBufLen = ideBufPos = 0; ideSectorsLeft = 0;
+    hdBoard = !a1200 && !hdImage.empty(); hdBoardBase = 0; hdHold = false;
     if (kick13.empty()) { kick13.assign(0x40000, 0xFF); kick = kick13.data(); }
     std::fill(chip.begin(), chip.end(), 0);
     std::fill(slow.begin(), slow.end(), 0);
@@ -93,6 +94,7 @@ void Amiga::resetDevices() {
     // quietens the custom chips.
     for (auto& c : cia) c = Cia();
     overlay = true;
+    hdBoard = !aga() && !hdImage.empty(); hdBoardBase = 0;      // to be configured again
     intena = 0; dmacon = 0;
     updateIpl();
 }
@@ -111,6 +113,7 @@ uint8_t Amiga::read8(uint32_t a) {
     if (a >= 0xC00000 && a < 0xC80000 && model == MODEL_A500) return slow[a & 0x7FFFF];
     if (a >= 0xDF0000 && a < 0xE00000) { uint16_t v = customRead(a & 0x1FE); return (a & 1) ? uint8_t(v) : uint8_t(v >> 8); }
     if (a >= 0xF80000) return kick[a & kickMask];
+    if (onBoard(a)) return boardRead(a);
     if (a >= 0xE80000 && a < 0xF00000) return 0xFF;
     return 0;
 }
@@ -133,6 +136,7 @@ uint16_t Amiga::read16(uint32_t a) {
     if (a >= 0xC00000 && a < 0xC80000 && model == MODEL_A500) { uint32_t o = a & 0x7FFFF; return uint16_t(slow[o] << 8 | slow[o + 1]); }
     if (a >= 0xDF0000 && a < 0xE00000) return customRead(a & 0x1FE);
     if (a >= 0xF80000) { uint32_t o = a & kickMask; return uint16_t(kick[o] << 8 | kick[o + 1]); }
+    if (onBoard(a)) return uint16_t(boardRead(a) << 8 | boardRead(a + 1));
     if (a >= 0xE80000 && a < 0xF00000) return 0xFFFF;
     return 0;
 }
@@ -149,6 +153,7 @@ void Amiga::write8(uint32_t a, uint8_t v) {
     if (a >= 0xC00000 && a < 0xC80000 && model == MODEL_A500) { slow[a & 0x7FFFF] = v; return; }
     // A byte written to a custom register lands in both halves.
     if (a >= 0xDF0000 && a < 0xE00000) { customWrite(a & 0x1FE, uint16_t(v << 8 | v)); return; }
+    if (onBoard(a)) boardWrite(a, v);
 }
 
 void Amiga::write16(uint32_t a, uint16_t v) {
@@ -166,6 +171,7 @@ void Amiga::write16(uint32_t a, uint16_t v) {
     }
     if (a >= 0xC00000 && a < 0xC80000 && model == MODEL_A500) { uint32_t o = a & 0x7FFFF; slow[o] = uint8_t(v >> 8); slow[o + 1] = uint8_t(v); return; }
     if (a >= 0xDF0000 && a < 0xE00000) { customWrite(a & 0x1FE, v); return; }
+    if (onBoard(a)) boardWrite16(a, v);
 }
 
 // ------------------------------------------------------------------ custom registers
@@ -1382,7 +1388,7 @@ void Amiga::setHardDisk(const uint8_t* data, size_t len) {
     ideStatus = 0x50;
 }
 
-std::vector<uint8_t> Amiga::makeHardDisk(int megabytes, const std::string& name) {
+std::vector<uint8_t> Amiga::makeHardDisk(int megabytes, const std::string& name, bool oldFs) {
     uint32_t n = uint32_t(megabytes) * 2048;
     std::vector<uint8_t> img(size_t(n) * 512, 0);
     auto blk = [&](uint32_t b) { return img.data() + size_t(b) * 512; };
@@ -1393,7 +1399,7 @@ std::vector<uint8_t> Amiga::makeHardDisk(int megabytes, const std::string& name)
         for (int i = 0; i < 128; i++) sum += get32(p + 4 * i);
         put32(p + at, uint32_t(-int32_t(sum)));
     };
-    memcpy(img.data(), "DOS\1", 4);
+    memcpy(img.data(), oldFs ? "DOS\0" : "DOS\1", 4);
     uint32_t root = (n + 1) / 2;
     uint32_t nbm = (n - 2 + 127 * 32 - 1) / (127 * 32);
     uint8_t* r = blk(root);
@@ -1424,7 +1430,6 @@ std::vector<uint8_t> Amiga::makeHardDisk(int megabytes, const std::string& name)
 }
 
 int Amiga::attachHardDiskFile(const std::string& path) {
-    if (!aga()) return -1;
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return 1;
     fseek(f, 0, SEEK_END);
@@ -1440,7 +1445,6 @@ int Amiga::attachHardDiskFile(const std::string& path) {
 }
 
 int Amiga::flushHardDiskFile(const std::string& path) {
-    if (!aga()) return -1;
     if (!hdDirty || hdImage.empty()) return 0;
     size_t len = hdImage.size() - hdPrefix;
     FILE* f = fopen(path.c_str(), "r+b");
@@ -1783,7 +1787,6 @@ int Amiga::runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) {
 
 bool Amiga::load(const uint8_t* data, size_t len, const std::string& ext, bool autoStart, std::string& err) {
     if (ext == "hdf" || ext == "hdz") {
-        if (!aga()) { err = "Hard disk files need the Amiga 1200"; return false; }
         if (len < 65536) { err = "This HDF is too small"; return false; }
         setHardDisk(data, len);
         if (autoStart) powerOn();
@@ -1861,6 +1864,7 @@ void Amiga::setOption(int id, int value) {
     }
     if (id == OPT_MODEL && (value == MODEL_A500 || value == MODEL_A500PLUS || (value == MODEL_A1200 && !kick31.empty())) && value != model) {
         model = value;
+        removeHardDisk();                            // each has its own
         powerOn();
     }
 }
@@ -1872,6 +1876,7 @@ int Amiga::getOption(int id) const {
         case OPT_DISK_MODIFIED: return dsk.dirty || dsk.trackDirty ? 1 : 0;
         case OPT_DRIVE_BUSY: return dsk.motor && dsk.inserted ? 1 : 0;
         case OPT_HD_MODIFIED: return hdDirty ? 1 : 0;
+        case OPT_HD_UNREADABLE: return !hdImage.empty() && hdUnreadable() ? 1 : 0;
         default: return 0;
     }
 }
@@ -1914,6 +1919,7 @@ std::vector<uint8_t> Amiga::saveState() {
     w.u8(uint8_t(mouseX)); w.u8(uint8_t(mouseY));
     w.bytes(ideReg, sizeof ideReg); w.u8(ideStatus); w.u8(ideError); w.u8(ideDevCtl);
     w.u8(gayleCs); w.u8(gayleIrq); w.u8(gayleInten); w.u8(gayleCfg);
+    w.u8(hdBoard); w.u32(hdBoardBase);
     return w.v;
 }
 
@@ -1956,6 +1962,7 @@ bool Amiga::loadState(const uint8_t* data, size_t len) {
     mouseX = r.u8(); mouseY = r.u8();
     r.bytes(ideReg, sizeof ideReg); ideStatus = r.u8(); ideError = r.u8(); ideDevCtl = r.u8();
     gayleCs = r.u8(); gayleIrq = r.u8(); gayleInten = r.u8(); gayleCfg = r.u8();
+    if (r.left() >= 5) { hdBoard = r.u8(); hdBoardBase = r.u32(); } else hdBoard = false;       // (saved before there was one)
     ideBufLen = 0; ideSectorsLeft = 0;
     for (auto& d : drv) if (d.live) { d.liveTrack.reset(); d.written.clear(); d.changed = true; }      // (it may not be the disk it was)
     dsk.trackCyl = -1;

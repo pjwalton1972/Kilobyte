@@ -340,9 +340,9 @@ class Prefs(context: Context) {
     var apricotHardDisk: String
         get() = sp.getString("apricotHardDisk", "") ?: ""
         set(v) = sp.edit().putString("apricotHardDisk", v).apply()
-    var amigaHardDisk: String
-        get() = sp.getString("amigaHardDisk", "") ?: ""
-        set(v) = sp.edit().putString("amigaHardDisk", v).apply()
+    /** Each Amiga has its own disk: one's Workbench is no use to another. */
+    fun amigaHardDisk(model: Int) = sp.getString("amigaHardDisk" + (if (model == 1200) "" else "$model"), "") ?: ""
+    fun setAmigaHardDisk(model: Int, v: String) = sp.edit().putString("amigaHardDisk" + (if (model == 1200) "" else "$model"), v).apply()
     var apple2HardDisk: String
         get() = sp.getString("apple2HardDisk", "") ?: ""
         set(v) = sp.edit().putString("apple2HardDisk", v).apply()

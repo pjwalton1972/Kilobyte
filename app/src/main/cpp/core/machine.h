@@ -28,6 +28,7 @@ enum MachineOption {
     OPT_DRIVE_BUSY = 8,     // read-only: disk drive motor running
     OPT_VIDEO = 9,          // C64/VIC-20: 0 = PAL (50 Hz), 1 = NTSC (60 Hz); resets
     OPT_LEDS = 10,          // read-only, BBC: bit 0 cassette motor, 1 caps lock, 2 shift lock
+    OPT_HD_UNREADABLE = 211,  // read-only, Amiga: the hard disk has a partition this Kickstart can't read
     OPT_HD_MODIFIED = 11,   // read-only, PC: the hard disk has been written to
     OPT_TAPE_MODIFIED = 12, // read-only: something has been SAVEd to tape (see tapeImage)
     OPT_CPU_KHZ = 13,       // PC, Pentium PC: the processor's clock in kHz (0 = the machine's own); the rest keeps its speed

@@ -50,6 +50,7 @@ set(KILOBYTE_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/machines/atarist/atarist.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/mac/mac.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/amiga/amiga.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/machines/amiga/hdboard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/msx/msx.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/atom/atom.cpp
     ${CMAKE_CURRENT_LIST_DIR}/machines/acornsys/acornsys.cpp

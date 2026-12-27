@@ -26,6 +26,7 @@ struct StateWriter {
 struct StateReader {
     const uint8_t* p; size_t n; size_t i = 0; bool ok = true;
     StateReader(const uint8_t* data, size_t len) : p(data), n(len) {}
+    size_t left() const { return n - i; }
     uint8_t u8() { if (i >= n) { ok = false; return 0; } return p[i++]; }
     uint16_t u16() { uint16_t a = u8(); return a | (u8() << 8); }
     uint32_t u32() { uint32_t a = u16(); return a | (uint32_t(u16()) << 16); }
