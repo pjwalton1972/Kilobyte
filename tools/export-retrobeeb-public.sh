@@ -34,6 +34,8 @@ bad=$(tr '\n' '\0' < "$list" | xargs -0 sha1sum 2>/dev/null | sort | join - "$li
 ( cd "$dest" && git ls-files -z | grep -zv '^LICENSE$' | xargs -0 rm -f )
 tr '\n' '\0' < "$list" | xargs -0 tar cf - | ( cd "$dest" && tar xf - )
 cp tools/retrobeeb-public/README.md "$dest/README.md"
+mkdir -p "$dest/docs"
+cp tools/retrobeeb-public/frontends.md "$dest/docs/frontends.md"
 mkdir -p "$dest/.github/workflows" "$dest/tools"
 cp tools/retrobeeb-public/app.yml "$dest/.github/workflows/app.yml"
 cp tools/retrobeeb/server.yml "$dest/.github/workflows/server.yml"

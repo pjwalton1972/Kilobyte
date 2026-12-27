@@ -42,6 +42,10 @@ the Master 512's DOS Plus, the Cambridge Workstation's Panos on a Winchester,
 a teletext capture, Acorn DOS and BASIC for the System 3 and 5, and the Music 5000's system disc (on a Master: *EXEC
 !BOOT, then *EXEC runner for Music Studio) with Hybrid's AMPLE Nucleus ROM.
 
+### Front-ends
+
+LaunchBox, ES-DE, Daijisho, Pegasus and the like can start games in RetroBeeb: see [docs/frontends.md](docs/frontends.md).
+
 ## RetroBeeb Server
 
 An Econet server that runs the real file servers on emulated hardware:

@@ -102,7 +102,7 @@ On the touch keyboard, shift keys **latch** when tapped (they apply to the next 
 
 Kilobyte opens in a window with a menu bar (on a Mac, in the menu bar at the top of the screen):
 
-- **File:** Open (or drag a file onto the window, or pass it on the command line), Open Recent, Resume, save and load state, blank disks and tapes, second drives, hard disks and CDs, what's on the disk, and swapping between the disks in a ZIP.
+- **File:** Open (or drag a file onto the window, or pass it on the command line: [front-ends](docs/frontends.md) such as LaunchBox and ES-DE can choose the computer, full screen and how to quit), Open Recent, Resume, save and load state, blank disks and tapes, second drives, hard disks and CDs, what's on the disk, and swapping between the disks in a ZIP.
 - **Edit:** Paste and Type Text. **Computer:** every computer and model, grouped by maker; reset, pause, fast forward, joysticks, controller buttons, the computer's own settings, the WiFi modem, Econet and ROM files. **View:** full screen, screen size, screen effects, monitor colour and the on-screen keyboard.
 - **Keyboard and mouse:** your keyboard types into the computer, mapped as on Android. Click in the picture to capture the mouse for a mouse-driven computer; Ctrl+Option (Ctrl+Alt on Windows and Linux) releases it.
 - **Shortcuts:** Cmd+O open, Cmd+R reset, Cmd+P pause, Ctrl+Cmd+F full screen, Cmd+S/L save/load state, Cmd+Q quit (Ctrl+Shift instead of Cmd on Windows and Linux). While the mouse is captured, Cmd combinations go to the emulated computer (for Apple-key games).
