@@ -114,7 +114,7 @@ uint8_t Osborne1::periphRead(int off) {
 void Osborne1::periphWrite(int off, uint8_t v) {
     if ((off & 0x900) == 0x100) fdc.write(off & 3, v);
     if ((off & 0x900) == 0x900) pia0.write(off & 3, v);
-    if ((off & 0xA00) == 0xA00 && !(off & 1)) aciaCtrl = v;
+    if ((off & 0xA00) == 0xA00) { if (off & 1) printer.put(v); else aciaCtrl = v; }      // the serial port, with a printer on it
     if ((off & 0xC00) == 0xC00) { pia1.write(off & 3, v); portsChanged(); }
 }
 

@@ -9,7 +9,7 @@
 //    and RUN, STOP, SINGLE STEP, EXAMINE (NEXT), DEPOSIT (NEXT) and RESET. The
 //    IMSAI adds its programmed output lights (port FFh, written).
 //  - a MITS 88-2SIO (two 6850 ACIAs at ports 10h-13h): the terminal on its
-//    first port, the app's WiFi modem on the second; and the older 88-SIO's
+//    first port, the app's WiFi modem or, with that off, a printer on the second; and the older 88-SIO's
 //    port (00h-01h) on the same terminal, for software that uses it.
 //  - a MITS 88-DCDD controller (ports 08h-0Ah) with up to four 8-inch drives:
 //    77 tracks of 32 hard sectors, 137 bytes each, as SIMH's .DSK images
@@ -89,6 +89,7 @@ public:
     std::vector<uint8_t> diskImage() override { return driveImage(0); }
     void diskEject() override { driveEject(0); }
     bool hasSerialPort() const override { return true; }
+    bool hasPrinter() const override { return true; }      // on the 2SIO's second port while the modem is off
 
     std::vector<uint8_t> saveState() override;
     bool loadState(const uint8_t* data, size_t len) override;

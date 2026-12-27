@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pete Walton
 // Osborne 1, Osborne Executive and Kaypro II test harness.
 //   cpmtest osborne1|osbexec|kaypro ROMFILE [commands...]
-// Commands: disk FILE, disk2 FILE, run FRAMES, type TEXT, key CODE, prn, screen, png FILE, info, save FILE
+// Commands: disk FILE, disk2 FILE, run FRAMES, type TEXT, key CODE, chord CODE CODE, prn, screen, png FILE, info, state, save FILE, save2 FILE
 #include "../app/src/main/cpp/machines/cpm/osborne1.h"
 #ifdef HAVE_OSBEXEC
 #include "../app/src/main/cpp/machines/cpm/osbexec.h"
@@ -107,6 +107,13 @@ int main(int argc, char** argv) {
             for (int f = 0; f < 3; f++) m->runFrame(px.data(), audio, 4000);
             m->setKey(k, false);
             i++;
+        } else if (c == "chord") {                       // two keys together, by number
+            int k = atoi(arg.c_str()), k2 = atoi(argv[i + 2]);
+            m->setKey(k, true); m->setKey(k2, true);
+            for (int f = 0; f < 4; f++) m->runFrame(px.data(), audio, 4000);
+            m->setKey(k2, false); m->setKey(k, false);
+            for (int f = 0; f < 4; f++) m->runFrame(px.data(), audio, 4000);
+            i += 2;
         } else if (c == "prn") {
             printf("printed: [%s]\n", m->printer.text().c_str());
         } else if (c == "screen") {
@@ -114,8 +121,10 @@ int main(int argc, char** argv) {
         } else if (c == "png") {
             savePpm(*m, px, arg.c_str());
             i++;
-        } else if (c == "save") {
-            std::vector<uint8_t> d = m->driveImage(0);
+        } else if (c == "state") {
+            auto st = m->saveState(); printf("state: reload %d\n", m->loadState(st.data(), st.size()));
+        } else if (c == "save" || c == "save2") {
+            std::vector<uint8_t> d = m->driveImage(c == "save" ? 0 : 1);
             FILE* f = fopen(arg.c_str(), "wb"); if (f) { fwrite(d.data(), 1, d.size(), f); fclose(f); }
             i++;
         } else if (c == "mem") {

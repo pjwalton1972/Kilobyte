@@ -8,6 +8,10 @@ COPYING.txt) with a BIOS of our own for each computer.
   mkdisc.py cpc OUT.dsk           the Amstrad CPC (464 with a disc drive, 664, 6128)
   mkdisc.py pcw OUT.dsk           the Amstrad PCW8256 and PCW8512
   mkdisc.py plus3 OUT.dsk         the Sinclair Spectrum +3
+  mkdisc.py altair OUT.dsk        the MITS Altair 8800 and IMSAI 8080
+  mkdisc.py kaypro OUT.imd        the Kaypro II
+  mkdisc.py osborne1 OUT.imd      the Osborne 1
+  mkdisc.py sorcerer OUT.dsk      the Exidy Sorcerer
 
 Needs z80asm (apt install z80asm)."""
 import os, subprocess, sys, tempfile
@@ -42,10 +46,10 @@ def assemble(name):
         return open(o, 'rb').read()
 
 
-def directory(files, block, entries, extents, wide):
+def directory(files, block, entries, extents, wide, reserved=0):
     """The directory and the files' blocks, from the first after it."""
     d, data, n = bytearray(b'\xe5' * (entries * 32)), bytearray(), 0
-    first = (entries * 32 + block - 1) // block
+    first = reserved or (entries * 32 + block - 1) // block
     nxt = first
     for name, body in files:
         body += b'\x1a' * (-len(body) % 128)
@@ -153,15 +157,103 @@ def pcw():
     return amstrad('pcw.asm', 0xFF, system(0xDC00))
 
 
-def plus3():
-    # On 51 columns, the CCP's DIR has room for two names a line, not four
-    ccp = system(0xDC00)
+def narrow(ccp):
+    """On about 50 columns the CCP's DIR has room for two names a line, not four."""
     at = ccp.index(b'\xe6\x03\xf5')
     assert ccp.find(b'\xe6\x03\xf5', at + 1) < 0
-    return amstrad('plus3.asm', 3, ccp[:at + 1] + b'\x01' + ccp[at + 2:])
+    return ccp[:at + 1] + b'\x01' + ccp[at + 2:]
+
+
+def plus3():
+    return amstrad('plus3.asm', 3, narrow(system(0xDC00)))
+
+
+def altair():
+    import re
+    source = open(os.path.join(here, 'altair.asm')).read()
+    assert not re.search(r'^[^;\n]*\b(jr|djnz|ldir|lddr|exx|bit|res|set|sbc hl|ix|iy|neg|im|srl|sla|rl|rr|cpir)\b', source, re.M), "a Z80's instruction in an 8080's BIOS"
+    image = assemble('altair.asm')
+    boot, bios = image[:128], image[128:]
+    length = bios.index(b'press a key\0') + 12
+    assert 128 + 0x1600 + length <= 0x2000
+    system_ = boot + system(0xDC00) + bios[:length]
+    # The PROM's order on the system tracks: the even sectors, then the odd ones
+    logical = [b'\xe5' * 128] * (77 * 32)
+    for i, at in enumerate(range(0, len(system_), 128)):
+        t, s = divmod(i, 32)
+        logical[t * 32 + (s * 2 if s < 16 else s * 2 - 31)] = system_[at:at + 128].ljust(128, b'\0')
+    data = directory([(n, dri(n)) for n in FILES], 2048, 64, 1, False)
+    skew = [1, 9, 17, 25, 3, 11, 19, 27, 5, 13, 21, 29, 7, 15, 23, 31, 2, 10, 18, 26, 4, 12, 20, 28, 6, 14, 22, 30, 8, 16, 24, 32]
+    for i, at in enumerate(range(0, len(data), 128)):
+        t, s = divmod(i, 32)
+        logical[(t + 2) * 32 + skew[s] - 1] = data[at:at + 128].ljust(128, b'\0')
+    disc = bytearray(77 * 32 * 137)
+    for t in range(77):
+        for s in range(32):
+            body = logical[t * 32 + s]
+            if t < 6:
+                at = (t * 32 + s) * 137
+                x = bytes([0x80 | t, 0, 0x20]) + body + bytes([255, sum(body) & 255])
+            else:
+                at = (t * 32 + s * 17 % 32) * 137
+                x = bytes([0x80 | t, s, 1, 0, (sum(body) + 1) & 255, 0, 0]) + body + b'\xff'
+            disc[at:at + len(x)] = x
+    return bytes(disc)
+
+
+def imd(tracks, mode, ids, size, data):
+    """An ImageDisk file: single sided, TRACKS of the sectors IDS, from DATA."""
+    out = bytearray(b'IMD 1.18: 01/01/2026 00:00:00\r\nKilobyte\x1a')
+    code = {128: 0, 256: 1, 512: 2, 1024: 3}[size]
+    for t in range(tracks):
+        out += bytes([mode, t, 0, len(ids), code]) + bytes(ids)
+        for i in range(len(ids)):
+            at = (t * len(ids) + i) * size
+            body = data[at:at + size].ljust(size, b'\xe5')
+            out += bytes([2, body[0]]) if body == body[:1] * size else b'\x01' + body
+    return bytes(out)
+
+
+def kaypro():
+    image = assemble('kaypro.asm')
+    record, bios = image[:128], image[128:]
+    bios = bios[:bios.index(b'press a key\0') + 12]
+    whole = record + system(0xE200) + bios.ljust(0x400, b'\0')
+    assert len(whole) == 53 * 128
+    # The directory is blocks 0 and 1, the system's end blocks 2 and 3
+    data = bytearray(directory([(n, dri(n)) for n in FILES], 1024, 64, 1, False, 4))
+    data[2048:4096] = whole[5120:].ljust(2048, b'\xe5')
+    return imd(40, 5, range(10), 512, whole[:5120] + data)
+
+
+def osborne1():
+    bios = assemble('osborne1.asm')
+    bios = bios[:bios.index(b'press a key\0') + 12]
+    assert len(bios) <= 0x800
+    data = directory([(n, dri(n)) for n in FILES] + [('width.com', assemble('width.asm'))], 1024, 64, 1, False)
+    return imd(40, 5, range(1, 6), 1024, (narrow(system(0xCC00)) + bios).ljust(3 * 5120, b'\xe5') + data)
+
+
+def sorcerer():
+    image = assemble('sorcerer.asm')
+    boot, bios = image[:256], image[256:]
+    bios = bios[:bios.index(b'press a key\0') + 12]
+    whole = boot + system(0x9A00) + bios
+    assert len(whole) <= 8192, len(whole)
+    data = whole.ljust(8192, b'\0') + directory([(n, dri(n)) for n in FILES], 2048, 128, 1, False)
+    disc = bytearray()
+    for t in range(77):
+        for s in range(16):
+            at = (t * 16 + s * 13 % 16) * 256           # every fifth sector is the next (5 x 13 is 65)
+            body = bytes([t, s]) + bytes(10) + data[at:at + 256].ljust(256, b'\xe5')
+            total = 0
+            for b in body:
+                total = (total & 255) + (total >> 8) + b
+            disc += b'\xff' + body + bytes([total & 255])
+    return bytes(disc)
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3 or sys.argv[1] not in ('bbcz80', 'cpc', 'pcw', 'plus3'):
+    if len(sys.argv) != 3 or sys.argv[1] not in ('bbcz80', 'cpc', 'pcw', 'plus3', 'altair', 'kaypro', 'osborne1', 'sorcerer'):
         sys.exit(__doc__)
     open(sys.argv[2], 'wb').write(globals()[sys.argv[1]]())

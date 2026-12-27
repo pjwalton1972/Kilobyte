@@ -854,6 +854,10 @@ static const char* const CPM_BBC = "disks/cpm22-bbcz80.dsd";
 static const char* const CPM_CPC = "disks/cpm22-cpc.dsk";
 static const char* const CPM_PCW = "disks/cpm22-pcw.dsk";
 static const char* const CPM_PLUS3 = "disks/cpm22-plus3.dsk";
+static const char* const CPM_ALTAIR = "disks/cpm22-altair.dsk";
+static const char* const CPM_KAYPRO = "disks/cpm22-kaypro.imd";
+static const char* const CPM_OSBORNE1 = "disks/cpm22-osborne1.imd";
+static const char* const CPM_SORCERER = "disks/cpm22-sorcerer.dsk";
 static bool isCpm(const media::BlankKind& k) { return k.asset.compare(0, 9, "disks/cpm") == 0; }    // our CP/M system discs
 void App::insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject, const char* stem) {
     std::string dir = documentsDir(prof->familyName), path;
@@ -2160,9 +2164,9 @@ std::vector<MenuNode> App::buildMenus() {
                     readFile(bundleDir + k.asset, b);
                     return b;
                 }, k.hint, true, isCpm(k) ? "CPM" : "Blank");
-                if ((k.asset == CPM_CPC || k.asset == CPM_PCW || k.asset == CPM_PLUS3) && m && !diskPath.empty()) {       // (as opening it does: a reset, and |CPM on the CPC)
+                if ((k.asset == CPM_CPC || k.asset == CPM_PCW || k.asset == CPM_PLUS3 || k.asset == CPM_ALTAIR || k.asset == CPM_KAYPRO || k.asset == CPM_OSBORNE1 || k.asset == CPM_SORCERER) && m && !diskPath.empty()) {       // (as opening it does: a reset, and |CPM on the CPC)
                     std::string err;
-                    m->load(lastDisk.data(), lastDisk.size(), "dsk", true, err);
+                    m->load(lastDisk.data(), lastDisk.size(), k.ext, true, err);
                 }
                 if (k.asset != CPM_BBC || !m || diskPath.empty()) return;
                 // CP/M's computer is the Z80: fitting it resets the BBC, which starts the disc

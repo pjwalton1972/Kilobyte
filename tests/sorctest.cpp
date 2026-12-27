@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // Exidy Sorcerer test harness: sorctest [model 1-4] [disc FILE] [disc2 FILE] [auto FILE] [run N]
-//   [type TEXT] ('|' = RETURN; waits until it's typed) [text] [save FILE (drive 0)] [shot out.ppm] [state] [break] [regs] [keys TEXT] (pressed) [hold KEY] [printed]
+//   [type TEXT] ('|' = RETURN; waits until it's typed) [text] [save FILE (drive 0)] [shot out.ppm] [state] [break] [regs] [keys TEXT] (pressed) [hold KEY] [printed] [mem ADDR LEN] (hex, to mem.bin) [chord KEY KEY]
 #include "../app/src/main/cpp/machines/sorcerer/sorcerer.h"
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +26,8 @@ int main(int argc, char** argv) {
         else if (c == "break") { m.setKey(Sorcerer::KEY_RESET, true); m.setKey(Sorcerer::KEY_RESET, false); }
         else if (c == "keys") { for (char ch : a) { int k = ch == '|' ? '\r' : ch; (void)k; m.setKey(atoi(a.c_str()), ch != 0); } run(4); m.setKey(atoi(a.c_str()), false); run(4); i++; }
         else if (c == "hold") { m.setKey(atoi(a.c_str()), true); run(60); m.setKey(atoi(a.c_str()), false); run(3); i++; }
+        else if (c == "mem") { int at = int(strtol(a.c_str(), nullptr, 16)), n = int(strtol(argv[i + 2], nullptr, 16)); FILE* o = fopen("mem.bin", "wb"); for (int k = 0; k < n; k++) fputc(m.read(uint16_t(at + k)), o); fclose(o); i += 2; }
+        else if (c == "chord") { int k = atoi(a.c_str()), k2 = atoi(argv[i + 2]); m.setKey(k, true); run(2); m.setKey(k2, true); run(6); m.setKey(k2, false); m.setKey(k, false); run(4); i += 2; }
         else if (c == "printed") printf("printed: [%s]\n", m.printer.text().c_str());
         else if (c == "savetape") { auto d = m.tapeImage(); FILE* o = fopen(a.c_str(), "wb"); fwrite(d.data(), 1, d.size(), o); fclose(o); printf("tape %zu bytes\n", d.size()); i++; }
         else if (c == "state") { auto s = m.saveState(); printf("state %zu bytes, reload %d\n", s.size(), m.loadState(s.data(), s.size())); }

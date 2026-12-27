@@ -31,7 +31,7 @@ Sorcerer::Sorcerer(const uint8_t* roms, size_t len) : cpu(this) {
 void Sorcerer::reset() {
     cpu.reset();
     shadow = true;
-    fe = 0; dac = 0x80;
+    fe = 0; dac = 0x80; asked = 0;
     memset(keys, 0, sizeof keys);
     dav = false; tapeWait = serWait = 0;
     drive = -1; sector = sectorT = at = motorT = 0;
@@ -72,7 +72,7 @@ uint8_t Sorcerer::in(uint16_t port) {
             bool blank = lineT >= FRAME * 240 / 262;
             return uint8_t(0xC0 | (blank ? 0 : 0x20) | (~(keys[fe & 15] | ((fe & 15) == 0 && lock ? 1 << KEY_LOCK : 0)) & 0x1F));
         }
-        case 0xFF: return 0x7F;                                      // (bit 7: the printer isn't busy)
+        case 0xFF: asked = 1; return 0x7F;                        // (bit 7: the printer isn't busy)
         default: return 0xFF;
     }
 }
@@ -86,9 +86,15 @@ void Sorcerer::out(uint16_t port, uint8_t v) {
         case 0xFE: fe = v; break;
         case 0xFF:
             // the monitor's printer routine lowers bit 7 over each character; a program's own writes are sound
-            // (and the plain parallel output, SET O=P, just writes each character)
+            // (and the plain parallel output, SET O=P, just writes each character). Other programs' printing asks
+            // whether it's busy first, then write the character with bit 7 up and down (a sound's next value would be a
+            // chance match)
             if (cpu.PC >= 0xE000 && cpu.PC < 0xF000) { if (cpu.PC < 0xE800 || ((par & 0x80) && !(v & 0x80))) printer.put(v & 0x7F); }
-            else dac = v;
+            else {
+                if (asked == 2 && v == (par & 0x7F)) printer.put(v);
+                dac = v;
+            }
+            asked = asked == 1 && (v & 0x80) ? 2 : 0;
             par = v;
             break;
     }

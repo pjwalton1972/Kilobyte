@@ -93,6 +93,7 @@ private:
     const uint8_t* pac() const { return pacHidden ? nullptr : !ownPac.empty() ? ownPac.data() : model == NO_PAC ? nullptr : rom + 0x1800 + (model - 1) * 0x2000; }
     bool shadow = true;
     uint8_t fe = 0, dac = 0, par = 0;
+    int asked = 0;                      // 1: a program has just looked whether the printer is busy; 2: and written once
     uint8_t keys[16] = {};
     bool lock = true;                   // SHIFT LOCK: BASIC and the monitor want capitals
     int frames = 0, lineT = 0;

@@ -14,6 +14,10 @@ object BlankDisks {
     const val CPM_CPC = "disks/cpm22-cpc.dsk"
     const val CPM_PCW = "disks/cpm22-pcw.dsk"
     const val CPM_PLUS3 = "disks/cpm22-plus3.dsk"
+    const val CPM_ALTAIR = "disks/cpm22-altair.dsk"
+    const val CPM_KAYPRO = "disks/cpm22-kaypro.imd"
+    const val CPM_OSBORNE1 = "disks/cpm22-osborne1.imd"
+    const val CPM_SORCERER = "disks/cpm22-sorcerer.dsk"
     /** Our CP/M system discs, one for each computer: named CPM1 and so on. */
     fun isCpm(k: Kind) = k.asset?.startsWith("disks/cpm") == true
 
@@ -42,12 +46,16 @@ object BlankDisks {
         Osborne1Profile -> listOf(
             Kind("Single density (.IMD, 100K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 2, (1..10).toList(), 256) },
             Kind("Double density (.IMD, 185K)", "imd", "Formatted for CP/M, with the double density upgrade") { imd(40, 1, 5, (1..5).toList(), 1024) },
+            Kind("CP/M 2.2 system disc (.IMD)", "imd", "Starts by itself, in double density. It uses the Osborne's own ROM. WIDTH 80 makes lines longer than the screen", CPM_OSBORNE1) { ByteArray(0) },
         )
         OsborneExecProfile -> listOf(
             Kind("Double density (.IMD, 185K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 5, (1..5).toList(), 1024) },
             Kind("Single density (.IMD, 100K)", "imd", "Formatted for CP/M, Osborne 1 style") { imd(40, 1, 2, (1..10).toList(), 256) },
         )
-        KayproProfile -> listOf(Kind("Single sided (.IMD, 191K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 5, (0..9).toList(), 512) })
+        KayproProfile -> listOf(
+            Kind("Single sided (.IMD, 191K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 5, (0..9).toList(), 512) },
+            Kind("CP/M 2.2 system disc (.IMD)", "imd", "Starts by itself. It uses the Kaypro's own ROM, and its 191K discs", CPM_KAYPRO) { ByteArray(0) },
+        )
         Rm380zProfile -> listOf(Kind("Single density (.IMD, 80K)", "imd", "Formatted for CP/M: drive B") { imd(40, 1, 2, (1..16).toList(), 128) })
         Rm480zProfile -> listOf(Kind("MQ2 disc (.IMD, 40 track double sided)", "imd", "Formatted for CP/M: drive B") { imd480z() })
         NimbusProfile -> listOf(Kind("720K (.IMG)", "img", "Formatted for MS-DOS: ready to use") { fat12(1440, 2, 112, 3, 9, 2, 0xF9) })
@@ -75,7 +83,14 @@ object BlankDisks {
             Kind("160K disc, one side (.IMG)", "img", "For the first M20s") { m20(35, 1) },
             Kind("640K disc, 80 tracks (.IMG)", "img", "For the later drives") { m20(80, 2) })
         TriplexProfile -> listOf(Kind("720K floppy (.IMG)", "img", "Unformatted: /etc/mkfs /dev/fdsk/0 1440 prepares it") { ByteArray(737280) })
-        SorcererProfile -> listOf(Kind("Micropolis disc (.DSK, 325K)", "dsk", "Formatted for CP/M: drive B") { sorcerer() })
+        AltairProfile -> listOf(
+            Kind("8-inch disc (.DSK, 330K)", "dsk", "Formatted for CP/M: drive B") { altair() },
+            Kind("CP/M 2.2 system disc (.DSK)", "dsk", "Starts by itself. For the Altair and the IMSAI, with the disc cards they both have here", CPM_ALTAIR) { ByteArray(0) },
+        )
+        SorcererProfile -> listOf(
+            Kind("Micropolis disc (.DSK, 325K)", "dsk", "Formatted for CP/M: drive B") { sorcerer() },
+            Kind("CP/M 2.2 system disc (.DSK)", "dsk", "Starts by itself. Exidy's own CP/M discs work in the other drives. SHIFT LOCK is capitals", CPM_SORCERER) { ByteArray(0) },
+        )
         AcornSystemProfile -> listOf(
             Kind("Acorn DOS 40 track (.SSD, 100K)", "ssd", "SAVE \"NAME\" writes to it") { dfs(40, it) },
             Kind("Acorn DOS 80 track (.SSD, 200K)", "ssd", "SAVE \"NAME\" writes to it") { dfs(80, it) },
@@ -188,6 +203,22 @@ object BlankDisks {
 
     /** Olivetti M20: E5h throughout, but the first track's sectors are 128 bytes, each in 256. */
     private fun m20(tracks: Int, sides: Int) = ByteArray(tracks * sides * 4096) { i -> if (i < 4096 && i and 0x80 != 0) 0 else 0xE5.toByte() }
+
+    /** The Altair's 8-inch discs: 77 tracks of 32 sectors of 137 bytes, as CP/M has them (tools/cpm/altair.asm says how). */
+    private fun altair(): ByteArray {
+        val out = ByteArray(77 * 32 * 137)
+        val sum = 128 * 0xE5
+        for (t in 0 until 77) for (s in 0 until 32) {
+            val o = (t * 32 + (if (t < 6) s else s * 17 % 32)) * 137
+            val data = if (t < 6) 3 else 7
+            out[o] = (0x80 or t).toByte()
+            out[o + 2] = 1
+            out.fill(0xE5.toByte(), o + data, o + data + 128)
+            out[o + data + 128] = 0xFF.toByte()
+            if (t < 6) out[o + 132] = sum.toByte() else { out[o + 1] = s.toByte(); out[o + 4] = (sum + 1).toByte() }
+        }
+        return out
+    }
 
     /** The Sorcerer's Micropolis discs: 77 tracks of 16 sectors: FF, track, sector, 10 zeroes, the data, a checksum. */
     private fun sorcerer(): ByteArray {

@@ -115,6 +115,11 @@ python3 ../tools/cpm/mkdisc.py cpc cpm.dsk && ./cpctest ../app/src/main/assets/r
 python3 ../tools/cpm/mkdisc.py pcw cpm.dsk && ./pcwtest disk cpm.dsk run 250 type "pip m:=a:*.*[v]|" run 4000 shot out.ppm   # our CP/M disc for the PCW
 g++ -O2 -std=c++20 -o plus3test plus3test.cpp ...                             # the Spectrum +3 (run it where roms/ is)
 python3 ../tools/cpm/mkdisc.py plus3 cpm.dsk && ./plus3test disk cpm.dsk run 600 type "dir|" run 150 shot out.ppm   # our CP/M disk for the +3
+python3 ../tools/cpm/mkdisc.py altair cpm.dsk && ./s100test cpm.dsk 200 type 'dir
+' 100   # our CP/M disc for the Altair and IMSAI
+python3 ../tools/cpm/mkdisc.py kaypro cpm.imd && ./cpmtest kaypro kayproii.rom disk cpm.imd run 600 type 'dir\r' run 100 screen   # and for the Kaypro II
+python3 ../tools/cpm/mkdisc.py osborne1 cpm.imd && ./cpmtest osborne1 osborne1.rom disk cpm.imd run 120 type '\r' run 700 type 'dir\r' run 200 screen   # and the Osborne 1
+python3 ../tools/cpm/mkdisc.py sorcerer cpm.dsk && ./sorctest auto cpm.dsk run 700 type 'dir|' run 100 text   # and the Sorcerer
 g++ -O2 -o klaus klaus.cpp $C/core/m6502.cpp && ./klaus 6502_functional_test.bin   # Klaus Dormann's test binary
 python3 c64basic.py hello.prg '10 POKE 53280,2:PRINT "HELLO"'                      # tiny BASIC tokenizer
 python3 maked64.py hello.prg && python3 maketap64.py hello.prg hello.tap HELLO     # test.d64 / hello.tap

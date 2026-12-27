@@ -8,7 +8,8 @@
 // a separate 4K bank; the keyboard matrix read through the address bus; an
 // MB8877 with two single-sided 5.25-inch drives (single density 10 x 256, or
 // double density 5 x 1024 with the upgrade); a beeper gated by the video
-// timing; and an IEEE-488 PIA and a 6850 serial port (not connected here).
+// timing; a 6850 serial port, with a printer on it; and an IEEE-488 PIA (not
+// connected here).
 //
 // Hardware details follow MAME's osborne1 driver (Wilbert Pol, Vas Crabb;
 // BSD-3-Clause), read for reference; the code is new.
@@ -31,6 +32,7 @@ public:
     int height() const override { return H; }
     double frameRate() const override { return double(CLOCK) / (256 * 260); }
     double pixelAspect() const override { return 0.77; }
+    bool hasPrinter() const override { return true; }
     void reset() override;
     int runFrame(uint32_t* pixels, int16_t* audio, int maxSamples) override;
     // Keys: row * 8 + bit of the keyboard matrix (MAME's ROW0-ROW7 order),

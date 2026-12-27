@@ -154,7 +154,7 @@ void S100::out(uint8_t port, uint8_t v) {
         // isn't the 88-SIO, so that no longer turns on the SIO's interrupts
         case 0x02: termPut(v & 0x7F); horizon = true; sioInt = false; break;
         case 0x03: horizon = true; sioInt = false; break;
-        case 0x13: serial.send(v); break;
+        case 0x13: if (serial.enabled) serial.send(v); else printer.put(v); break;     // the modem, or else a printer
         case 0x10: rxIntA = (v & 0x80) && (v & 3) != 3; break;     // 6850 control: bit 7 receive interrupts; 3 resets
         case 0x12: rxIntB = (v & 0x80) && (v & 3) != 3; break;
         case 0x00: sioInt = !horizon && (v & 0x01); break;                        // 88-SIO: bit 0 input interrupts
