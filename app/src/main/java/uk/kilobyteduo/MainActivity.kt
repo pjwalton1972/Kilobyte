@@ -1081,6 +1081,7 @@ class MainActivity : Activity() {
         }
         if (mediaSet.count { it.first.substringAfterLast('.', "").lowercase() in MEDIA } > 1)
             items += MenuItem("Swap disk / tape…") { swapMedia() }
+        items += MenuItem("Insert a disk or tape (no restart)…") { insertMedia() }
         if (emu.diskLoaded) items += MenuItem("What's on the disk…") { diskContents() }
         if (emu.diskLoaded) items += MenuItem("Eject disk") { saveModifiedDisk(); emu.diskEject(); toast("Disk ejected") }
         if (emu.floppyDrives() > 1) {
@@ -3412,18 +3413,52 @@ class MainActivity : Activity() {
     }
 
     /** Put another disk or tape from the same ZIP in, without restarting. */
-    private fun swapMedia() {
-        val items = mediaSet.filter { it.first.substringAfterLast('.', "").lowercase() in MEDIA }
+    private fun swapMedia() = chooseMedia("Insert disk / tape", mediaSet.filter { it.first.substringAfterLast('.', "").lowercase() in MEDIA })
+
+    private fun chooseMedia(title: String, items: List<Pair<String, ByteArray>>) {
         if (items.isEmpty()) return
-        show(dialog().setTitle("Insert disk / tape").setItems(items.map { it.first }.toTypedArray()) { _, which ->
-            val (n, data) = items[which]
-            val ext = n.substringAfterLast('.', "").lowercase()
-            if (Machines.forFile(ext, data, profile) !== profile) { error("$n is for a different computer"); return@setItems }
-            saveModifiedDisk()
-            prefs.diskSourcePath = ""
-            val err = emu.load(data, ext, false)
-            if (err != null) error(err) else toast("Inserted $n")
+        show(dialog().setTitle(title).setItems(items.map { it.first }.toTypedArray()) { _, which ->
+            putIn(items[which].first, items[which].second, null)
         })
+    }
+
+    /**
+     * A disk (in the first drive) or tape put in with the computer left running, as a program that asks
+     * for its next disk needs. [file]: where it's written back to, null for one from a ZIP.
+     */
+    private fun putIn(name: String, data: ByteArray, file: File?): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        if (ext !in MEDIA || ext == "prg") { error("$name isn't a disk or tape: use Open"); return false }
+        if (Machines.forFile(ext, data, profile) !== profile) { error("$name is for a different computer"); return false }
+        saveModifiedDisk()
+        saveModifiedTape()
+        val err = emu.load(data, ext, false)
+        if (err != null) { error(err); return false }
+        val path = if (file != null && file.canWrite()) file.absolutePath else ""
+        if (ext in TAPE_TYPES) { prefs.tapeSourcePath = path; lastWrittenTape = null }
+        else { prefs.diskSourcePath = if (ext in WRITABLE_DISKS) path else ""; saveCurrentFile(data, ext); lastWrittenDisk = null }
+        toast("Inserted $name")
+        return true
+    }
+
+    /** Opening a game starts the computer again with it; this leaves it running. */
+    private fun insertMedia() = browseFiles("Insert a disk or tape") { files ->
+        val f = files.firstOrNull() ?: return@browseFiles
+        try {
+            if (f.extension.lowercase() != "zip") {
+                if (putIn(f.name, f.readBytes(), f)) mediaSet = emptyList()
+                return@browseFiles
+            }
+            val all = unzipAllSupported(f.readBytes()).filter { (n, d) ->
+                val ext = n.substringAfterLast('.', "").lowercase()
+                ext in MEDIA && ext != "prg" && Machines.forFile(ext, d, profile) === profile
+            }
+            if (all.isEmpty()) { error("No ${profile.familyName} disk or tape in ${f.name}"); return@browseFiles }
+            mediaSet = all
+            if (all.size == 1) putIn(all[0].first, all[0].second, null) else chooseMedia("Insert from ${f.name}", all)
+        } catch (e: Exception) {
+            error(e.message ?: e.toString())
+        }
     }
 
     private fun unzipAllSupported(zip: ByteArray): List<Pair<String, ByteArray>> {

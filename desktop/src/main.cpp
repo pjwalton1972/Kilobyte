@@ -207,7 +207,7 @@ static const KeyStyle KEY_STYLES[] = {
     {"Amber Screen", 0xFF080400, 0xFF1C1103, 0xFFFFB000, 0xFF332006, 0xFFFFB000, 0xFF4A2E08, 0xFFFFD27A, 0xFFB87C00, 0xFFFFD27A, 0xFFFFB000, 0xFFB87C00},
 };
 
-enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8, DLG_DRIVE = 20 /* + drive number */, DLG_SIDEWAYS = 30, DLG_ECONET_ZIP = 31, DLG_LASERDISC = 32 };
+enum { DLG_OPEN = 1, DLG_ROM = 2, DLG_HD = 3, DLG_CD = 4, DLG_MDFS_ROM = 5, DLG_MDFS_DISC = 6, DLG_MDFS_HD = 7, DLG_ENET_HD = 8, DLG_DRIVE = 20 /* + drive number */, DLG_SIDEWAYS = 30, DLG_ECONET_ZIP = 31, DLG_LASERDISC = 32, DLG_INSERT = 33 };
 
 class App {
 public:
@@ -301,6 +301,8 @@ private:
     void insertNewDisk(const std::string& ext, const std::function<Bytes(int)>& make, const std::string& message, bool eject = true, const char* stem = "Blank");
     void showDiskContents();
     void swapMedia(size_t i);
+    void insertMedia(const std::string& path);
+    bool putIn(const std::string& name, const Bytes& data, const std::string& path);
 
     // input
     std::map<SDL_Scancode, std::vector<int>> held;
@@ -1169,19 +1171,50 @@ void App::showDiskContents() {
 
 // Put another disk or tape from the same ZIP in.
 void App::swapMedia(size_t i) {
-    if (i >= mediaSet.size()) return;
-    auto& [name, data] = mediaSet[i];
+    if (i < mediaSet.size()) putIn(mediaSet[i].first, mediaSet[i].second, "");
+}
+
+// A disk (in the first drive) or tape put in with the computer left running, as a program that asks for
+// its next disk needs. path: the file it's written back to ("" for one from a ZIP).
+bool App::putIn(const std::string& name, const Bytes& data, const std::string& path) {
     std::string ext = extOf(name);
+    const bool tape = TAPE_TYPES.count(ext);
+    if (!MEDIA.count(ext) || ext == "prg") { toast(name + " isn't a disk or tape: use Open"); return false; }
     const char* fam = detectFamily(ext, data, prof->family);
-    if (!fam || std::string(fam) != prof->family) { toast(name + " is for a different computer"); return; }
+    if (!fam || std::string(fam) != prof->family) { toast(name + " is for a different computer"); return false; }
     writeBackDisk(true);
     writeBackTape(true);
-    diskPath.clear();
     std::string err;
-    if (!m->load(data.data(), data.size(), ext, false, err)) { toast(err.empty() ? "Couldn't load " + name : err); return; }
-    if (TAPE_TYPES.count(ext)) { tapePath.clear(); lastTape.clear(); }
-    else loadedDisk = data;
+    if (!m->load(data.data(), data.size(), ext, false, err)) { toast(err.empty() ? "Couldn't load " + name : err); return false; }
+    if (tape) { tapePath = path; lastTape.clear(); }
+    else {
+        diskPath = WRITABLE_DISKS.count(ext) ? path : "";
+        diskExt = ext;
+        lastDisk.clear();
+        loadedDisk = data;
+    }
     toast("Inserted " + name);
+    return true;
+}
+
+void App::insertMedia(const std::string& path) {
+    Bytes data;
+    if (!readFile(path, data)) { toast("Couldn't read " + baseName(path)); return; }
+    if (extOf(path) != "zip") { if (putIn(baseName(path), data, path)) mediaSet.clear(); return; }
+    std::vector<ZipEntry> files;
+    if (!readZip(data, files)) { toast(baseName(path) + " isn't a ZIP this can read"); return; }
+    std::vector<std::pair<std::string, Bytes>> set;        // this computer's disks and tapes in it
+    for (auto& e : files) {
+        std::string n = baseName(e.name), x = extOf(n);
+        const char* fam = !n.empty() && n[0] != '.' && x != "prg" && MEDIA.count(x) ? detectFamily(x, e.data, prof->family) : nullptr;
+        if (fam && std::string(fam) == prof->family) set.push_back({n, e.data});
+    }
+    std::sort(set.begin(), set.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    if (set.empty()) { toast("No " + std::string(prof->familyName) + " disk or tape in " + baseName(path)); return; }
+    mediaSet = set;
+    if (set.size() == 1) { putIn(set[0].first, set[0].second, ""); return; }
+    zipChoice = {"Insert from " + baseName(path) + ":", path, 0, std::move(set)};
+    showZipChoice = true;
 }
 
 // Write the hard disk's changes back to its file.
@@ -2293,6 +2326,13 @@ std::vector<MenuNode> App::buildMenus() {
     file.push_back(N::item("Rewind Tape", [this] { m->tapeRewind(); }, 0, false, tape));
     file.push_back(N::item("Eject Tape", [this] { writeBackTape(true); m->tapeEject(); tapePath.clear(); lastTape.clear(); }, 0, false, tape));
     bool disk = m && m->getOption(OPT_DISK_LOADED);
+    // (Open starts the computer again with what's opened; this leaves it running.)
+    file.push_back(N::item("Insert Disk or Tape (No Restart)...", [this] {
+        std::string dir = settings.get("openDir");
+        kbShowOpenFileDialog([](void* ud, const char* const* list, int) {
+            if (list && list[0]) static_cast<DialogResult*>(ud)->put(DLG_INSERT, list[0]);
+        }, &dialogs, win, nullptr, 0, dir.empty() ? nullptr : dir.c_str(), false);
+    }, 0, false, m != nullptr));
     file.push_back(N::item("What's on the Disk...", [this] { showDiskContents(); }, 0, false, disk));
     file.push_back(N::item("Eject Disk", [this] { writeBackDisk(true); m->diskEject(); diskPath.clear(); loadedDisk.clear(); }, 0, false, disk));
     if (mediaSet.size() > 1) {
@@ -3009,7 +3049,8 @@ void App::drawWindows() {
                 mediaSet = std::move(keep);
                 gamePath = zipChoice.zipPath;
                 addRecent(zipChoice.zipPath);
-            } else if (m) putInDrive(zipChoice.drive, n, data, "");
+            } else if (m && zipChoice.drive == 0) putIn(n, data, "");
+            else if (m) putInDrive(zipChoice.drive, n, data, "");
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -4803,6 +4844,7 @@ void App::run() {
                     if (found && found->action) found->action(); else SDL_Log("test: no menu item %s", item.c_str());
                 }
             }
+            if (const char* put = SDL_getenv("KILOBYTE_INSERT"); put && m && test.frame == atoi(put) && strchr(put, ':')) insertMedia(strchr(put, ':') + 1);   // "frame:file"
             if (test.frame == 40 && SDL_getenv("KILOBYTE_DRIVE1") && m) insertInDrive(1, SDL_getenv("KILOBYTE_DRIVE1"));   // a file in drive B / DF1:
             if (test.frame == t0 && !test.text.empty() && test.text[0] == '@') {   // "@text": typed by the typist
                 std::string t = test.text.substr(1);
@@ -4864,6 +4906,9 @@ void App::run() {
                 std::string dir = path.substr(0, path.find_last_of("/\\") + 1);
                 settings.set("openDir", dir);
                 openPath(path);
+            } else if (purpose == DLG_INSERT && m) {
+                settings.set("openDir", path.substr(0, path.find_last_of("/\\") + 1));
+                insertMedia(path);
             } else if (purpose == DLG_ECONET_ZIP) {
                 installEconetZip(path);
             } else if (purpose == DLG_SIDEWAYS && m) {
