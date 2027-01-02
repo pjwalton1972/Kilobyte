@@ -1645,7 +1645,7 @@ void App::applyEconet() {
     mdfsRunningKey.clear();
     if (st && settings.geti("aunOn", 0)) {
         if (!netsvc::aun(settings.geti("aunPort", 32768), st, 0, settings.get("aunHosts")))
-            toast("Couldn't open UDP port " + std::to_string(settings.geti("aunPort", 32768)) + " for AUN");
+            toast("UDP port " + std::to_string(settings.geti("aunPort", 32768)) + " is in use (by BeebEm, perhaps): choose another in File Server and Other Stations");
     } else netsvc::aun(0, 0, 0, "");
     if (!hasEconet() || !m) return;
     if (std::string(prof->family) == "bbc") m->setOption(OPT_ECONET_ROM, settings.geti("bbcEconetRom", 0));
@@ -3241,7 +3241,7 @@ void App::drawWindows() {
         ImGui::SetNextWindowSize(ImVec2(480, 320), ImGuiCond_Appearing);
         if (ImGui::Begin("Remote stations (AUN)", &showAun)) {
             ImGui::TextWrapped("One station a line: number, then host or address and optionally :port (e.g. 2 192.168.1.20:32768).");
-            ImGui::InputInt("This computer's UDP port", &aunPort);
+            ImGui::InputInt("My UDP port", &aunPort);
             ImGui::InputTextMultiline("##hosts", aunHosts, sizeof aunHosts, ImVec2(-1, -ImGui::GetFrameHeightWithSpacing()));
             if (ImGui::Button("Save")) {
                 std::string h = aunHosts;

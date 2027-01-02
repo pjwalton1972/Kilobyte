@@ -10,6 +10,8 @@ static constexpr uint8_t AUN_RAW = 0x80;     // a whole frame (Amcom E-Net): Ret
 static constexpr int ACK_TIMEOUT = 40000, TRIES = 50, POLL = 200;
 // How long (in 2 MHz cycles) an answer takes: a real station's turnaround.
 static constexpr int ANSWER = 2000;
+static constexpr int IMM_WAIT = 4000;                         // an asker is still listening for this long
+static constexpr int64_t IMM_KEEP = 2000;                     // milliseconds an answer that came too late is good for
 static constexpr int QUIET = 3000;                            // between one exchange and the next
 
 bool EconetAun::start(uint16_t port, uint8_t loc, uint8_t fileServer, const std::vector<Host>& hosts) {
@@ -17,7 +19,7 @@ bool EconetAun::start(uint16_t port, uint8_t loc, uint8_t fileServer, const std:
     stop();
     int s = sock::open(AF_INET, SOCK_DGRAM, 0);
     if (s < 0) return false;
-    sock::setOpt(s, SOL_SOCKET, SO_REUSEADDR, 1);
+    // (No SO_REUSEADDR: it lets two programs share a UDP port, and only one hears the answers.)
     sock::setOpt(s, SOL_SOCKET, SO_BROADCAST, 1);
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -42,7 +44,7 @@ void EconetAun::stop() {
     Econet::net().detach(this);
     if (sock >= 0) sock::close(sock);
     sock = -1;
-    out.clear(); outbox.clear(); delivered.clear(); inq.clear(); later.clear(); inState = IN_IDLE;
+    out.clear(); outbox.clear(); delivered.clear(); inq.clear(); later.clear(); imm.clear(); inState = IN_IDLE;
 }
 
 void EconetAun::sendUdp(const Addr& a, uint8_t type, uint8_t port, uint8_t ctrl, uint32_t s, const uint8_t* data, size_t n) {
@@ -103,11 +105,28 @@ void EconetAun::econetReceive(const std::vector<uint8_t>& f) {
     if (f.size() >= 6 && (f[4] & 0x80)) {                     // a scout
         if (f[5] == 0) {                                      // immediate operation
             sendUdp(r->second, AUN_IMM, 0, f[4], seq += 4, f.data() + 6, f.size() - 6);
+            Imm& i = imm[src];
+            std::vector<uint8_t> d(f.begin() + 6, f.end());
+            bool same = i.dst == dst && i.ctrl == f[4] && i.data == d && AunOutbox::clock() - i.at < IMM_KEEP;
+            if (!same) { i = Imm(); i.dst = dst; i.ctrl = f[4]; i.data = d; }
+            i.net = f[3]; i.age = 0;
+            if (!i.answered) i.at = AunOutbox::clock();
+            else {
+                immAnswer(src, i);
+                i.age = IMM_WAIT;                             // answered: the one on its way now is for next time
+                if ((f[4] & 0x7F) != 0x08) i.answered = false;    // only the machine type stays the same
+            }
             return;
         }
         o.waiting = true; o.dst = dst; o.ctrl = f[4]; o.port = f[5]; o.timer = ACK_TIMEOUT * 5;
         sendLater({src, f[3], dst, 0}, ANSWER);               // the remote end is "listening"
     }
+}
+
+void EconetAun::immAnswer(uint8_t asker, const Imm& i) {
+    std::vector<uint8_t> d = {asker, i.net, i.dst, 0};
+    d.insert(d.end(), i.reply.begin(), i.reply.end());
+    sendLater(d, ANSWER);
 }
 
 // ---------------------------------------------------------------- packets from there
@@ -118,6 +137,7 @@ void EconetAun::econetTick(int cycles) {
         if ((it->timer -= cycles) <= 0) { quiet = QUIET; auto f = std::move(it->f); it = later.erase(it); Econet::net().transmit(this, f); }
         else ++it;
     }
+    for (auto& kv : imm) if (kv.second.age < IMM_WAIT) kv.second.age += cycles;
     for (auto& kv : out) if (kv.second.waiting && (kv.second.timer -= cycles) <= 0) kv.second.waiting = false;
     if ((pollTimer -= cycles) <= 0) { pollTimer = POLL; poll(); if (!outbox.empty()) outbox.tick(AunOutbox::clock(), [this](const AunOutbox::Packet& p) { sendData(p); }); }
     if (inState != IN_IDLE && (inTimer -= cycles) <= 0) {
@@ -184,7 +204,15 @@ void EconetAun::poll() {
                 Econet::net().transmit(this, f);
             }
             break;
-        default: break;                                       // immediate replies: nothing to do
+        case AUN_IMMREP:
+            for (auto& kv : imm) {
+                Imm& i = kv.second;
+                if (i.dst != station || i.ctrl != ctrl || AunOutbox::clock() - i.at >= IMM_KEEP) continue;
+                i.reply = data; i.answered = true; i.at = AunOutbox::clock();
+                if (i.age < IMM_WAIT) { immAnswer(kv.first, i); i.age = IMM_WAIT; if ((ctrl & 0x7F) != 0x08) i.answered = false; }
+            }
+            break;
+        default: break;
         }
     }
 }

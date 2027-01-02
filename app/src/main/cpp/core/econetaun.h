@@ -55,6 +55,13 @@ private:
     // A frame from here to a remote station: its scout, then the data.
     struct Out { bool waiting = false; uint8_t ctrl = 0, port = 0, dst = 0; int timer = 0; };
     std::map<uint8_t, Out> out;                      // by the sending (local) station
+    // An immediate operation from here (the Master's ANFS asks "what machine
+    // are you?" before it logs on). The asker listens for a couple of
+    // milliseconds and asks again; an answer that takes longer to cross the
+    // network is kept for the next time it asks.
+    struct Imm { uint8_t dst = 0, net = 0, ctrl = 0; std::vector<uint8_t> data, reply; bool answered = false; int age = 0; int64_t at = 0; };
+    std::map<uint8_t, Imm> imm;                      // by the asking (local) station
+    void immAnswer(uint8_t asker, const Imm& i);
     // A packet from a remote station, delivered to a station here.
     struct In { uint8_t from, to, ctrl, port; std::vector<uint8_t> data; uint32_t seq; Addr reply; };
     std::deque<In> inq;

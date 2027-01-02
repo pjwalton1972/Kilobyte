@@ -82,7 +82,7 @@ void NetHub::configure(const std::set<uint8_t>& loc, const std::vector<Exposed>&
         if (listeners.count(kv.first)) continue;
         int s = sock::open(AF_INET, SOCK_DGRAM, 0);
         if (s < 0) continue;
-        sock::setOpt(s, SOL_SOCKET, SO_REUSEADDR, 1);
+        // (No SO_REUSEADDR: it lets two programs share a UDP port, and only one hears the answers.)
         sock::setOpt(s, SOL_SOCKET, SO_BROADCAST, 1);
         sockaddr_in a{};
         a.sin_family = AF_INET; a.sin_port = htons(kv.second); a.sin_addr.s_addr = htonl(INADDR_ANY);
